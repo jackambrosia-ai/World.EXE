@@ -117,6 +117,7 @@ CoreConfig.Tuning = {
 		MaxSpeed = 60, -- ... and never above this (approach momentum kept up to it). Step 1D: 50 -> 60 so a fast slide or
 		-- Power Slide Jump arrival is not cut to a low cruise; still a hard cap, so wall chaining cannot accelerate forever
 		RiseKeep = 12, -- at most this much of YOUR jump's upward speed is kept on entry (no added climb)
+		EntryRise = 16, -- movement test: minimum upward speed when a wall-run starts (rise ~7 studs in ~0.9 s at Gravity 18; 0 = off)
 		Gravity = 18, -- gentle pull down while on the wall (studs/s per s; tuned in Step 1B: 32 ended ground-level runs in 0.8 s) ...
 		MaxSink = 12, -- ... capped
 		Seconds = 1.8, -- then you drop off with your speed
