@@ -402,6 +402,24 @@ function Slide.Start(d: typeof(deps))
 			cur.speed *= tangent.Magnitude
 		end
 		cur.lv.PlaneVelocity = Vector2.new(cur.dir.X, cur.dir.Z) * cur.speed
+		-- Movement test (owner 2026-11-24): the body follows the slide direction. Before, the root kept the yaw it had
+		-- when the slide began (the aim lock stops turning it while a move state owns the velocity), so a steered or
+		-- sideways slide showed the slide pose pointing the old way. Yaw only; the velocity is world-relative.
+		local faceRate = tune("FaceRate")
+		if faceRate > 0 then
+			local face = CoreGeom.Flat(hrp.CFrame.LookVector)
+			if face then
+				local ang = math.acos(math.clamp(face:Dot(cur.dir), -1, 1))
+				if ang > 1e-3 then
+					local k = math.min(1, faceRate * dt / ang)
+					-- near-opposite: Lerp passes through zero, so start the turn via the side instead
+					local nd = if ang > math.rad(170) then CoreGeom.Flat(face + Vector3.new(-face.Z, 0, face.X) * 0.2) else CoreGeom.Flat(face:Lerp(cur.dir, k))
+					if nd then
+						hrp.CFrame = CFrame.lookAt(hrp.Position, hrp.Position + nd)
+					end
+				end
+			end
+		end
 		if scrape then
 			scrape.PlaybackSpeed = 0.45 + cur.speed / 120
 		end

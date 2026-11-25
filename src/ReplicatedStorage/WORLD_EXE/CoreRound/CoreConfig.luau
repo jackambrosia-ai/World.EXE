@@ -62,6 +62,7 @@ CoreConfig.Tuning = {
 		MaxSpeed = 58, -- hard cap while sliding
 		MinSpeed = 15, -- slower than this: the slide ends into a run
 		SteerRate = 1.7, -- rad/s toward the move input (limited steering)
+		FaceRate = 12, -- movement test: rad/s the body turns to face the slide direction (0 = keep the entry yaw)
 		MaxSeconds = 3.5,
 		ReentryDelay = 0.25, -- seconds between slides
 		JumpBoost = 2, -- Step 1C slide-jump (PowerJump = 0): keeps the slide speed plus this
