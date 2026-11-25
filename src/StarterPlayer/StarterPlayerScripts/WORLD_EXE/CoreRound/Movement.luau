@@ -347,7 +347,20 @@ function Movement.Start(deps: { send: (string, { [string]: any }) -> (), stunned
 		local along = b.dir - n * b.dir:Dot(n)
 		local keep = along.Magnitude
 		note({ kind = b.kind .. "_obstacle", keep = keep, hit = res.Instance.Name })
-		if keep < 0.4 then
+		if b.kind == "super" and tune("SuperKeepOnObstacle") >= 0.5 then
+			-- Movement test (owner 2026-11-24): a Super Dash is not cancelled by an obstacle. For THIS physics step only
+			-- the speed into the surface is removed (still no push into the wall, so no launch); the burst, its timer
+			-- and its speed stay, so you slide along the face or steer / reverse away and carry on at full speed.
+			if keep >= 0.4 then
+				b.dir = along.Unit
+			end
+			b.lv.PlaneVelocity = Vector2.new(along.X, along.Z) * tune("SuperSpeed")
+			local v = hrp.AssemblyLinearVelocity
+			local into = Vector3.new(v.X, 0, v.Z):Dot(n)
+			if into < 0 then
+				hrp.AssemblyLinearVelocity = v - n * into
+			end
+		elseif keep < 0.4 then
 			endBurst("blocked", false)
 			local v = hrp.AssemblyLinearVelocity
 			local into = Vector3.new(v.X, 0, v.Z):Dot(n)
@@ -392,7 +405,15 @@ function Movement.Start(deps: { send: (string, { [string]: any }) -> (), stunned
 				local cur = b.dir
 				local ang = math.acos(math.clamp(cur:Dot(want), -1, 1))
 				local maxTurn = tune("SuperTurnRate") * dt
-				if ang > 1e-3 then
+				-- Movement test (owner 2026-11-24): holding a movement key more than SuperReverseDegrees away from the
+				-- burst heading reverses it at once (before, a turn of ~180 degrees did nothing: the blend passes
+				-- through zero, and at SuperTurnRate a reversal would use over half the burst). 0 = off.
+				local revDeg = tune("SuperReverseDegrees")
+				if revDeg > 0 and hum.MoveDirection.Magnitude > 0.1 and ang > math.rad(revDeg) then
+					b.dir = want
+					onDash("super", want)
+					note({ kind = "super_reverse", deg = math.deg(ang) })
+				elseif ang > 1e-3 then
 					local k = math.min(1, maxTurn / ang)
 					local nd = CoreGeom.Flat(cur:Lerp(want, k)) or cur
 					b.dir = nd

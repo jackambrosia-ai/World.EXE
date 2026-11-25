@@ -28,6 +28,8 @@ CoreConfig.Tuning = {
 		SuperSeconds = 1.0, -- steerable burst
 		SuperSpeed = 70,
 		SuperTurnRate = 5.5, -- rad/s the burst heading turns toward the held direction / camera
+		SuperReverseDegrees = 120, -- movement test: a held movement key further than this from the heading reverses the burst at once (0 = off)
+		SuperKeepOnObstacle = 1, -- movement test: 1 = an obstacle no longer ends a Super Dash (it stops against / slides along it), 0 = old rule
 		SlipSpeed = 38, -- every dash ends at this speed ...
 		SlipSeconds = 1.0, -- ... easing back to RunSpeed over this time while you keep moving
 		SoftCap = 45, -- all speed sources share this soft cap (Super Dash exempt while it lasts) ...
