@@ -186,7 +186,8 @@ end
 
 ------------------------------------------------------------------------------------------------ ground + spawn
 local base = part(yard, "Ground", Vector3.new(900, 2, 900), CFrame.new(0, -1, 0), C.ground, Enum.Material.Asphalt)
-base:SetAttribute("MF_NoGrapple", true)
+-- v2.3: the ground IS grappleable (owner footage: ground pulls). It was no-grapple in v1.
+base:SetAttribute("MF_NoGrapple", nil)
 local spawn = Instance.new("SpawnLocation")
 spawn.Name = "Spawn"
 spawn.Anchored = true

@@ -360,6 +360,11 @@ CoreConfig.Tuning = {
 		GoalBrake = 220, -- final goal stage: reel speed <= sqrt(2 x this x distance left) (studs/s^2)
 		GoalSettleDistance = 10, -- within this of the goal, with NO steering input ...
 		GoalSettleDamp = 6, -- ... the speed across the cable is damped this much per second (steering: SwingDamp)
+		-- v2.3 ground pulls / pull direction (owner footage 33-36 s: fire at the ground, dive, skim along it at speed)
+		GroundAnchorRise = 2, -- a top surface at most this far above your feet is a GROUND anchor (pulled through it)
+		GroundThroughDistance = 5, -- the cable lets go this close to a ground anchor (or once moving past it); speed kept
+		GroundSteerAccel = 140, -- steering across the cable on a ground pull (air / wall pulls keep SteerAccel)
+		DownPullSlope = 0.5, -- reduced gravity fades to full gravity as the cable slopes down to this (0.5 = 30 deg)
 		LosEvery = 0.1, -- cable line-of-sight re-check interval (cut cable -> detach)
 		-- server validation
 		ServerRangeSlack = 2, -- attach point may be this much beyond Range from the recorded fire origin

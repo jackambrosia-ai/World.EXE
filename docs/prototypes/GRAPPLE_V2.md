@@ -301,3 +301,43 @@ Real Q presses unless marked "dir". Studs; 60 Hz physics; the Studio window was 
   - a real disconnect;
   - speed correction (detection only);
   - the mantle hand-over from the Roof1 test spot (it lands instead, before and after).
+
+## 10. v2.3: ground pulls and pull direction (owner request 2026-12-02)
+- **Owner request:** "do the ground-pull fix here, and any direction pull fix to make it more accurate to the feel of the reference".
+- **Reference:** owner clip `VS-20261202-owner-finals-grapple`, SHA `67827cfa…b6f6` re-verified. The frames stay private (the HUD shows an account name).
+  - **About 33.0–36.4 s:** fired from height at the street ahead; sparks on the floor at about 33.3 s; yanked down and forward; skimming the street at speed by about 35 s, steering along the curb. **It never stops on the anchor.**
+  - **About 38–40 s:** a floor anchor on a lower level; the slack rope lies on the floor; ends in a ledge-grab mantle.
+- **Unchanged:** Range, speeds (PullSpeed 62, MaxSpeed 72), cooldown and rim arrival. The movement carry cap (37 studs/s in the yard) is shared with slides and is not changed.
+
+### 10.1 Root causes and fixes
+| Gap | Root cause | Fix |
+|---|---|---|
+| The yard's ground could not be grappled at all | Ground tagged `MF_NoGrapple` in v1 | Tag removed (builder + place). |
+| A floor anchor was a **destination** | A top-surface anchor always became an arrival goal: v2.2 braking plus `landed` stopped you on it | **Ground anchor:** a top surface at most `GroundAnchorRise` 2 studs above your feet. No goal, no near-easing or braking. The cable lets go at `GroundThroughDistance` 5 studs (or once you are moving past it) with the speed kept (`through`). No landing-assist hop. |
+| Downward pulls were floaty | GravityScale 0.3 applied whatever the cable direction | The reduced gravity fades to full gravity as the cable slopes down to `DownPullSlope` 0.5 (about 30°). Upward pulls are unchanged. |
+| Little control along the floor | Steering across a nearly flat cable used the swing value (60) | Ground pulls steer with `GroundSteerAccel` 140. Air and wall pulls keep 60. |
+| (test finding) Ledge-grab fired on a flat-ground pull | Not a grapple fault: the test lane started against the 6-stud Mantle6 block | Clear lanes used for the measurements. |
+
+### 10.2 Measured (solo Studio, holding W unless noted; before = v2.2)
+| Test | Before | After | Status |
+|---|---|---|---|
+| Roof edge → street 49 studs below | Ground in 0.8 s; **stopped on the anchor** (`landed`, 15 → walk 17.7 studs/s) | Pulled through in **0.6 s**, peak 74; 55 studs/s at release → 33 / 29 / 21 at +0.5 / 1 / 2 s; **58 studs past the anchor** | PASSED |
+| Flat ground pull (anchor ~28 studs) | Not possible on the yard ground (no-grapple). Where it attached: `landed`, 26 → walk | Pulled through in 0.4 s; 65 at release → 33 / 29 / 21; 58 studs past | PASSED |
+| Running (23) + flat pull (anchor ~50 studs) | — | 0.8 s; 71 at release; 63 studs past | PASSED |
+| Flat pull holding W + D (steer) | — | Same speeds; curved off the line (45 studs past instead of 58) | PASSED |
+| Flat pull, no input | — | Pulled through at 67; stops on release (standard walking control with no input, unchanged) | PASSED (by design) |
+| Overhang rims, no input (regression) | 1.4–1.7 past the goal | 0.6 / 0.6 / 2.2 | PASSED |
+| Ground → roof lip (regression) | Landed 0.91 s | No input: ledge-grab mantle hand-over at 0.6 s. Holding W: landed 0.9 s | PASSED |
+| Roof → next roof (anchor on the next roof top) | Landed on it, 0.86 s | **Behaviour change:** a roof top level with your feet is now a ground anchor, so you are pulled through (0.6 s). With W you keep running (29 studs/s at +0.5 s) and can run off a small roof; with no input you stop at the anchor | PASSED; owner decision |
+| Hanging cube | Hang beneath | Not re-run: loose parts are never ground anchors and that pull points upward (code path unchanged) | NOT TESTED (unchanged path) |
+| Server | — | No speed / vertical violations and no rejects in any v2.3 run (the only flags are teleports from the test harness moving the character) | PASSED |
+| Two clients | — | Not run (owner approval pending, §9.5) | NOT TESTED |
+
+### 10.3 Open / owner decisions
+- **Roof-level anchors:** they now pull through, matching the reference's ground pulls. If you prefer landing *on* a same-height roof, raise the goal rule for anchors across a gap.
+- **Carry cap:** released speed drops to the shared 37 studs/s carry cap within about 0.5 s. A longer skim would need that shared cap changed; not done.
+- **Not done:** rope draping on the floor (visual); ledge-grab hands (visual).
+- **Clips:**
+  - `G07_grapple_v23_thirdperson_roof_to_street_dive.mp4`: the third-person camera faced the character's front, so the dive reads poorly;
+  - `G08_grapple_v23_firstperson_ground_pull_steer.mp4`: throw, rope, ground pull with a steer.
+- **Place:** SHA-256 `f522718bfba1bfd434b7f91c3b2cae84bcb9e91013ddcc156b98854fd7d1fe1a`, 35/35 scripts match the repo, backup `10_grapple_v23_ground_pull_2026-12-02.rbxlx`.

@@ -72,6 +72,7 @@ type Att = {
 	dirU: Vector3?,
 	edgeAlong: number,
 	srvSeen: boolean, -- v2.2: the server has confirmed this attachment (MF_HookState "attached")
+	ground: boolean, -- v2.3: a floor anchor at / below your feet: pulled THROUGH it (speed kept), not onto it
 }
 type Ret = { pos: Vector3, t0: number, fwd: Vector3 }
 
@@ -234,7 +235,7 @@ local function detach(why: string, carry: boolean)
 		local up = math.min(v.Y, tune("ReleaseUpCap"))
 		if why == "jump" then
 			up = math.max(up, tune("JumpOffUp"))
-		elseif why ~= "rejected" and why ~= "ceiling" and why ~= "landed" then
+		elseif why ~= "rejected" and why ~= "ceiling" and why ~= "landed" and why ~= "through" and not a.ground then
 			-- small landing assist: only right at a top surface or a ledge lip, never a launch
 			local dist = (a.point - hrp.Position).Magnitude
 			if dist <= tune("AssistDistance") and up < tune("AssistUp") then
@@ -298,13 +299,17 @@ local function attach(s: Shot, r: RaycastResult)
 		dirU = nil,
 		edgeAlong = 0,
 		srvSeen = false,
+		-- v2.3 (owner footage 33-36 s: fired at the street below / ahead, dived and skimmed along it at speed): a top
+		-- surface that is not above your feet is a GROUND anchor - no arrival goal, no braking, pulled through it
+		ground = r.Normal.Y > 0.6 and (r.Instance :: BasePart).Anchored
+			and r.Position.Y <= hrp.Position.Y - (hum.HipHeight + hrp.Size.Y / 2) + tune("GroundAnchorRise"),
 	}
 	-- arrival goal (owner test 2026-12-02: a wall anchor just under a roof lip parked the player below the edge):
 	-- a top-surface anchor -> stand on it; a wall anchor with a ledge lip within 5 studs above -> just over the lip
 	local a0 = att :: Att
 	setFilter()
-	if a0.loose then
-		-- a moving prop: no arrival goal (hang / swing below it)
+	if a0.loose or a0.ground then
+		-- a moving prop: no arrival goal (hang / swing below it); a ground anchor: pulled through (no goal)
 		a0.goal = nil
 	elseif r.Normal.Y > 0.6 then
 		a0.goal = r.Position + Vector3.new(0, a0.rootH + 0.6, 0)
@@ -355,7 +360,7 @@ local function attach(s: Shot, r: RaycastResult)
 	hum:ChangeState(Enum.HumanoidStateType.Physics)
 	Fx.Sound("block", r.Position, 1.6)
 	deps.send("mf_grapple", { n = s.n, point = r.Position, normal = r.Normal, part = r.Instance, localPt = a0.localPt, localN = a0.localN })
-	note({ kind = "grapple_attach", n = s.n, dist = s.dist, secs = os.clock() - s.t0, normalY = r.Normal.Y, part = r.Instance.Name, loose = a0.loose, under = a0.under, goal = a0.goal ~= nil })
+	note({ kind = "grapple_attach", n = s.n, dist = s.dist, secs = os.clock() - s.t0, normalY = r.Normal.Y, part = r.Instance.Name, loose = a0.loose, under = a0.under, goal = a0.goal ~= nil, ground = a0.ground })
 end
 
 -- the ability input (tap): fire / cancel / detach. dir = optional aim direction (tests)
@@ -544,8 +549,18 @@ local function stepAttached(dt: number)
 	elseif t - a.stuckT > tune("StuckSeconds") and dist > tune("NearDistance") then
 		return detach("blocked", true)
 	end
+	-- v2.3 ground anchor: pulled THROUGH it - at (or once moving past) the anchor the cable lets go and the speed is kept
+	-- (owner footage: the pull becomes ground speed; it never stops on the anchor)
+	if a.ground then
+		local toA = Vector3.new(a.point.X - pos.X, 0, a.point.Z - pos.Z)
+		local vel = hrp.AssemblyLinearVelocity
+		local vh = Vector3.new(vel.X, 0, vel.Z)
+		if toA.Magnitude < tune("GroundThroughDistance") or (toA.Magnitude < 12 and toA:Dot(vh) < 0) then
+			return detach("through", true)
+		end
+	end
 	-- landed on the surface the grapple brought you to: detach automatically
-	if dist < tune("NearDistance") and hrp.AssemblyLinearVelocity.Y <= 2 then
+	if not a.ground and dist < tune("NearDistance") and hrp.AssemblyLinearVelocity.Y <= 2 then
 		local floor = workspace:Raycast(pos, Vector3.new(0, -(a.rootH + 0.6), 0), params)
 		if floor and floor.Normal.Y > 0.7 then
 			return detach("landed", true)
@@ -572,7 +587,11 @@ local function stepAttached(dt: number)
 	if overhead and overhead.Normal.Y < -0.5 then
 		v = Vector3.new(v.X, math.min(v.Y, -3), v.Z)
 	else
-		v += Vector3.new(0, workspace.Gravity * (1 - tune("GravityScale")) * dt, 0)
+		-- v2.3: the reduced gravity only holds you up while the cable pulls UP; pulling down / out over a drop (owner
+		-- footage: the dive to the street) you fall with full gravity, blended by the cable's downward slope
+		local down = math.clamp(-u.Y / math.max(0.05, tune("DownPullSlope")), 0, 1)
+		local gs = tune("GravityScale") + (1 - tune("GravityScale")) * down
+		v += Vector3.new(0, workspace.Gravity * (1 - gs) * dt, 0)
 	end
 	-- 2. reel-in along the cable, easing to zero near the anchor
 	local target = tune("PullSpeed")
@@ -580,7 +599,7 @@ local function stepAttached(dt: number)
 	-- hovering outside the face with the feet just under the edge)
 	-- a loose prop (reference: swing BELOW a hanging cube): stop the reel 6 studs short so you hang and swing under it
 	local near, hold = tune("NearDistance") + (if a.loose then 4 else 0), if a.goal then 0.5 elseif a.loose then 6 else tune("HoldDistance")
-	if dist < near then
+	if dist < near and not a.ground then
 		target *= math.clamp((dist - hold) / math.max(0.1, near - hold), 0, 1)
 	end
 	-- v2.2 (measured: ~9 studs past an over-the-rim goal): in the final goal stage the reel speed follows a braking
@@ -605,7 +624,8 @@ local function stepAttached(dt: number)
 		local wish = cam.LookVector * md:Dot(flatLook) + cam.RightVector * md:Dot(flatRight)
 		local across = wish - u * wish:Dot(u)
 		if across.Magnitude > 0.05 then
-			v += across.Unit * tune("SteerAccel") * dt * math.min(1, md.Magnitude)
+			-- v2.3: along the ground (no swing to build) steering is the control - stronger, so you can carve a curve
+			v += across.Unit * (if a.ground then tune("GroundSteerAccel") else tune("SteerAccel")) * dt * math.min(1, md.Magnitude)
 		end
 	end
 	-- 4. damp the speed across the cable (smooth swings, no violent oscillation)
