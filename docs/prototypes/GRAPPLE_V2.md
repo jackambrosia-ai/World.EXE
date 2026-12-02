@@ -134,5 +134,5 @@ Real Q presses unless marked "dir". Studs; 60 Hz physics; the Studio window was 
 - **Server:** `MoveFoundation.luau` (fire / attach protocol, hook attributes, timeouts).
 - **Config:** `CoreConfig.luau` (`Grapple` group).
 - **Place:**
-  - `C:\WORLD.EXE-Art\CoreRound\MoveYard\place\WorldEXE_CoreRound_MoveYard_v1.rbxlx`, SHA-256 `e0a68a52c9f69f142dd3997bebe708c818a6adc9e8f52c2d56127851f0b67e89`. 34/34 scripts match the repo; no extra scripts; the temporary test module was removed before the save.
+  - `C:\WORLD.EXE-Art\CoreRound\MoveYard\place\WorldEXE_CoreRound_MoveYard_v1.rbxlx`, SHA-256 `1760b11a632d493090bf3cd05b93e39b0c09c7187edfa01d8b55ab800c0a3067`. 34/34 scripts match the repo; no extra scripts; the temporary test module was removed before the save.
   - Identical backup `backups\07_grapple_v2_2026-12-02.rbxlx`. Backups 01–06 still verify. Manifest refreshed (18 files). Protected-items check 9/9 OK.
