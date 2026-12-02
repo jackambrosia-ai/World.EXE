@@ -330,7 +330,7 @@ On a copy of the final PR #23 place (b7206d06…, the original untouched), with 
    - Super Dash stays experimental (Light B and Medium B);
    - does the plain Dash stay general, or remain a Medium / Heavy ability?
    - Heavy has no distinct ability yet (Dash in both presets).
-8. **Class change resets the grapple cooldown.** This is a dev-yard convenience and must not exist in a match.
+8. ~~Class change resets the grapple cooldown.~~ **Fixed in the review follow-up (§15):** cooldowns and charges now belong to the player and survive class and preset changes.
 9. **Crouch.** Real low-profile movement (collider and pose) or not.
 10. **Wall-run on or off for the new map.** The building windows split wall-runs into short segments.
 11. **First person:** the local body is fully hidden (no arms or viewmodel yet).
@@ -404,8 +404,54 @@ Studs (m in brackets, 1 m = 3.4896 studs). These are measured on the default R15
    - server `CoreRoundTest` (`Log`).
 
 ## 14. Files and hashes
-- **Place:**
-  - `WorldEXE_CoreRound_MoveYard_v1.rbxlx`, SHA-256 `8e1a0bba39384b9d79b3b1d7a13242a0a66d14e100372f65359a75428d4073eb`;
-  - backup `MoveYard\backups\01_solo_tested_2026-12-02.rbxlx`, identical.
+- **Place (after the review follow-up):**
+  - `WorldEXE_CoreRound_MoveYard_v1.rbxlx`, SHA-256 `f07a4f5000f5ce4b658494b7ff668d34c7fa19e3e78dbeb4051cf6f40315f2e7` (33/33 scripts, no extras);
+  - identical backup `MoveYard\backups\02_review_followup_2026-12-02.rbxlx`.
+- **Earlier backup:** `01_solo_tested_2026-12-02.rbxlx` (`8e1a0bba…`), still verifying.
 - **Manifest:** `MoveYard\MANIFEST_SHA256.txt`.
+- **Owner guide:** `docs/prototypes/MOVEMENT_FOUNDATION_V1_OWNER_PLAYTEST.md`; a copy is in `MoveYard\OWNER_PLAYTEST_GUIDE.md`.
 - **Protected-items check:** 9/9 OK.
+
+## 15. Review follow-up (2026-12-02): accepted for owner play-testing only
+Movement Foundation v1 is accepted for owner play-testing, not for production integration. Changes:
+
+1. **`mf_dev` is limited to the Studio test host.**
+   - The host is the first player of a Studio play session: solo Play = you; Server + Clients = Player1.
+   - It is refused outright outside Studio (`RunService:IsStudio()`).
+   - If the host leaves, nobody inherits it.
+   - Others get `not_authorized`, and the server logs `dev_denied`.
+   - The panel greys out the shared switches for non-hosts. Class and preset switching (per player) stays available to everyone in the yard.
+2. **Cooldowns cannot be bypassed by class or preset changes.**
+   - The grapple cooldown (`readyAt`) and Dash / Super Dash charges (CoreMove) are kept per player.
+   - Measured: grapple used, then Light → B → A, then 2.38 s still left and a retry refused (`cooldown`). Super Dash, then a switch to Medium B: 0 charges, and the next press refused (`no_charge`).
+   - Switching stays instant in the yard.
+   - **Rule for any match implementation:** loadout changes only at spawn or respawn. `mf_class` (and `mf_dev`) are yard-only requests and must not exist in a match build.
+3. **The panel moved to the top right** (Roblox's menu and chat are in the top left) and shows a Left Alt cursor hint.
+4. **Owner guide** with controls and a 7-step test order.
+5. **Opening the place gives the playable yard directly:**
+   - Play spawns you as Light A on the spawn pad, panel open.
+   - No `CoreTune_` overrides are saved, so every switch starts at its default.
+
+### Vault / mantle replication
+**Solo Play, real input.** The server samples exactly the replicated position stream other clients receive.
+- **Server view of a 4.0 vault:** 101 samples, at most 1.16 studs per 60 Hz frame (client view: 0.92), peak and end the same as the client's (end z 54.05 vs 54.1).
+- **Collision group:** `MF_Traverse` is set on the owning client only. The server and other clients keep Default; the property does not replicate. Physics for the character belongs to its owner, so this is the intended effect.
+  - Possible side effect: during the 0.3–0.6 s path, another player's character may still collide with the vaulter on that player's screen. Not tested.
+- **Interruption — death mid-mantle:** the dying body is in `MF_Traverse` / Physics. The respawned character is all Default, with owner nil, no active vault and Running.
+- **Interruption — grapple fired mid-vault:** the vault hands over, every part is back in Default, and the vault log reads `handover`.
+  - In this run the server rejected that grapple (`los`). It checks line of sight from its slightly delayed view of a fast-moving character. The client released cleanly.
+  - Grapples fired from fast traversal may be rejected more often than from a run. Open item.
+- **No replication defect found;** nothing was changed for it.
+- **Not verified:** the second-client observer view of a vault or mantle. The owner chose to skip the second Server + 2 Clients session; the first two-client session covered the grapple only.
+
+### Server authority: known limitation (vault and mantle are NOT exploit-resistant)
+- Vault and mantle motion is **client-authoritative**:
+  - the owning client moves its character (Roblox's default network ownership);
+  - the server only receives an `mf_vault` report and checks the reported height against the class maximum (log only);
+  - the general monitor **logs** speed, vertical-speed and displacement violations but **does not enforce** them (no rubber-banding, no kick).
+- A modified client could therefore move the character in ways the prototype cannot stop, for example climbing higher than the class maximum or skipping the path.
+- Production needs **server-side validation:**
+  - a server re-check of the ledge geometry at the reported position;
+  - expected path bounds;
+  - enforcement (correction or rejection).
+- This is deferred until after owner feedback.
