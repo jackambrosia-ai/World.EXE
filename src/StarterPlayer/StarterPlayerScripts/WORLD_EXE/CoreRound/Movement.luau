@@ -53,6 +53,19 @@ local teamColor: () -> Color3 = function()
 	return CoreConfig.NeutralColor
 end
 local onDash: (kind: string, dir: Vector3) -> () = function(_kind, _dir) end
+-- Movement Foundation v1: the run / sprint / walk / crouch / climb speed comes from the locomotion layer (class profile,
+-- acceleration ramp). The Core Round client keeps the default (Move.RunSpeed). Movement stays the ONLY WalkSpeed writer.
+local baseFn: () -> number = function()
+	return tune("RunSpeed")
+end
+-- Movement Foundation v1: the second press only becomes a Super Dash when that ability is equipped
+local superAllowed: () -> boolean = function()
+	return true
+end
+function Movement.SetProviders(base: () -> number, super: () -> boolean)
+	baseFn = base
+	superAllowed = super
+end
 
 -- diagnostics (test kit / HUD)
 Movement.Log = {} :: { { [string]: any } }
@@ -217,7 +230,7 @@ function Movement.Press(): string
 		return "disabled"
 	end
 	-- Super Dash: a second press within SuperWindow of the dash press, once per dash
-	if tune("SuperEnabled") >= 0.5 and not superUsed and t - firstPressT <= tune("SuperWindow") and (burst == nil or burst.kind == "dash") then
+	if tune("SuperEnabled") >= 0.5 and superAllowed() and not superUsed and t - firstPressT <= tune("SuperWindow") and (burst == nil or burst.kind == "dash") then
 		if charges < 1 then
 			Fx.Sound("deny")
 			note({ kind = "deny", why = "no_charge_super" })
@@ -284,7 +297,7 @@ function Movement.Start(deps: { send: (string, { [string]: any }) -> (), stunned
 	teamColor = deps.teamColor
 	onDash = deps.onDash
 	charges = math.floor(tune("Charges"))
-	boost = tune("RunSpeed")
+	boost = baseFn()
 
 	-- resync predicted charges from the server's (authoritative) attributes when we have not pressed recently
 	local function sync()
@@ -313,7 +326,7 @@ function Movement.Start(deps: { send: (string, { [string]: any }) -> (), stunned
 		MoveState.Release("dash")
 		MoveState.Release("super")
 		trail = nil
-		boost = tune("RunSpeed")
+		boost = baseFn()
 	end)
 
 	-- Step 1E bug fix: obstacle guard, run BEFORE physics each frame while a burst drives the root. A box the width of
@@ -367,7 +380,7 @@ function Movement.Start(deps: { send: (string, { [string]: any }) -> (), stunned
 			if into < 0 then
 				hrp.AssemblyLinearVelocity = v - n * into
 			end
-			boost = tune("RunSpeed")
+			boost = baseFn()
 		else
 			b.dir = along.Unit
 			b.keep = math.min(b.keep, keep)
@@ -383,7 +396,7 @@ function Movement.Start(deps: { send: (string, { [string]: any }) -> (), stunned
 		end
 		local t = os.clock()
 		regen()
-		local base = tune("RunSpeed")
+		local base = baseFn()
 		local stunned = stunnedFn()
 
 		-- burst control
@@ -502,7 +515,7 @@ function Movement.Reset()
 	end
 	charges = math.floor(tune("Charges"))
 	regenAt = 0
-	boost = tune("RunSpeed")
+	boost = baseFn()
 end
 
 return Movement

@@ -55,6 +55,10 @@ local deps = {
 	teamColor = function(): Color3
 		return CoreConfig.NeutralColor
 	end,
+	-- Movement Foundation v1: the class run speed (Core Round: Move.RunSpeed)
+	runSpeed = function(): number
+		return CoreConfig.Tune("Move", "RunSpeed")
+	end,
 }
 
 Slide.Log = {} :: { { [string]: any } }
@@ -177,7 +181,7 @@ local function tryStart(): string
 		return "slow"
 	end
 	local dir = CoreGeom.Flat(v) or Vector3.new(0, 0, -1)
-	local speed = math.max(hs, CoreConfig.Tune("Move", "RunSpeed"))
+	local speed = math.max(hs, deps.runSpeed())
 	local boosted = false
 	if t - lastBoost >= tune("BoostCooldown") then
 		speed += tune("EntryBoost")
@@ -259,8 +263,12 @@ function Slide.OnReject()
 	end
 end
 
-function Slide.Start(d: typeof(deps))
+function Slide.Start(d: any)
+	local defaultRun = deps.runSpeed
 	deps = d
+	if deps.runSpeed == nil then
+		deps.runSpeed = defaultRun -- the Core Round client does not pass it
+	end
 	local params = RaycastParams.new()
 	params.FilterType = Enum.RaycastFilterType.Exclude
 	UserInputService.JumpRequest:Connect(function()

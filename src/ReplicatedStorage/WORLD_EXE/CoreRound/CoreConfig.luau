@@ -16,6 +16,13 @@ function CoreConfig.Enabled(): boolean
 	return workspace:GetAttribute(CoreConfig.GateAttribute) == true
 end
 
+-- Movement Foundation v1: the movement yard sets BOTH gates. Then MoveFoundationClient runs instead of the Core Round
+-- client (no disc / shield) and the server accepts the "mf_*" requests. The Core Round test yard never sets this one.
+CoreConfig.FoundationAttribute = "WORLD_EXE_MoveFoundation"
+function CoreConfig.Foundation(): boolean
+	return CoreConfig.Enabled() and workspace:GetAttribute(CoreConfig.FoundationAttribute) == true
+end
+
 CoreConfig.Tuning = {
 	Move = {
 		RunSpeed = 36, -- baseline Humanoid.WalkSpeed (studs/s). Step 1D: PROVISIONAL 36 (owner: running felt slow;
@@ -260,6 +267,69 @@ CoreConfig.Tuning = {
 		SpeedCapBurst = 125, -- dash / Super Dash windows (dash 104)
 		SpeedGraceSeconds = 0.35,
 		TeleportStuds = 30, -- a single-frame position jump larger than this (not explained by speed) is logged
+		-- Movement Foundation v1: while a server-validated grapple is active (and CarrySeconds after it) these caps apply
+		SpeedCapGrapple = 84, -- grapple MaxSpeed 72 + margin
+		VerticalCapGrapple = 84,
+	},
+	-- ===== Movement Foundation v1 (2026-12-02). Used ONLY when Workspace.WORLD_EXE_MoveFoundation == true (the
+	-- movement yard). Every value is PROVISIONAL (not an approved default). Scale: 1 m = 3.4896 studs (Neto basis).
+	-- Class movement profiles (studs/s, studs/s^2, studs). Sprint = standard baseline; SprintFast = the faster baseline
+	-- comparison (Found.FastSprint = 1). Found.EqualSpeed = 1 makes every class use ClassMedium.
+	ClassLight = { Walk = 17, Sprint = 36, SprintFast = 42, Accel = 120, Jump = 7.4, AirAccel = 60, Climb = 15, MantleScale = 1.15 },
+	ClassMedium = { Walk = 15, Sprint = 33, SprintFast = 38, Accel = 100, Jump = 6.8, AirAccel = 48, Climb = 13, MantleScale = 1.0 },
+	ClassHeavy = { Walk = 13, Sprint = 29, SprintFast = 34, Accel = 80, Jump = 6.0, AirAccel = 38, Climb = 11, MantleScale = 0.8 },
+	Found = {
+		EqualSpeed = 0, -- 1 = all classes move with the Medium profile (comparison)
+		FastSprint = 0, -- 1 = SprintFast baseline instead of Sprint
+		AutoSprint = 0, -- 1 = always sprint when moving forward (no sprint key)
+		SprintMaxAngle = 65, -- sprint only while moving within this many degrees of the camera's forward
+		Decel = 140, -- sprint -> walk speed-cap reduction rate (studs/s^2)
+		CrouchScale = 0.5, -- crouch-walk speed = Walk * this
+		AirControl = 1, -- 1 = air acceleration limited to the class AirAccel (momentum kept in the air), 0 = Roblox default
+		CoyoteSeconds = 0.12, -- jump still allowed this long after walking off a ledge
+		JumpBufferSeconds = 0.15, -- a jump pressed this long before landing fires on landing
+	},
+	-- vault / mantle (heights are measured from the feet; R15 test avatar ~5.2 studs tall)
+	Vault = {
+		Enabled = 1,
+		AutoMantle = 1, -- 1 = airborne + pushing into a reachable ledge mantles without a press
+		MinHeight = 1.3, -- lower than this is a step (the Humanoid climbs it)
+		VaultMax = 4.2, -- a thin obstacle up to this high is vaulted over (railing, low wall ~1.2 m)
+		VaultDepth = 4.0, -- ... if its top ends within this distance (else it is mantled onto)
+		MantleMax = 6.0, -- highest ledge top above the FEET that can be mantled (~1.7 m; from a jump apex this adds to the
+		-- jump height); x class MantleScale
+		Reach = 3.2, -- forward detection distance from the root
+		VaultSeconds = 0.36,
+		MantleBaseSeconds = 0.28, -- mantle time = base + PerStud * height
+		MantlePerStud = 0.04,
+		Clearance = 0.5, -- extra lift above the edge while moving over it
+		ExitSpeedMin = 14, -- vault exit horizontal speed is at least this (entry speed kept, capped at the class sprint)
+		MantleExitSpeed = 12,
+		Cooldown = 0.25,
+	},
+	-- Light-class grapple (camera-aimed hitscan anchor, pull with steering, momentum kept on release)
+	Grapple = {
+		Range = 125, -- studs (~36 m)
+		CooldownSeconds = 5.0, -- from activation (server-timed)
+		MissCooldown = 0.4, -- a miss / invalid target only blocks re-trying this long (no full cooldown spent)
+		PullSpeed = 62, -- target pull speed
+		PullAccel = 160, -- reaches PullSpeed at this rate (studs/s^2)
+		MaxSpeed = 72, -- hard cap on the assembly speed while pulled
+		Steer = 14, -- sideways speed from the movement keys
+		ReleaseDistance = 4.5, -- auto release this close to the anchor
+		MaxSeconds = 2.2,
+		ArrivePop = 26, -- arriving at a floor / roof top or a ledge lip: at least this upward speed (lands you on it)
+		UndersideNormalY = -0.35, -- surfaces facing down more than this cannot be grappled (no roof-underside launches)
+		ForceScale = 3500, -- LinearVelocity MaxForce = mass * this (finite: a blocked pull cannot launch)
+		JumpOffUp = 18, -- jump while pulled: release + this upward speed
+		ReleaseUpCap = 70, -- release vertical speed cap
+		LosEvery = 0.1, -- cable line-of-sight re-check interval (cut cable -> release)
+		ServerRangeSlack = 10, -- server: extra range for latency / movement
+		ServerPointTolerance = 2.0, -- server: its own LOS ray must reach within this of the claimed anchor
+	},
+	FCam = {
+		FirstPerson = 0, -- 0 = third person (default), 1 = first person (dev toggle V)
+		ThirdPersonZoom = 11,
 	},
 	-- Optional wall-run (copied from PR #22 Rev 15s values; owner-reviewed there). Not needed for any objective.
 	WallRun = {

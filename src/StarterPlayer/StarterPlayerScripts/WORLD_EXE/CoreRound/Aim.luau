@@ -14,6 +14,9 @@ local UserInputService = game:GetService("UserInputService")
 local Aim = {}
 
 Aim.LockEnabled = true -- user setting (desktop)
+-- Movement Foundation v1: first-person camera (CameraMode module). No shoulder offset or wall push in first person; the
+-- slide drop and landing dip still apply, so both views follow the same movement rules.
+Aim.FirstPerson = false
 local lockActive = false
 local player = Players.LocalPlayer
 local params = RaycastParams.new()
@@ -110,12 +113,12 @@ end
 
 local function desiredOffset(hum: Humanoid, hrp: BasePart, shoulder: boolean, dt: number): Vector3
 	local tune = require(game:GetService("ReplicatedStorage"):WaitForChild("WORLD_EXE"):WaitForChild("CoreRound"):WaitForChild("CoreConfig")).Tune
-	local off = if shoulder then Vector3.new(1.6, 0.4, 0) else Vector3.zero
+	local off = if shoulder and not Aim.FirstPerson then Vector3.new(1.6, 0.4, 0) else Vector3.zero
 	if extra.slideActive() then
 		off += Vector3.new(0, -1.1, 0)
 	end
 	local wb = extra.wallBias()
-	if wb.Magnitude > 0.01 then
+	if wb.Magnitude > 0.01 and not Aim.FirstPerson then
 		off += hrp.CFrame:VectorToObjectSpace(wb)
 	end
 	-- landing dip
@@ -186,7 +189,8 @@ function Aim.Start(deps: { owner: () -> string?, stunned: () -> boolean })
 			lockActive = true
 			UserInputService.MouseBehavior = Enum.MouseBehavior.LockCenter
 			local owner = moveStateOwner()
-			if owner == nil and not isStunned() then
+			-- Movement Foundation v1: not while climbing a ladder (turning the body would let go of it)
+			if owner == nil and not isStunned() and hum:GetState() ~= Enum.HumanoidStateType.Climbing then
 				hum.AutoRotate = false
 				local yaw = Aim.Yaw()
 				hrp.CFrame = CFrame.new(hrp.Position) * CFrame.fromOrientation(0, yaw + math.pi, 0)

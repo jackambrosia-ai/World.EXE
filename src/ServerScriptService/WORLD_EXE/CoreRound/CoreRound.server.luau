@@ -30,6 +30,10 @@ local CoreCombat = require(script.Parent:WaitForChild("CoreCombat"))
 local CoreDisc = require(script.Parent:WaitForChild("CoreDisc"))
 local CoreMove = require(script.Parent:WaitForChild("CoreMove"))
 local CoreDummies = require(script.Parent:WaitForChild("CoreDummies"))
+-- Movement Foundation v1: the movement yard sets a second gate; then the mf_* requests, ability eligibility and the
+-- grapple speed caps apply (the Core Round test yard is unchanged)
+local FOUNDATION = CoreConfig.Foundation()
+local MoveFoundation = require(script.Parent:WaitForChild("MoveFoundation"))
 
 local Request = CoreNet.Request()
 local Event = CoreNet.Event()
@@ -130,7 +134,13 @@ local function onCharacter(p: Player, c: Model)
 	hum.WalkSpeed = CoreConfig.Tune("Move", "RunSpeed")
 	CoreCombat.Register(c, p)
 	CoreMove.Get(p)
+	if FOUNDATION then
+		MoveFoundation.OnCharacter(p, c)
+	end
 	hum.Died:Connect(function()
+		if FOUNDATION then
+			MoveFoundation.OnDied(p)
+		end
 		CoreDisc.Clear(c)
 		CoreCombat.Unregister(c)
 		logEvent({ kind = "died", player = p.Name })
@@ -173,6 +183,9 @@ Players.PlayerRemoving:Connect(function(p)
 		CoreCombat.Unregister(p.Character)
 	end
 	net[p] = nil
+	if FOUNDATION then
+		MoveFoundation.OnLeave(p)
+	end
 	logEvent({ kind = "left", player = p.Name })
 end)
 
@@ -191,6 +204,31 @@ end
 
 -- Step 1D: slide starts waiting for a delayed plausibility re-check (see the "move" op)
 local pendingSlide: { [Player]: {} } = setmetatable({}, { __mode = "k" }) :: any
+
+if FOUNDATION then
+	MoveFoundation.Init({
+		reject = reject,
+		log = logEvent,
+		latency = oneWay,
+		stunned = function(p: Player): boolean
+			local c = p.Character
+			return c ~= nil and CoreCombat.IsStunned(c)
+		end,
+	})
+	if RunService:IsStudio() then
+		-- Studio-only: per-player Movement Foundation stats for the scripted tests
+		local bf = Instance.new("BindableFunction")
+		bf.Name = "MoveFoundationTest"
+		bf.OnInvoke = function(op: string, name: string?)
+			if op == "Stats" then
+				local p = if name then Players:FindFirstChild(name) else Players:GetPlayers()[1]
+				return if p and p:IsA("Player") then MoveFoundation.Stats(p) else nil
+			end
+			return "unknown"
+		end
+		bf.Parent = ServerStorage
+	end
+end
 
 Request.OnServerEvent:Connect(function(p: Player, op: any, payload: any)
 	if typeof(op) ~= "string" or typeof(payload) ~= "table" then
@@ -218,7 +256,18 @@ Request.OnServerEvent:Connect(function(p: Player, op: any, payload: any)
 		return
 	end
 	local stunned = CoreCombat.IsStunned(c)
+	if FOUNDATION and string.sub(op, 1, 3) == "mf_" then
+		MoveFoundation.Handle(p, op, payload)
+		return
+	end
+	if FOUNDATION and (op == "throw" or op == "charge" or op == "shield") then
+		return reject(p, op, payload.n, "no_combat") -- the movement yard has no combat
+	end
 	if op == "dash" or op == "super" then
+		-- Movement Foundation v1: dash / Super Dash only with the matching equipped ability (server record)
+		if FOUNDATION and not MoveFoundation.DashAllowed(p, op) then
+			return reject(p, op, payload.n, "ineligible")
+		end
 		-- Step 1B comparison switches (server-side: a disabled move cannot be requested)
 		if CoreConfig.Tune("Move", "DashEnabled") < 0.5 or (op == "super" and CoreConfig.Tune("Move", "SuperEnabled") < 0.5) then
 			return reject(p, op, payload.n, "disabled")
@@ -417,6 +466,11 @@ local function monitorMovement(dt: number)
 			if e.slideEndT and t - e.slideEndT < CoreConfig.Tune("Net", "PowerJumpWindow") then
 				vcap = CoreConfig.Tune("Net", "VerticalCapPower")
 			end
+			-- Movement Foundation v1: a server-validated grapple (and Net.CarrySeconds after it) uses the grapple caps
+			if FOUNDATION and MoveFoundation.GrappleWindow(p) then
+				cap = math.max(cap, CoreConfig.Tune("Net", "SpeedCapGrapple"))
+				vcap = math.max(vcap, CoreConfig.Tune("Net", "VerticalCapGrapple"))
+			end
 			if v.Y > vcap and t - (m.vflagged or 0) > 1 then
 				m.vflagged = t
 				logEvent({ kind = "vertical_violation", player = p.Name, vy = v.Y, cap = vcap, state = e.moveState })
@@ -463,6 +517,9 @@ local pingT = 0
 RunService.Heartbeat:Connect(function(dt)
 	CoreCombat.Record()
 	CoreMove.Update()
+	if FOUNDATION then
+		MoveFoundation.Update()
+	end
 	CoreCombat.Update(dt)
 	CoreDisc.Step(dt)
 	CoreDummies.Update(dt)
