@@ -59,3 +59,9 @@ This is the isolated **movement + Rebound Disc + holographic shield** prototype.
 - `cr_70_anim_capture.luau` - Play-client helpers for the animation review (aim lock off, teleport, controller log, follow camera). Paste into the client datamodel; the client cannot fetch it over HTTP.
 - `cr_sheet.ps1` - tiles capture frames into one contact sheet. Client test ops added: `AnimDebug`, `AimLock`.
 - Correction pass: `cr_71_floor_probe.luau`, `cr_72_wall_probe.luau` (Play-client probes). Hit tracing: set Workspace attribute `CR_HitTrace` = true for client op `Trace` (n) and server ops `Trace` (owner, n) / `HistAt` (name, times).
+
+## Movement Foundation v1 (movement yard)
+
+- `mf_20_build_yard.luau` (Edit mode, after `cr_10_sync_code.luau`) builds the isolated movement yard and sets BOTH gates (`WORLD_EXE_CoreRound`, `WORLD_EXE_MoveFoundation`). With the second gate the Core Round client stays off and `MoveFoundationClient` runs (no disc / shield). Full description, measurements and the Map Traversal Handoff: `docs/prototypes/MOVEMENT_FOUNDATION_V1.md`.
+- Movement yard save (2026-12-02, `WorldEXE_CoreRound_MoveYard_v1.rbxlx`): 33/33, no extra scripts, SHA-256 `8e1a0bba39384b9d79b3b1d7a13242a0a66d14e100372f65359a75428d4073eb`.
+- Client test hooks: `PlayerScripts.MoveFoundationClientTest`; server: `ServerStorage.MoveFoundationTest` (`Stats`).
