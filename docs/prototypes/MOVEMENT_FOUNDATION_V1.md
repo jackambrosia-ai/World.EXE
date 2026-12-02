@@ -404,10 +404,11 @@ Studs (m in brackets, 1 m = 3.4896 studs). These are measured on the default R15
    - server `CoreRoundTest` (`Log`).
 
 ## 14. Files and hashes
-- **Place (after the owner tuning, §16, walk 15 / 14 / 12.5):**
-  - `WorldEXE_CoreRound_MoveYard_v1.rbxlx`, SHA-256 `a980bc33d914e2ec9325b390ceaa325521d6e7930cddf6c304c978305df02aa5` (33/33 scripts, no extras);
-  - identical backup `MoveYard\backups\04_walk_middle_2026-12-02.rbxlx`.
+- **Place (after the owner tuning, §16, FINALS-matched speeds):**
+  - `WorldEXE_CoreRound_MoveYard_v1.rbxlx`, SHA-256 `f266dc161b2bcedb41b5c4e425861b9074908021420a5068a259f797de7c1807` (33/33 scripts, no extras);
+  - identical backup `MoveYard\backups\05_finals_speeds_2026-12-02.rbxlx`.
 - **Earlier backups, still verifying:**
+  - `04_walk_middle_2026-12-02.rbxlx` (`a980bc33…`);
   - `03_walk_ctrl_grapple_2026-12-02.rbxlx` (`3e9a5f1c…`);
   - `02_review_followup_2026-12-02.rbxlx` (`f07a4f50…`);
   - `01_solo_tested_2026-12-02.rbxlx` (`8e1a0bba…`).
