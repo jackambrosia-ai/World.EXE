@@ -365,6 +365,13 @@ CoreConfig.Tuning = {
 		GroundThroughDistance = 5, -- the cable lets go this close to a ground anchor (or once moving past it); speed kept
 		GroundSteerAccel = 140, -- steering across the cable on a ground pull (air / wall pulls keep SteerAccel)
 		DownPullSlope = 0.5, -- reduced gravity fades to full gravity as the cable slopes down to this (0.5 = 30 deg)
+		-- v2.4 exit-momentum COMPARISON (provisional, owner picks): 0 = A baseline (v2.3: release speed clamped to the
+		-- shared carry cap Slide.MaxSpeed), 1 = B, 2 = C (release speed eased down to that cap over ExitCarryB / C s)
+		ExitCarry = 0,
+		ExitCarryB = 0.7,
+		ExitCarryC = 1.0,
+		ExitCarryTurnRate = 3.0, -- rad/s the carried direction turns toward the held direction (gradual steering)
+		ExitCarryCancelDeg = 120, -- holding further than this from the carry direction (reversing) ends the carry
 		LosEvery = 0.1, -- cable line-of-sight re-check interval (cut cable -> detach)
 		-- server validation
 		ServerRangeSlack = 2, -- attach point may be this much beyond Range from the recorded fire origin

@@ -338,6 +338,111 @@ Real Q presses unless marked "dir". Studs; 60 Hz physics; the Studio window was 
 - **Carry cap:** released speed drops to the shared 37 studs/s carry cap within about 0.5 s. A longer skim would need that shared cap changed; not done.
 - **Not done:** rope draping on the floor (visual); ledge-grab hands (visual).
 - **Clips:**
-  - `G07_grapple_v23_thirdperson_roof_to_street_dive.mp4`: the third-person camera faced the character's front, so the dive reads poorly;
+  - `G07_grapple_v23_thirdperson_roof_to_street_dive.mp4`: framing is poor. *(v2.4 correction: the earlier note that "the camera faced the character's front" was a misread. The avatar has no face decal, and its back was taken for its front. G09 replaces G07 with a verified chase camera.)*
   - `G08_grapple_v23_firstperson_ground_pull_steer.mp4`: throw, rope, ground pull with a steer.
 - **Place:** SHA-256 `f522718bfba1bfd434b7f91c3b2cae84bcb9e91013ddcc156b98854fd7d1fe1a`, 35/35 scripts match the repo, backup `10_grapple_v23_ground_pull_2026-12-02.rbxlx`.
+
+## 11. v2.4: grapple exit-momentum handoff, A/B/C comparison (2026-12-02)
+- **Directive:** "GRAPPLING HOOK v2.4 — Grapple Exit-Momentum Handoff: A/B/C Comparison and Correction" (reviewed commit 5986071).
+- **Scope:** one focused pass. All results are solo Studio. The two-client test is deferred by the owner and was not run.
+- **The default is still A (v2.3 behaviour).** B and C are provisional; the owner chooses.
+
+### 11.1 Cause (measured)
+- **Who sets the speed after release:** Movement is the only WalkSpeed writer, and after release the Humanoid's horizontal speed equals WalkSpeed (measured: speed = WalkSpeed at +0.25 / +1 s in every A run).
+- **What the grapple hands over:** at release, `Grapple.detach()` passed the horizontal speed (≤ 72) to `Movement.SetBoost()`, which clamps it to `Slide.MaxSpeed`. That is **37 in the MoveYard only** (`CoreConfig.FoundationOverrides.Slide`); the Core Round default is 60.
+- **What then takes it away:** the shared rules decay the boost at `GroundCarryDecay` 8/s (ground, moving) or `AirCarryDecay` 6/s (air), and drop it to base with no input on the ground.
+- **Measured contributions, A, roof → street, holding W (release 54.7 studs/s):**
+  - the clamp takes **−17.7 studs/s at once**, to 37;
+  - the ground decay then takes −8/s: 35.3 / 33.3 / 29.3 / 21.3 at +0.25 / 0.5 / 1 / 2 s, which is exactly 37 − 8t;
+  - Locomotion only supplies the base (walk/sprint) speed; MoveState has no owner after release.
+
+### 11.2 Change (smallest maintainable)
+- **New:** `Movement.SetGrappleCarry(vel, seconds)`, a grapple-only carry inside Movement's existing speed block. No new velocity writer; it only raises Movement's WalkSpeed target.
+- **Seed:** the ACTUAL horizontal release velocity, already capped at the grapple MaxSpeed 72. Nothing is added: the carry starts at what you released with.
+- **Decay:** linear, frame-rate independent, from the release speed down to the shared cap (37 here) over `ExitCarryB` 0.7 s or `ExitCarryC` 1.0 s. While it runs the shared boost waits at the cap, so there is no drop at the hand-off. After that the normal shared rules apply.
+- **Steering:**
+  - the carried direction turns toward the held direction at `ExitCarryTurnRate` 3 rad/s;
+  - the carried part is scaled by how well the held direction matches it;
+  - holding more than `ExitCarryCancelDeg` 120° away (reversing) ends it.
+- **Cleared by:**
+  - no input on the ground;
+  - a reversal;
+  - another movement owner (slide, vault/mantle, wall-run, dash, Super Dash);
+  - stun or death;
+  - respawn;
+  - class change.
+
+  It is not seeded on a rejected attachment (no carry) or on a stun or unequip release.
+- **No compounding:** each release replaces the carry, seeded from the real speed, which the grapple caps at 72.
+- **Switch:**
+  - `Grapple.ExitCarry` 0/1/2 = A/B/C, a shared dev switch (`mf_dev` key `Grapple_ExitCarry`, test host only);
+  - dev-panel button **"Grapple exit A/B/C"**.
+- **Files:** `Movement.luau`, `Grapple.luau` (detach), `MoveFoundationClient.client.luau` (wiring, class-change clear), `CoreConfig.luau` (Grapple group), `MoveFoundation.luau` (dev key), `DevPanel.luau` (button).
+- **Not changed:** grapple range/speeds/cooldowns/ground rules, slide, dash, Super Dash, class speeds, server caps.
+
+### 11.3 Measured A / B / C (solo Studio; same start, input and lane per test; horizontal studs/s)
+| Test | Var | Before → after release | +0.25 | +0.5 | +1.0 | +2.0 | Distance in 2 s | Notes |
+|---|---|---|---|---|---|---|---|---|
+| A roof → street, hold W | A | 56.3 → 54.7 | 35.3 | 33.3 | 29.3 | 21.3 | 61.2 | |
+| | B | 55.8 → 54.2 | 47.7 | 41.5 | 34.6 | 26.6 | 73.7 | carry done at 0.7 s |
+| | C | 55.6 → 54.4 | 49.7 | 45.4 | 36.9 | 28.9 | 79.0 | carry done at 1.0 s |
+| B run 23 + pull, hold W+D | A | 68.4 → 68.2 | 34.9 | 32.9 | 28.9 | 20.9 | 57.0 | |
+| | B | 64.9 → 64.4 | 46.5 | 44.0 | 34.6 | 26.6 | 70.4 | |
+| | C | 63.9 → 63.9 | 48.5 | 49.7 | 36.9 | 29.0 | 76.9 | |
+| C no input | A / B / C | ~66 → ~64 | 0 / 0 / 0 | 0 | 0 | 0 | 2.7 / 2.4 / 2.7 | B, C: carry cleared `no_input` at once (unchanged stop) |
+| D jump at +0.15 s | A | 71.9 → 66.5 | 34.9 | 32.9 | 28.9 | 20.9 | 59.1 | peak y 6.6 |
+| | B | 69.2 → 69.2 | 56.9 | 45.4 | 34.5 | 26.5 | 78.4 | carry kept in the air; peak y 7.4 |
+| | C | 68.9 → 67.2 | 60.5 | 52.5 | 36.9 | 29.0 | 86.0 | peak y 5.6 |
+| D slide at +0.15 s | A / B / C | ~71 → ~70 | 36.1 / 36.2 / 36.2 | 34.1 | 29.9 | 21.6 | 61 / 65 / 65 | slide entry **37.0** in all (global cap kept); B, C carry ended `owner_slide` |
+
+**Steering response** (run + pull; the held direction changes 0.3 s after release; speed at +0.6 / +1.0 s):
+
+| Input change | A | B | C |
+|---|---|---|---|
+| Turn 90° | 32.1 / 28.9 | 39.1 / 34.6 | 43.4 / 36.9 |
+| Reverse (180°) | 32.1 / 28.9 | 35.0 / 31.8 (carry cancelled) | 35.1 / 31.9 (carry cancelled) |
+
+In B and C the carry follows a turn gradually. A reversal gets no more than the shared boost already allowed in A: no free full-speed reversal from the grapple.
+
+### 11.4 Results
+| Check | Result | Status |
+|---|---|---|
+| Momentum retained (A test) | B: +8.2 studs/s at +0.5 s, +12.5 studs over 2 s vs A. C: +12.1 studs/s, +17.8 studs | PASSED |
+| No added speed | Every carry starts at or below the release speed and only decays; release speeds ≤ 72 | PASSED |
+| Natural braking (no input) | Same immediate stop as A; carry cleared | PASSED |
+| Steering | Gradual turn; reversal cancels | PASSED |
+| Jump | Carry kept in the air; jump height normal | PASSED |
+| Slide | Hand-off ends the carry; slide entry stays 37 (global max unchanged) | PASSED (see 11.5: sliding out of a fast exit is slower than running in B / C) |
+| Vault / mantle, wall-run, dash, Super Dash | Clear on owner change is in code; the slide hand-off proves the path. These four were not driven individually | LIMITED |
+| Stun / death / class / rejected | Cleared or not seeded, in code. Not separately re-run (the v2.2 lifecycle tests cover the grapple side) | LIMITED |
+| Regression (variant C) | Rims 0.8 / 0.9 past the goal; ground → roof lip lands on the roof (y 29.5) | PASSED |
+| Server speed monitor | 0 speed / vertical violations and 0 rejects over all A / B / C runs. Even C is at 36.9 when the 1 s post-grapple window ends, under the normal cap. One `origin` refusal came after a harness teleport just before a fire, not from the carry | PASSED |
+| Two clients | Deferred by the owner | NOT TESTED |
+
+### 11.5 Recommendation: **B** (provisional; the owner decides)
+- **Why B over A:**
+  - B keeps most of C's benefit: 70 % of C's extra distance (+12.5 vs +17.8 studs in 2 s) and 41.5 vs 45.4 studs/s at +0.5 s.
+  - It hands back to the shared rules by 0.7 s, so a fast exit reads as a burst you earned, not a lingering boost.
+- **Why B over C:**
+  - C keeps ≥ 49 studs/s for about 0.5 s after a jump (60.5 at +0.25), which starts to rival a Super Dash.
+  - C makes the slide hand-off gap bigger: running carries 45 studs/s while a slide starts at 37, so sliding out of a fast exit is a small penalty. B has the smaller gap.
+- **Open decision:** the slide cap (37 MoveYard / 60 default) is global and was not changed, as directed. If you want slides to inherit a grapple exit, that is a separate decision.
+
+### 11.6 Owner: switching A / B / C in MoveYard
+1. Press Play (solo is fine). You are the test host.
+2. Press **F4** for the dev panel, then **Left Alt** to free the mouse.
+3. Click **"Grapple exit A"** to cycle A → B → C → A. The button shows the current variant and lights up for B / C.
+4. Press **Left Alt** again to aim, then grapple (Light class, preset A). The variant applies to the next release.
+5. Every new Play session starts at **A** (the v2.3 behaviour).
+
+### 11.7 Evidence, place, limitations
+- **Clips (variant B):**
+  - `evidence\G09_grapple_v24B_thirdperson_roof_to_street_exit.mp4`: test-only chase camera behind the player. Verified: the camera looks along the travel direction and the head faces the travel direction. Shows fire, pull, release and the run-out.
+  - `evidence\G10_grapple_v24B_firstperson_ground_pull_exit_steer.mp4`: running pull, release, steer.
+- **Place:** SHA-256 `eff179b2abfb069b8e32b0f5e29f5fda8400964ab7536c5ffc7c57a0ed49c82f`, 35/35 scripts match the repo, no extra scripts, no test attributes or harness left.
+- **Backups:** `11_grapple_v24_exit_carry_2026-12-02.rbxlx`; the v2.3 checkpoint `10_grapple_v23_ground_pull_2026-12-02.rbxlx` is kept and verified in the manifest (29 entries). The 9 protected files check OK.
+- **Limitations:**
+  - solo only; detection-only speed monitor; not fully server-authoritative;
+  - vault / wall-run / dash / Super Dash hand-offs not driven individually;
+  - the no-input stop is the standard Humanoid stop (unchanged);
+  - the test harness reads one stale carry-log line on A runs (A seeds no carry), cosmetic only.

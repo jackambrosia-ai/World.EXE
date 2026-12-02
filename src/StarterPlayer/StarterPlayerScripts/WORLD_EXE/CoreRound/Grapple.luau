@@ -95,6 +95,8 @@ local deps = {
 		return false
 	end,
 	setBoost = function(_v: number) end,
+	-- v2.4: release momentum hand-off (Movement.SetGrappleCarry); default = the shared boost path only (variant A)
+	setCarry = function(_v: Vector3, _secs: number) end,
 	rebase = function() end,
 	aimRay = function(): Ray
 		local cam = workspace.CurrentCamera
@@ -257,7 +259,14 @@ local function detach(why: string, carry: boolean)
 			hrp.AssemblyLinearVelocity = v
 		end
 		relSpeed = v.Magnitude
-		deps.setBoost(Vector3.new(v.X, 0, v.Z).Magnitude)
+		-- v2.4 exit carry (A/B/C comparison, CoreTune_Grapple_ExitCarry 0/1/2): seeded from the ACTUAL horizontal release
+		-- velocity (already capped at MaxSpeed above); not for a stun or unequip release
+		local variant = math.floor(tune("ExitCarry") + 0.5)
+		local secs = if variant == 1 then tune("ExitCarryB") elseif variant == 2 then tune("ExitCarryC") else 0
+		if why == "stunned" or why == "unequip" then
+			secs = 0
+		end
+		deps.setCarry(Vector3.new(v.X, 0, v.Z), secs)
 	end
 	deps.rebase()
 	toRetract(a.point, -a.normal)

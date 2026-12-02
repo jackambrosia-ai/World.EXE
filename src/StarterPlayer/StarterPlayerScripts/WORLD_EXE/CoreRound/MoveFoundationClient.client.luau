@@ -161,6 +161,7 @@ Grapple.Start({
 	ability = Locomotion.Ability,
 	stunned = stunned,
 	setBoost = Movement.SetBoost,
+	setCarry = Movement.SetGrappleCarry,
 	rebase = Locomotion.Rebase,
 	aimRay = Aim.Ray,
 	-- Grapple v2 reference fixes: ledge-grab hand-over to the mantle, first-person throwing hand
@@ -173,6 +174,10 @@ Grapple.Start({
 })
 FPHand.Start()
 CameraMode.Start(Aim)
+-- v2.4: a class / preset change clears any grapple exit carry
+player:GetAttributeChangedSignal("MF_Class"):Connect(function()
+	Movement.ClearGrappleCarry("class")
+end)
 
 local fps = 60
 RunService.RenderStepped:Connect(function(dt)

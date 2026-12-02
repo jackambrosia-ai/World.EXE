@@ -245,6 +245,7 @@ local DEV_KEYS = {
 	Vault_AutoMantle = { 0, 1 },
 	WallRun2_Mode = { 0, 2 },
 	Slide_PowerJump = { 0, 1 },
+	Grapple_ExitCarry = { 0, 2 }, -- v2.4 A / B / C exit-momentum comparison
 }
 
 function MoveFoundation.Handle(p: Player, op: string, payload: { [string]: any }): boolean

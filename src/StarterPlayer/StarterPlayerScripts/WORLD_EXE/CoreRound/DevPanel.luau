@@ -162,6 +162,12 @@ function DevPanel.Start(d: Deps)
 		d.cameraToggle()
 	end)
 	camB.LayoutOrder = 0
+	-- v2.4: grapple exit-momentum comparison A -> B -> C -> A (shared switch, test host only)
+	local carryB = button(r2, "Grapple exit A", 112, function()
+		local cur = math.floor(CoreConfig.Tune("Grapple", "ExitCarry") + 0.5)
+		d.send("mf_dev", { key = "Grapple_ExitCarry", value = (cur + 1) % 3 })
+	end)
+	carryB.LayoutOrder = 50
 	local rows = { r2, row(frame, 4), row(frame, 5) }
 	for i, s in SWITCHES do
 		local parent = rows[math.min(3, math.floor(i / 3) + 1)]
@@ -222,6 +228,10 @@ function DevPanel.Start(d: Deps)
 		end
 		hint.Text = if host then "Press Left Alt to free the mouse and click; Left Alt again to aim." else "Left Alt frees the mouse. Shared switches: test host only."
 		camB.Text = if d.firstPerson() then "Camera 1P" else "Camera 3P"
+		local cv = math.floor(CoreConfig.Tune("Grapple", "ExitCarry") + 0.5)
+		carryB.Text = "Grapple exit " .. (if cv == 1 then "B" elseif cv == 2 then "C" else "A")
+		carryB.BackgroundColor3 = if cv > 0 then on else off
+		carryB.TextTransparency = if host then 0 else 0.6
 		readout.Text = d.readout()
 		if os.clock() > toastUntil then
 			toast.Text = ""
