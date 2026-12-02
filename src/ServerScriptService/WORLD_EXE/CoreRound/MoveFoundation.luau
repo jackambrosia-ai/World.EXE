@@ -16,6 +16,7 @@
 -- present while the server has an active grapple: every client draws the cable from it).
 
 local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
 
 local CoreRound = game:GetService("ReplicatedStorage"):WaitForChild("WORLD_EXE"):WaitForChild("CoreRound")
 local CoreConfig = require(CoreRound:WaitForChild("CoreConfig"))
@@ -39,6 +40,22 @@ type S = {
 	gadgets: number,
 }
 local states: { [Player]: S } = {}
+
+-- Review follow-up (2026-12-02): shared tuning ("mf_dev") may only be changed by the Studio test host - the FIRST player
+-- of a Studio play session (solo Play: you; Server + Clients: Player1). Never in a live server (RunService:IsStudio()).
+-- If the host leaves, nobody inherits it. Published as Player.MF_DevAuthorized for the dev panel.
+local devHost: Player? = nil
+
+function MoveFoundation.OnPlayerAdded(p: Player)
+	if devHost == nil and RunService:IsStudio() then
+		devHost = p
+	end
+	p:SetAttribute("MF_DevAuthorized", MoveFoundation.DevAuthorized(p))
+end
+
+function MoveFoundation.DevAuthorized(p: Player): boolean
+	return RunService:IsStudio() and devHost ~= nil and devHost == p and p.Parent ~= nil
+end
 
 local ctx = {
 	reject = function(_p: Player, _op: string, _n: any, _why: string?) end,
@@ -191,7 +208,9 @@ function MoveFoundation.Handle(p: Player, op: string, payload: { [string]: any }
 		s.lastClass = t
 		clearGrapple(p, s, "class_change") -- unequip cleans up
 		s.class, s.preset = class, preset
-		s.readyAt = 0
+		-- Review follow-up: cooldowns belong to the PLAYER, not to the class or preset - a class / preset change keeps the
+		-- grapple cooldown (s.readyAt) and the Dash / Super Dash charges (CoreMove). Switching itself stays instant in the
+		-- yard; a match implementation must additionally limit loadout changes to spawn / respawn (see the report).
 		publish(p, s)
 		ctx.log({ kind = "class", player = p.Name, class = class, preset = preset })
 		return true
@@ -298,6 +317,12 @@ function MoveFoundation.Handle(p: Player, op: string, payload: { [string]: any }
 		ctx.log({ kind = kind, player = p.Name, h = h })
 		return true
 	elseif op == "mf_dev" then
+		if not MoveFoundation.DevAuthorized(p) then
+			s.rejects += 1
+			ctx.reject(p, op, payload.n, "not_authorized")
+			ctx.log({ kind = "dev_denied", player = p.Name, key = tostring(payload.key) })
+			return true
+		end
 		local key, value = payload.key, payload.value
 		local range = typeof(key) == "string" and DEV_KEYS[key] or nil
 		if not range or typeof(value) ~= "number" or value ~= value or value < range[1] or value > range[2] then

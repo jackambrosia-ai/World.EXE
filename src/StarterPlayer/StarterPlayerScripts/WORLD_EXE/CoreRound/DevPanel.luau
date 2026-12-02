@@ -113,7 +113,7 @@ function DevPanel.Start(d: Deps)
 	frame.BackgroundColor3 = Color3.fromRGB(14, 18, 26)
 	frame.BackgroundTransparency = 0.18
 	frame.BorderSizePixel = 0
-	frame.Position = UDim2.fromOffset(12, 12)
+	frame.Position = UDim2.new(1, -384, 0, 12) -- top right: the top left holds Roblox's menu and chat
 	frame.Size = UDim2.fromOffset(372, 0)
 	frame.AutomaticSize = Enum.AutomaticSize.Y
 	frame.Parent = sg
@@ -131,6 +131,10 @@ function DevPanel.Start(d: Deps)
 	local title = label(frame, "MOVEMENT FOUNDATION v1 - dev panel (F4)", UDim2.new(1, 0, 0, 16), UDim2.new())
 	title.LayoutOrder = 1
 	title.TextColor3 = Color3.fromRGB(120, 235, 255)
+	local hint = label(frame, "Press Left Alt to free the mouse and click; Left Alt again to aim.", UDim2.new(1, 0, 0, 14), UDim2.new())
+	hint.LayoutOrder = 1
+	hint.TextSize = 11
+	hint.TextColor3 = Color3.fromRGB(255, 220, 140)
 
 	-- class + preset
 	local r1 = row(frame, 2)
@@ -209,10 +213,14 @@ function DevPanel.Start(d: Deps)
 		for p, b in presetButtons do
 			b.BackgroundColor3 = if pre == p then on else off
 		end
+		-- shared switches: only the Studio test host may change them (server-enforced); others see them greyed out
+		local host = player:GetAttribute("MF_DevAuthorized") == true
 		for _, s in SWITCHES do
 			local b = swButtons[s.key]
 			b.BackgroundColor3 = if CoreConfig.Tune(s.group, s.k) == s.on then on else off
+			b.TextTransparency = if host then 0 else 0.6
 		end
+		hint.Text = if host then "Press Left Alt to free the mouse and click; Left Alt again to aim." else "Left Alt frees the mouse. Shared switches: test host only."
 		camB.Text = if d.firstPerson() then "Camera 1P" else "Camera 3P"
 		readout.Text = d.readout()
 		if os.clock() > toastUntil then

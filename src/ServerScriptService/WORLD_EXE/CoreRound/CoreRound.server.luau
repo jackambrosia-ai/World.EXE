@@ -160,6 +160,9 @@ local function assignTeam(p: Player)
 end
 
 local function onPlayer(p: Player)
+	if FOUNDATION then
+		MoveFoundation.OnPlayerAdded(p) -- Studio test host = the first player (dev switches)
+	end
 	if not p.Team then
 		assignTeam(p)
 		if p.Character then
