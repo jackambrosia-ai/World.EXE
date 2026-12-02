@@ -262,11 +262,28 @@ for o in bpy.data.objects:
             if is_rect(pts):
                 plate(o.name, g, mname, pts, n); counts["R3"] += 1
             else:
-                # ear-clip via a temporary bmesh copy of this face
+                # ear-clip via a temporary bmesh copy of this face. normal_update() is REQUIRED: a fresh face has a
+                # zero normal, polyfill then projects on the wrong axis and fills concave gaps (it closed the open
+                # foot end of the C-pod with a wall; owner spotted it 2026-12-02).
                 tb = bmesh.new()
                 tvs = [tb.verts.new(v.co) for v in f.verts]
                 tf = tb.faces.new(tvs)
-                res = bmesh.ops.triangulate(tb, faces=[tf], quad_method="BEAUTY", ngon_method="EAR_CLIP")
+                tb.normal_update()
+                pieces = [tf]
+                # R12 (owner 2026-12-02: "remove the back strip"): at the pod's FOOT end, drop the thin back-wall strip
+                # of the C cap between the bed surface and the start of the canopy curve, so the bed's end is open to
+                # the desk. Cut the cap at z = 0.45 m and 1.32 m and discard the middle band.
+                if o.name == "Pod_C_Section" and len(f.verts) > 4 and f.calc_center_median().x > 2.0:
+                    geom = tb.verts[:] + tb.edges[:] + tb.faces[:]
+                    for zc in (0.45, 1.32):
+                        r_ = bmesh.ops.bisect_plane(tb, geom=geom, plane_co=Vector((0, 0, zc)), plane_no=Vector((0, 0, 1)))
+                        geom = tb.verts[:] + tb.edges[:] + tb.faces[:]
+                    tb.normal_update()
+                    drop = [fc for fc in tb.faces if 0.45 + 1e-4 < fc.calc_center_median().z < 1.32 - 1e-4]
+                    counts["R12"] = counts.get("R12", 0) + len(drop)
+                    bmesh.ops.delete(tb, geom=drop, context="FACES_ONLY")
+                    pieces = list(tb.faces)
+                res = bmesh.ops.triangulate(tb, faces=pieces, quad_method="BEAUTY", ngon_method="EAR_CLIP")
                 for t in res["faces"]:
                     a, b, c = [R(v.co) for v in t.verts]
                     tri(o.name, g, mname, a, b, c, n); counts["R4"] += 1

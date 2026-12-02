@@ -212,3 +212,20 @@ Totals:
 - **Performance.** Measure FPS on focused desktop and phone runs. Consider bulk-moving the coil and headset parts (`workspace:BulkMoveTo`) and cutting the city SurfaceGuis (merge faces or use far cards).
 - **Real devices.** Test the layout on real phones and tablets: only a simulated 844×390 viewport was tested. Check the 3D framing at 19.5:9.
 - **Lighting.** Optionally tune toward v5e: canopy top face, floor pool and a finer city.
+
+## 13. Change after review: open the bed's foot end (owner, 2026-12-02)
+Owner request: "could you remove the wall between the bed and the desk".
+
+**Diagnosis.** The wall was a conversion bug, not v5e geometry.
+- The exporter filled each many-sided face as a fresh face **without computing its normal first**, so Blender's polygon fill projected on the wrong axis.
+- As a result, the C-pod's foot cap filled the whole open hollow of the C. In Blender, rays through that hollow hit nothing.
+- **Fix:** call `normal_update()` before triangulating. Total: 1,672 records (R4 = 502).
+
+**Owner's choice: remove only the back strip** (marked screenshot S22).
+- New rule **R12**: the pod's foot cap is cut at z 0.45 m and 1.32 m, and the thin back-wall band between them is dropped.
+- The canopy end and the sloped pod-screen block are unchanged.
+
+**Result.** From the lobby camera, the bed now runs straight into the desk.
+- The desk underglow and the full monitor bank show, as in v5e (C04, S23, S25).
+- **Place:** SHA-256 `9572350f5b3e9a9a1f3c49d68049495e90a69a0b5723f787dfe1716a8ad8541a`. **Backup:** `04_open_foot`.
+- Export deterministic on two runs. Protected places 9/9 OK. v5e unchanged.
