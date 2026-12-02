@@ -147,7 +147,7 @@ function DevPanel.Start(d: Deps)
 		classButtons[c] = b
 	end
 	local presetButtons: { [string]: TextButton } = {}
-	for i, p in { "A", "B" } do
+	for i, p in (if CoreConfig.ClassCombat() then { "K", "A", "B" } else { "A", "B" }) do
 		local b = button(r1, "Preset " .. p, 64, function()
 			d.send("mf_class", { class = player:GetAttribute("MF_Class") or "Light", preset = p })
 		end)
@@ -180,6 +180,21 @@ function DevPanel.Start(d: Deps)
 		swButtons[s.key] = b
 	end
 
+	-- Three-Class Combat v1: yard reset (dummies + breakables, dev-authorized on the server) and Reduced Effects
+	if CoreConfig.ClassCombat() then
+		local r6 = row(frame, 5)
+		local resetB = button(r6, "Reset yard", 112, function()
+			d.send("cc_dev", { op = "reset" })
+		end)
+		resetB.LayoutOrder = 90
+		local fxB
+		fxB = button(r6, "Reduced FX off", 112, function()
+			local Fx = require(script.Parent:WaitForChild("Fx"))
+			Fx.Reduced = not Fx.Reduced
+			fxB.Text = if Fx.Reduced then "Reduced FX on" else "Reduced FX off"
+		end)
+		fxB.LayoutOrder = 91
+	end
 	local readout = label(frame, "", UDim2.new(1, 0, 0, 64), UDim2.new())
 	readout.LayoutOrder = 6
 	readout.Font = Enum.Font.Code

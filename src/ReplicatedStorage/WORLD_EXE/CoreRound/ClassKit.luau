@@ -1,0 +1,291 @@
+--!nonstrict
+-- ClassKit (Three-Class Combat Prototype v1, shared, 2026-12-02). ONE table set drives the server (ClassCombat,
+-- CCWeapons, CCKit, CCDestruct), the client (CCWeaponClient, CCKitClient) and the balance document
+-- (docs/prototypes/CLASS_COMBAT_V1.md). Every number is PROVISIONAL (owner + ChatGPT review decides).
+-- Units: studs (1 m = 3.4896 studs), seconds, degrees. Reference numbers from THE FINALS are noted as references only.
+--
+-- Owner-selected base kits (directive 2026-12-02; names are the owner's):
+--   LIGHT   SMG  | Grappling Hook | Stun Gun        | Remote Detonators
+--   MEDIUM  AR   | Shockwave      | Jump Pad        | Tracking Grenade
+--   HEAVY   LMG  | Rampage        | Explosive Mine  | RPG
+local K = {}
+
+K.Classes = { "Light", "Medium", "Heavy" }
+
+-- class health. Reference (THE FINALS 12.0, 2026-10-20): Light 150 -> 175, Heavy 350 -> 325, Medium 250 (unchanged).
+-- WORLD.EXE starts from the same 0.7 : 1 : 1.3 ratio. Regen: Light reference delay 7 -> 8 s; here one delay for all.
+K.Health = { Light = 175, Medium = 250, Heavy = 325 }
+K.Regen = { Delay = 7.0, PerSecond = 40 }
+
+-- the kit of each class (one weapon, one specialization, two gadgets)
+K.Kits = {
+	Light = { weapon = "smg", spec = "grapple", gadgets = { "stun_gun", "remote_det" } },
+	Medium = { weapon = "ar", spec = "shockwave", gadgets = { "jump_pad", "tracking_grenade" } },
+	Heavy = { weapon = "lmg", spec = "rampage", gadgets = { "explosive_mine", "rpg" } },
+}
+
+K.Names = {
+	smg = "SMG", ar = "AR", lmg = "LMG",
+	grapple = "Grappling Hook", shockwave = "Shockwave", rampage = "Rampage",
+	stun_gun = "Stun Gun", remote_det = "Remote Detonators", jump_pad = "Jump Pad", tracking_grenade = "Tracking Grenade",
+	explosive_mine = "Explosive Mine", rpg = "RPG",
+}
+
+------------------------------------------------------------------------------------------------------------- weapons
+-- The hit model is the Combat Lab one (vault L-0166; Combat Lab commit 42c8688 WeaponDefs.Hit), at standard scale 1:
+--   head sphere around the drawn head (server Head part / Step 1E wall-run head, slide-aware), upper-body capsule,
+--   leg capsule. The volumes are built from Core Round's RECORDED pose (CoreCombat.Sample) at the shooter's view time.
+K.Hit = {
+	HeadRadius = 0.6, BodyRadius = 1.0, LegRadius = 0.8, HeadDrop = -0.18,
+	UpperBottom = 0.3, UpperTopBelowHead = 1.39, LegBottom = 2.61, LegTop = 0.83,
+	SlideBodyTop = 0.0, SlideBodyBottom = -1.9, SlideHead = 0.5,
+}
+
+local function falloff(full, zero, minMult)
+	return { full = full, zero = zero, min = minMult }
+end
+
+K.Weapons = {}
+
+-- LIGHT SMG. Starts from the Combat Lab SMG (owner-play-tested slot, 2026-11-29/30): 18 / 24.3 dmg, 900 rpm, 32 rounds.
+-- Reference XP-54 (12.0: ammo 36 -> 34, small damage cut, no number published). Falloff is the SMG's main limit:
+-- full to 25 studs (~7 m), 50 % from 70 studs (~20 m).
+K.Weapons.smg = {
+	id = "smg", name = "SMG", role = "Close range on the move",
+	damage = 18, headMult = 1.35, rpm = 900, mag = 32, reload = 1.35,
+	range = 400, falloff = falloff(25, 70, 0.5),
+	spread = { hip = 1.6, ads = 0.9, move = 0.25, air = 0.3, bloom = 0.06, bloomMax = 0.9, recover = 7 },
+	adsSpread = 0.3, adsBloom = false,
+	recoil = { kick = 0.08, climb = 0.2, recoverRate = 6, recoverDelay = 0.15, returnRate = 30, hipScale = 1.25, adsScale = 0.6, patternReset = 0.3,
+		pattern = (function()
+			local p = {}
+			for i = 1, 34 do
+				p[i] = { if i <= 6 then 0.16 else 0.12, (if i % 4 < 2 then 0.07 else -0.07) }
+			end
+			return p
+		end)() },
+	ads = { fov = 62, seconds = 0.10 },
+	equipSeconds = 0.28,
+	fx = { tracer = Color3.fromRGB(255, 220, 120), flash = 0.5, sound = 3.9, volume = 0.18 },
+}
+
+-- MEDIUM AR = the existing Combat Lab CARBINE, copied UNCHANGED (Combat Lab WeaponDefs.carbine, branch alpha/combat-lab
+-- 42c8688; recoil pattern measured from the owner's ADS wall spray in commit 6a1c014: ~6.9 deg up / ~2.9 deg right over
+-- 20 rounds). 25 body / 37.5 head, 500 rpm, 20 rounds, 1.3 s reload (FCAR-inspired, footage-matched; NOT final).
+K.Weapons.ar = {
+	id = "ar", name = "AR", role = "Versatile medium range", source = "Combat Lab carbine (alpha/combat-lab 42c8688)",
+	damage = 25, headMult = 1.5, rpm = 500, mag = 20, reload = 1.3,
+	range = 600, falloff = falloff(70, 160, 0.70),
+	spread = { hip = 1.2, ads = 0.12, move = 0.5, air = 0.7, bloom = 0.12, bloomMax = 1.2, recover = 14 },
+	adsSpread = 0.02, adsBloom = false,
+	recoil = { kick = 0.12, climb = 0.35, recoverRate = 7, recoverDelay = 0.2, returnRate = 22, hipScale = 1.25, adsScale = 0.5, patternReset = 0.35,
+		pattern = {
+			{ 0.39, 0 }, { 0.39, 0 }, { 0.39, 0 },
+			{ 0.64, 0 },
+			{ 0.64, 0.6 }, { 0.64, 0.6 }, { 0.64, 0.6 }, { 0.64, 0.6 },
+			{ 0.21, 0.04 }, { 0.21, 0.04 }, { 0.21, 0.04 }, { 0.21, 0.04 }, { 0.21, 0.04 }, { 0.21, 0.04 },
+			{ 0.21, 0.04 }, { 0.21, 0.04 }, { 0.21, 0.04 }, { 0.21, 0.04 }, { 0.21, 0.04 }, { 0.21, 0.04 },
+		} },
+	ads = { fov = 54, seconds = 0.12 },
+	equipSeconds = 0.35,
+	fx = { tracer = Color3.fromRGB(120, 235, 255), flash = 0.7, sound = 3.2, volume = 0.22 },
+}
+
+-- HEAVY LMG (new). Reference M60 (12.0: 580 -> 600 rpm). Sustained fire: 70 rounds, slow 3.2 s reload, slow ADS and
+-- equip, wide hip spread that tightens while the trigger is held (spin-in), recoil that climbs steadily with a slow
+-- left-right sway. Lower burst DPS than the SMG up close (200 vs 270 /s) and less precise than the AR at range.
+K.Weapons.lmg = {
+	id = "lmg", name = "LMG", role = "Sustained suppressive fire",
+	damage = 20, headMult = 1.4, rpm = 600, mag = 70, reload = 3.2,
+	range = 550, falloff = falloff(50, 140, 0.65),
+	spread = { hip = 2.4, ads = 0.5, move = 0.6, air = 1.4, bloom = -0.05, bloomMax = 0, bloomMin = -1.2, recover = 4 },
+	adsSpread = 0.25, adsBloom = true,
+	recoil = { kick = 0.18, climb = 0.16, recoverRate = 5, recoverDelay = 0.25, returnRate = 16, hipScale = 1.4, adsScale = 0.7, patternReset = 0.45,
+		pattern = (function()
+			local p = {}
+			for i = 1, 70 do
+				local sway = math.sin(i / 6) * 0.12
+				p[i] = { if i <= 10 then 0.22 else 0.1, sway }
+			end
+			return p
+		end)() },
+	ads = { fov = 58, seconds = 0.22 },
+	equipSeconds = 0.6,
+	fx = { tracer = Color3.fromRGB(255, 150, 90), flash = 0.9, sound = 2.4, volume = 0.26 },
+}
+
+K.Weapon = {
+	StampTolerance = 0.1, -- s: a client fire stamp may move the server fire time this much
+	ViewDelay = 0.05, -- s: clients draw others this much behind (Core Round InterpPlayerSeconds)
+	OriginTolerance = 6, -- studs: camera-line start must be this close to the chest (+ speed * latency)
+	CadenceSlack = 0.8, -- a shot sooner than this x the interval is refused
+	MaxShotsPerSecond = 20, -- hard request cap (any weapon)
+	StructureBulletScale = 1.0, -- bullet damage to breakables (x the per-kind resistance)
+}
+
+function K.Interval(def)
+	return 60 / def.rpm
+end
+function K.Falloff(def, dist)
+	local f = def.falloff
+	if dist <= f.full then
+		return 1
+	end
+	if dist >= f.zero then
+		return f.min
+	end
+	return 1 + (f.min - 1) * (dist - f.full) / (f.zero - f.full)
+end
+-- spread cone (degrees) for a weapon in a state; bloom = the actor's accumulated bloom (negative = LMG spin-in)
+function K.Spread(def, ads, speed, airborne, bloom)
+	local s = def.spread
+	local base = if ads then (def.adsSpread or s.ads) else s.hip
+	if ads and def.adsBloom == false then
+		bloom = 0
+	end
+	local moveK = math.clamp((speed - 6) / 30, 0, 1.4)
+	local v = base + s.move * moveK * (if ads then 0.4 else 1) + (if airborne then s.air * (if ads then 0.35 else 1) else 0) + (bloom or 0)
+	return math.max(if ads then 0 else 0.15, v)
+end
+function K.Scatter(unit, coneDeg, rng)
+	if coneDeg <= 1e-4 then
+		return unit
+	end
+	local cf = CFrame.lookAt(Vector3.zero, unit)
+	local r = math.rad(coneDeg) * math.sqrt(rng:NextNumber())
+	local a = rng:NextNumber() * math.pi * 2
+	return (cf * CFrame.Angles(0, 0, a) * CFrame.Angles(r, 0, 0)).LookVector
+end
+
+-------------------------------------------------------------------------------------------------------- specializations
+-- Grappling Hook: Grapple v2.4 variant B, UNCHANGED (CoreConfig.Grapple; MoveFoundation + Grapple.luau).
+
+-- Shockwave (Medium): a projected, telegraphed kinetic wave. 0.25 s wind-up (visible ring), then a cone that travels
+-- forward. Displacement is the primary effect; damage is small; Glitch (ability / gadget lockout) is OFF by default.
+-- Reference 12.3 (2026-11-11/12): cooldown 12 -> 15 s, Glitch 2 -> 1 s, building damage 3000 -> 1000, "can feel very
+-- spammy for the players it hits".
+K.Shockwave = {
+	Cooldown = 15,
+	Windup = 0.25,
+	Range = 26, -- studs the wave travels forward
+	HalfAngle = 50, -- degrees either side of the aim direction
+	SelfRadius = 7, -- also hits anything this close (point-blank)
+	TravelSeconds = 0.22,
+	PushOut = 62, -- studs/s horizontal away from the wave origin (full at the origin, 60 % at Range)
+	PushUp = 34, -- studs/s up
+	Damage = 10,
+	GlitchSeconds = 0, -- 0 = off (default). Comparison value 1 (12.3 reference). Blocks specs + gadgets only.
+	KnockImmune = 0.8, -- s: a target cannot be knocked again (by Shockwave or Rampage) this soon
+	PropImpulse = 60, -- studs/s velocity change for unanchored props (v1 test: 140 threw 3-stud crates ~100 studs)
+	SelfPush = 0, -- no self-launch (prevents Shockwave-jumping acceleration stacking)
+}
+
+-- Rampage (Heavy): ground = steerable charge that breaks designated structures and staggers enemies; air = slam.
+-- Inspired by Charge 'N' Slam (12.0: slam damage only to targets close to the ground; airborne targets get knockback).
+K.Rampage = {
+	Cooldown = 16, -- from the end of the charge / slam
+	ChargeSpeed = 44, -- studs/s (Heavy sprint 20.9; below the run speed cap 52)
+	ChargeSeconds = 1.6,
+	TurnRate = 1.4, -- rad/s steering
+	HitRadius = 4.5, -- enemies this close in front of the root are hit (once per activation)
+	HitDamage = 35,
+	HitPushOut = 50, HitPushUp = 28,
+	SlamHop = 34, -- studs/s up when a slam is started from the ground (press Q again during the charge)
+	SlamDownSpeed = 120, -- studs/s downward drive in the air
+	SlamMinHeight = 4, -- must be at least this high above the ground to slam from the air
+	SlamTimeout = 2.5, -- no landing within this -> the slam is cancelled (no damage)
+	SlamRadius = 13,
+	SlamDamage = 60, SlamMinDamage = 20,
+	SlamGroundBand = 4.5, -- only targets within this height of the landing point take slam damage (reference 12.0)
+	SlamPushOut = 46, SlamPushUp = 40,
+	StructureReach = 5.5, -- breakables within this in front of / below the Heavy are hit
+	ServerSlack = 0.35, -- s of server window beyond the client's charge time
+}
+
+------------------------------------------------------------------------------------------------------------- gadgets
+-- Stun Gun (Light): Nullifier-inspired targeted disruption. The target keeps moving; it cannot fire, use its spec or
+-- gadgets for DisruptSeconds. DamageImmuneSeconds (separately switchable) is the reference trade-off: a disrupted
+-- target cannot be damaged either, so the gun is a disarm / escape tool, not a free kill. After any disruption (Stun
+-- Gun or Shockwave Glitch) the target is immune to further disruption for ReDisruptImmune.
+K.StunGun = {
+	Cooldown = 18, Range = 55, Windup = 0.0,
+	DisruptSeconds = 2.0,
+	DamageImmuneSeconds = 2.0, -- comparison: 0 (no immunity)
+	ReDisruptImmune = 5.0,
+}
+
+-- Remote Detonators (Light): up to 2 placed charges, stick to surfaces, arm, detonate together on command.
+K.RemoteDet = {
+	Stock = 2, Regen = 22, MaxPlaced = 2, PlaceRange = 12, ArmSeconds = 0.6,
+	Radius = 13, Damage = 115, MinDamageFrac = 0.15, SelfScale = 0.5, Hp = 30, Lifetime = 90,
+	HoldToDetonate = 0.35,
+}
+
+-- Jump Pad (Medium): one pad, anyone may use it (teammates and enemies, as in the reference); up launch + part of the
+-- user's horizontal momentum (capped). Per-character reuse delay prevents bouncing chains.
+K.JumpPad = {
+	Cooldown = 18, PlaceRange = 12, ArmSeconds = 0.4, Lifetime = 30, Hp = 150,
+	LaunchUp = 92, KeepHorizontal = 0.6, MaxHorizontal = 40, Radius = 3.4, ReuseDelay = 0.9,
+	LaunchWindow = 2.5, -- s: the server speed monitor accepts the launch speeds this long
+}
+
+-- Tracking Grenade (Medium): thrown, sticks, pulses; enemies in range are revealed ONLY to the thrower's team.
+K.Tracking = {
+	Cooldown = 22, ThrowSpeed = 75, Gravity = 120, MaxFlight = 3, Radius = 24,
+	Pulses = 4, PulseEvery = 1.6, FirstPulse = 0.5, RevealSeconds = 2.0, Hp = 20,
+}
+
+-- Explosive Mine (Heavy): placed, visible arming, proximity trigger with a short audible delay (counterplay), no
+-- chain explosions, no stacking. Reference 12.0 damage 120 -> 145; here 125 so a Light survives one at full health.
+K.Mine = {
+	Stock = 2, Regen = 20, MaxPlaced = 2, PlaceRange = 10, ArmSeconds = 1.5, TriggerRadius = 5, TriggerDelay = 0.4,
+	Radius = 10, Damage = 125, MinDamageFrac = 0.2, Hp = 40, Lifetime = 120, MinSpacing = 7,
+}
+
+-- RPG (Heavy): one rocket per load; long reload stops spam.
+K.Rpg = {
+	Cooldown = 12, Speed = 150, Gravity = 6, MaxRange = 450, Radius = 12, Damage = 110, DirectBonus = 25,
+	MinDamageFrac = 0.2, SelfScale = 0.5, ArmDistance = 6,
+}
+
+-- explosions (shared): line of sight from the blast centre (no damage through solid walls); per-target explosive
+-- damage within ChainWindow is capped (stops mine + RPG + detonator stacks from deleting a full-health target).
+K.Explosion = {
+	ChainWindow = 0.6, ChainCap = 160, KnockPerDamage = 0.35, KnockUp = 22, MaxKnock = 55,
+}
+
+---------------------------------------------------------------------------------------------------------- destruction
+-- Authored breakables only (CollectionService tag "CC_Breakable"; attribute CC_Kind). Damage = amount x Resist[kind][cat].
+-- Deterministic: state "intact" -> "damaged" (<= 50 %) -> "broken" (collision + queries off, hidden). Debris is
+-- client-only cosmetic (no server physics), capped per client.
+K.Breakable = {
+	Hp = { weak_wall = 300, door = 160, barricade = 120, floor = 260, cover = 220 },
+	Resist = {
+		-- category:   bullet  explosive  rpg   rampage  slam  shockwave
+		weak_wall = { bullet = 0, explosive = 1, rpg = 1.2, rampage = 10, slam = 1, shockwave = 0 },
+		door = { bullet = 0.25, explosive = 1.5, rpg = 2, rampage = 10, slam = 1, shockwave = 1.2 },
+		barricade = { bullet = 0.4, explosive = 1.5, rpg = 2, rampage = 10, slam = 1.5, shockwave = 1.5 },
+		floor = { bullet = 0, explosive = 1, rpg = 1, rampage = 0, slam = 2.5, shockwave = 0 },
+		cover = { bullet = 0.2, explosive = 1, rpg = 1.5, rampage = 10, slam = 1, shockwave = 0.5 },
+	},
+	ShockwaveDamage = 120, RampageDamage = 400, SlamDamage = 160,
+	DebrisPerBreak = 8, DebrisBudget = 60, DebrisSeconds = 3.5,
+}
+
+---------------------------------------------------------------------------------------------------------- helpers
+function K.KitOf(class)
+	return K.Kits[class]
+end
+function K.HasGadget(class, id)
+	local k = K.Kits[class]
+	return k ~= nil and table.find(k.gadgets, id) ~= nil
+end
+function K.GadgetSlot(class, slot)
+	local k = K.Kits[class]
+	return k and k.gadgets[slot]
+end
+function K.IsClass(c)
+	return typeof(c) == "string" and K.Kits[c] ~= nil
+end
+
+return K

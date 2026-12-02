@@ -40,6 +40,7 @@ local CameraMode = require(here:WaitForChild("CameraMode"))
 local MoveInput = require(here:WaitForChild("MoveInput"))
 local DevPanel = require(here:WaitForChild("DevPanel"))
 local FPHand = require(here:WaitForChild("FPHand"))
+local CCClient = if CoreConfig.ClassCombat() then require(here:WaitForChild("CCClient")) else nil -- Three-Class Combat v1
 
 local player = Players.LocalPlayer
 local Request = CoreNet.Request()
@@ -174,6 +175,9 @@ Grapple.Start({
 })
 FPHand.Start()
 CameraMode.Start(Aim)
+if CCClient then
+	CCClient.Start({ send = send, aimRay = Aim.Ray, movement = Movement, fx = Fx, toast = function(s) DevPanel.Toast(s) end, firstPerson = CameraMode.FirstPerson })
+end
 -- v2.4: a class / preset change clears any grapple exit carry
 player:GetAttributeChangedSignal("MF_Class"):Connect(function()
 	Movement.ClearGrappleCarry("class")
@@ -239,6 +243,8 @@ local function useAbility(): string
 		return Grapple.Activate(nil)
 	elseif ab == "superdash" or ab == "dash" then
 		return Movement.Press()
+	elseif CCClient and (ab == "shockwave" or ab == "rampage") then
+		return CCClient.Ability()
 	end
 	Fx.Sound("deny")
 	return "none"
@@ -258,7 +264,14 @@ MoveInput.Start({
 	ability = function()
 		useAbility()
 	end,
-	gadget = function(slot)
+	gadget = function(slot, down)
+		if CCClient and CCClient.Kit() then
+			CCClient.Gadget(slot, down ~= false)
+			return
+		end
+		if down == false then
+			return
+		end
 		local pr = MoveKits.Preset(Locomotion.Class(), Locomotion.Preset())
 		local id = if pr then pr.gadgets[slot] else "?"
 		send("mf_gadget", { slot = slot })
@@ -273,6 +286,9 @@ MoveInput.Start({
 Event.OnClientEvent:Connect(function(kind: string, d: { [string]: any })
 	if kind == "ping" then
 		send("pong", { s = d.s })
+		return
+	end
+	if CCClient and CCClient.OnEvent(kind, d) then
 		return
 	end
 	if kind == "reject" then
@@ -364,6 +380,8 @@ if RunService:IsStudio() then
 		elseif op == "Reduced" then
 			Fx.Reduced = a == true
 			return Fx.Reduced
+		elseif op == "CC" then -- Three-Class Combat client hooks: CC <op> <a> (b packed in a table)
+			return if CCClient then CCClient.Test(a, b and b[1], b and b[2]) else "off"
 		elseif op == "AimLock" then
 			Aim.LockEnabled = a == true
 			return Aim.LockEnabled

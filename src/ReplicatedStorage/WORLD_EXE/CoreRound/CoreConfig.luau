@@ -23,6 +23,14 @@ function CoreConfig.Foundation(): boolean
 	return CoreConfig.Enabled() and workspace:GetAttribute(CoreConfig.FoundationAttribute) == true
 end
 
+-- Three-Class Combat Prototype v1 (2026-12-02): the class combat yard sets a THIRD gate on top of both above. Then the
+-- weapons, specializations, gadgets, health and destruction of ClassCombat run, and players start on preset "K" (the
+-- owner-selected base kit). The movement yard and the Core Round yard never set it.
+CoreConfig.ClassCombatAttribute = "WORLD_EXE_ClassCombat"
+function CoreConfig.ClassCombat(): boolean
+	return CoreConfig.Foundation() and workspace:GetAttribute(CoreConfig.ClassCombatAttribute) == true
+end
+
 CoreConfig.Tuning = {
 	Move = {
 		RunSpeed = 36, -- baseline Humanoid.WalkSpeed (studs/s). Step 1D: PROVISIONAL 36 (owner: running felt slow;
