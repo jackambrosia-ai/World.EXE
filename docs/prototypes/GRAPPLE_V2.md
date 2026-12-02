@@ -345,7 +345,10 @@ Real Q presses unless marked "dir". Studs; 60 Hz physics; the Studio window was 
 ## 11. v2.4: grapple exit-momentum handoff, A/B/C comparison (2026-12-02)
 - **Directive:** "GRAPPLING HOOK v2.4 — Grapple Exit-Momentum Handoff: A/B/C Comparison and Correction" (reviewed commit 5986071).
 - **Scope:** one focused pass. All results are solo Studio. The two-client test is deferred by the owner and was not run.
-- **The default is still A (v2.3 behaviour).** B and C are provisional; the owner chooses.
+- **DECIDED (owner, 2026-12-02): "B (recommended)". B is now the default** (`Grapple.ExitCarry = 1`). A (v2.3 behaviour) and C stay switchable for comparison.
+  - **Verified in a fresh Play session:** default variant 1; roof → street release at 41.5 studs/s at +0.5 s, matching B.
+  - **Place:** SHA-256 `7283810f146bae0843d2fff4cd1111c21927326e57e029881c7f3cf5edc3442a`, 35/35 scripts match the repo.
+  - **Backup:** `12_grapple_v24_default_B_2026-12-02.rbxlx`; backups 10 (v2.3) and 11 (A default) are kept.
 
 ### 11.1 Cause (measured)
 - **Who sets the speed after release:** Movement is the only WalkSpeed writer, and after release the Humanoid's horizontal speed equals WalkSpeed (measured: speed = WalkSpeed at +0.25 / +1 s in every A run).
@@ -419,7 +422,7 @@ In B and C the carry follows a turn gradually. A reversal gets no more than the 
 | Server speed monitor | 0 speed / vertical violations and 0 rejects over all A / B / C runs. Even C is at 36.9 when the 1 s post-grapple window ends, under the normal cap. One `origin` refusal came after a harness teleport just before a fire, not from the carry | PASSED |
 | Two clients | Deferred by the owner | NOT TESTED |
 
-### 11.5 Recommendation: **B** (provisional; the owner decides)
+### 11.5 Recommendation: **B** (owner approved 2026-12-02; now the default)
 - **Why B over A:**
   - B keeps most of C's benefit: 70 % of C's extra distance (+12.5 vs +17.8 studs in 2 s) and 41.5 vs 45.4 studs/s at +0.5 s.
   - It hands back to the shared rules by 0.7 s, so a fast exit reads as a burst you earned, not a lingering boost.
@@ -433,7 +436,7 @@ In B and C the carry follows a turn gradually. A reversal gets no more than the 
 2. Press **F4** for the dev panel, then **Left Alt** to free the mouse.
 3. Click **"Grapple exit A"** to cycle A → B → C → A. The button shows the current variant and lights up for B / C.
 4. Press **Left Alt** again to aim, then grapple (Light class, preset A). The variant applies to the next release.
-5. Every new Play session starts at **A** (the v2.3 behaviour).
+5. Every new Play session starts at **B** (the owner-chosen default since 2026-12-02). A is the v2.3 behaviour.
 
 ### 11.7 Evidence, place, limitations
 - **Clips (variant B):**
