@@ -294,6 +294,10 @@ CoreConfig.Tuning = {
 		AirControl = 1, -- 1 = air acceleration limited to the class AirAccel (momentum kept in the air), 0 = Roblox default
 		CoyoteSeconds = 0.12, -- jump still allowed this long after walking off a ledge
 		JumpBufferSeconds = 0.15, -- a jump pressed this long before landing fires on landing
+		-- Owner 2026-12-02: sell speed with the camera instead of raw speed (FINALS-matched speeds felt slow). Extra FOV =
+		-- (horizontal speed - class run speed) x SpeedFovPerStud, capped, eased by Movement (sprint ~ +4, slide ~ +9 deg).
+		SpeedFovPerStud = 0.6,
+		SpeedFovMax = 10,
 	},
 	-- vault / mantle (heights are measured from the feet; R15 test avatar ~5.2 studs tall)
 	Vault = {
@@ -335,7 +339,7 @@ CoreConfig.Tuning = {
 	},
 	FCam = {
 		FirstPerson = 0, -- 0 = third person (default), 1 = first person (dev toggle V)
-		ThirdPersonZoom = 11,
+		ThirdPersonZoom = 9, -- owner 2026-12-02: closer camera reads faster (was 11)
 	},
 	-- Optional wall-run (copied from PR #22 Rev 15s values; owner-reviewed there). Not needed for any objective.
 	WallRun = {
@@ -383,6 +387,15 @@ CoreConfig.Tuning = {
 -- entry = sprint + 10 (Light ~33 studs/s, about 1.44 x sprint as before), friction / slope scaled so a slide lasts
 -- about as long as before; slides start only above every class's run speed (19.5 > 17.8).
 CoreConfig.FoundationOverrides = {
+	-- Owner 2026-12-02: camera and speed effects tuned for the FINALS-matched speeds (yard only)
+	Move = {
+		FovBase = 74, -- Roblox FieldOfView is vertical: 70 -> 74 (a slightly wider view, more ground rushing past)
+	},
+	SpeedFx = {
+		MinSpeed = 19, -- streaks start just below the slowest sprint (Heavy 20.9; was 40, never reached at FINALS speeds)
+		FullSpeed = 34, -- full at slide speed (was 75)
+		StreakAlpha = 0.4, -- a little fainter, as they now show during every sprint (was 0.55)
+	},
 	Slide = {
 		MinStartSpeed = 19.5,
 		EntryBoost = 10,

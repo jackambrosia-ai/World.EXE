@@ -35,12 +35,14 @@ function CameraMode.Set(on: boolean)
 	else
 		player.CameraMode = Enum.CameraMode.Classic
 		local z = CoreConfig.Tune("FCam", "ThirdPersonZoom")
-		player.CameraMaxZoomDistance = 30
-		-- set the zoom by clamping min = target for a moment, then let the player zoom again
+		-- set the zoom by clamping min = max = target for a moment (measured: clamping only the minimum left the default
+		-- 12.5 zoom in place), then let the player zoom again
+		player.CameraMaxZoomDistance = z
 		player.CameraMinZoomDistance = z
-		task.delay(0.1, function()
+		task.delay(0.15, function()
 			if not fp then
 				player.CameraMinZoomDistance = 4
+				player.CameraMaxZoomDistance = 30
 			end
 		end)
 	end

@@ -404,10 +404,11 @@ Studs (m in brackets, 1 m = 3.4896 studs). These are measured on the default R15
    - server `CoreRoundTest` (`Log`).
 
 ## 14. Files and hashes
-- **Place (after the owner tuning, §16, FINALS-matched speeds):**
-  - `WorldEXE_CoreRound_MoveYard_v1.rbxlx`, SHA-256 `f266dc161b2bcedb41b5c4e425861b9074908021420a5068a259f797de7c1807` (33/33 scripts, no extras);
-  - identical backup `MoveYard\backups\05_finals_speeds_2026-12-02.rbxlx`.
+- **Place (after the owner tuning, §16, FINALS-matched speeds + camera / speed effects):**
+  - `WorldEXE_CoreRound_MoveYard_v1.rbxlx`, SHA-256 `bacf9596bf8508a86068dd9790d4f8a7ba5731c333b85b9085fcae32ed28a495` (33/33 scripts, no extras);
+  - identical backup `MoveYard\backups\06_camera_speedfx_2026-12-02.rbxlx`.
 - **Earlier backups, still verifying:**
+  - `05_finals_speeds_2026-12-02.rbxlx` (`f266dc16…`);
   - `04_walk_middle_2026-12-02.rbxlx` (`a980bc33…`);
   - `03_walk_ctrl_grapple_2026-12-02.rbxlx` (`3e9a5f1c…`);
   - `02_review_followup_2026-12-02.rbxlx` (`f07a4f50…`);
@@ -505,3 +506,12 @@ Movement Foundation v1 is accepted for owner play-testing, not for production in
    - **Not changed** (outside the request): wall-run speeds, Dash / Super Dash, grapple pull 62, climb, jump heights, vault / mantle.
      - Note: wall-run (target 38) and the grapple are now well above sprint speed.
    - **Map impact:** Blackwater Abbey v2 timings assumed 10.3 m/s. At THE FINALS pace (6.0–6.6 m/s), crossing it takes about 1.6× longer (about 45–65 s spawn to spawn).
+6. **Camera and speed effects tuned instead of raw speed** (owner: FINALS-matched speeds felt slow; the speeds stay THE FINALS'). Movement yard only; the Core Round yard keeps its own values.
+   - **Base FOV** 70 → 74. Roblox FieldOfView is vertical.
+   - **Speed FOV** is now measured from the class *run* speed: +0.6° per stud/s above run, capped at +10°, eased.
+     - Before, it was measured from the current speed cap, so sprinting added nothing.
+     - Measured, Light: run 74.0°, sprint 77.1°, slide 84.3°.
+   - **Speed streaks** start at 19 studs/s (was 40, never reached at FINALS speeds) and reach full strength at 34 (was 75). Opacity 0.55 → 0.4, because they now show during every sprint.
+   - **Third-person camera** is closer: zoom 11 → 9. Measured 9.2 studs from the head on spawn and again after toggling first person.
+     - Fixed along the way: the zoom setting never applied, because only the minimum was clamped and the default 12.5 zoom stayed in place.
+   - **First person** keeps the same FOV and streak rules.

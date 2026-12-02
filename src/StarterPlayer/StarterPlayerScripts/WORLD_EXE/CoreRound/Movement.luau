@@ -62,9 +62,16 @@ end
 local superAllowed: () -> boolean = function()
 	return true
 end
-function Movement.SetProviders(base: () -> number, super: () -> boolean)
+-- Movement Foundation v1 (owner 2026-12-02): extra FOV degrees from the locomotion layer (speed above the class run)
+local fovExtra: () -> number = function()
+	return 0
+end
+function Movement.SetProviders(base: () -> number, super: () -> boolean, fov: (() -> number)?)
 	baseFn = base
 	superAllowed = super
+	if fov then
+		fovExtra = fov
+	end
 end
 
 -- diagnostics (test kit / HUD)
@@ -503,7 +510,7 @@ function Movement.Start(deps: { send: (string, { [string]: any }) -> (), stunned
 		-- Step 1B: a gentle speed-based FOV (slides, wall-runs, carried momentum) on top of the burst kick; eased, no shake
 		local hsNow = Vector3.new(hrp.AssemblyLinearVelocity.X, 0, hrp.AssemblyLinearVelocity.Z).Magnitude
 		local speedFov = math.clamp((hsNow - base) * tune("SpeedFovPerStud"), 0, tune("SpeedFovMax"))
-		local target = tune("FovBase") + ((if burst and burst.kind == "super" then tune("FovSuper") elseif burst then tune("FovDash") else 0) + speedFov) * k
+		local target = tune("FovBase") + ((if burst and burst.kind == "super" then tune("FovSuper") elseif burst then tune("FovDash") else 0) + speedFov + fovExtra()) * k
 		fov += (target - fov) * math.min(1, dt * 10)
 		cam.FieldOfView = fov
 	end)

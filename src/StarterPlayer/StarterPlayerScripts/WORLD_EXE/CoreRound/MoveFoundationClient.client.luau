@@ -75,6 +75,10 @@ Movement.Start({
 })
 Movement.SetProviders(Locomotion.BaseSpeed, function()
 	return Locomotion.Ability() == "superdash"
+end, function()
+	-- owner 2026-12-02: speed FOV relative to the class RUN speed (sprint, slide, carried momentum widen the view)
+	local over = Movement.HorizontalSpeed() - Locomotion.Prof("Walk")
+	return math.clamp(over * CoreConfig.Tune("Found", "SpeedFovPerStud"), 0, CoreConfig.Tune("Found", "SpeedFovMax"))
 end)
 
 Slide.Start({
