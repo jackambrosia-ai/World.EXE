@@ -7,7 +7,8 @@
 --
 -- Requests (client -> server, CoreNet.Request):
 --   "mf_class"       { class, preset }          change class / starter preset (dev panel)
---   "mf_grapple"     { n, point: V3, normal: V3 } attach (the client already predicts the pull)
+--   "mf_grapple_fire" { n, origin: V3, dir: V3 }  Grapple v2: the hook is fired (recorded; no full cooldown yet)
+--   "mf_grapple"     { n, point: V3, normal: V3 } attach, validated against the recorded fire line (cooldown starts)
 --   "mf_grapple_end" { n, why }                 released
 --   "mf_gadget"      { slot }                    placeholder gadget use (eligibility check only)
 --   "mf_vault"       { kind, h }                 vault / mantle report (logged, bounded)
@@ -25,12 +26,15 @@ local MoveKits = require(CoreRound:WaitForChild("MoveKits"))
 local MoveFoundation = {}
 
 type G = { n: number, point: Vector3, t0: number }
+type Shot = { n: number, origin: Vector3, dir: Vector3, t0: number }
 type S = {
 	class: string,
 	preset: string,
 	readyAt: number, -- grapple ready (server time)
 	missUntil: number,
 	grapple: G?,
+	shot: Shot?, -- Grappling Hook v2: a fired hook that has not attached yet
+	shots: number,
 	grappleEndT: number,
 	lastClass: number,
 	grapples: number,
@@ -92,6 +96,8 @@ function MoveFoundation.Get(p: Player): S
 			readyAt = 0,
 			missUntil = 0,
 			grapple = nil,
+			shot = nil,
+			shots = 0,
 			grappleEndT = -100,
 			lastClass = -100,
 			grapples = 0,
@@ -132,6 +138,25 @@ function MoveFoundation.DashAllowed(p: Player, op: string): boolean
 	return MoveFoundation.Eligible(p, "dash") or MoveFoundation.Eligible(p, "superdash")
 end
 
+-- Grappling Hook v2: the hook state every client draws from (Character attributes): MF_HookState extending / attached /
+-- retracting, MF_HookOrigin + MF_HookDir + MF_HookT0 while extending, MF_GrapplePt + MF_HookNormal while attached
+local function setHook(p: Player, st: string?, origin: Vector3?, dir: Vector3?, t0: number?)
+	local c = p.Character
+	if not c then
+		return
+	end
+	c:SetAttribute("MF_HookState", st)
+	if st == "extending" then
+		c:SetAttribute("MF_HookOrigin", origin)
+		c:SetAttribute("MF_HookDir", dir)
+		c:SetAttribute("MF_HookT0", t0)
+	end
+	if st ~= "attached" then
+		c:SetAttribute("MF_GrapplePt", nil)
+		c:SetAttribute("MF_HookNormal", nil)
+	end
+end
+
 local function clearGrapple(p: Player, s: S, why: string)
 	local g = s.grapple
 	if not g then
@@ -139,10 +164,7 @@ local function clearGrapple(p: Player, s: S, why: string)
 	end
 	s.grapple = nil
 	s.grappleEndT = now()
-	local c = p.Character
-	if c then
-		c:SetAttribute("MF_GrapplePt", nil)
-	end
+	setHook(p, "retracting")
 	ctx.log({ kind = "grapple_end", player = p.Name, n = g.n, why = why, secs = now() - g.t0 })
 end
 
@@ -207,6 +229,10 @@ function MoveFoundation.Handle(p: Player, op: string, payload: { [string]: any }
 		end
 		s.lastClass = t
 		clearGrapple(p, s, "class_change") -- unequip cleans up
+		if s.shot then
+			s.shot = nil
+			setHook(p, "retracting")
+		end
 		s.class, s.preset = class, preset
 		-- Review follow-up: cooldowns belong to the PLAYER, not to the class or preset - a class / preset change keeps the
 		-- grapple cooldown (s.readyAt) and the Dash / Super Dash charges (CoreMove). Switching itself stays instant in the
@@ -214,12 +240,61 @@ function MoveFoundation.Handle(p: Player, op: string, payload: { [string]: any }
 		publish(p, s)
 		ctx.log({ kind = "class", player = p.Name, class = class, preset = preset })
 		return true
+	elseif op == "mf_grapple_fire" then
+		-- Grappling Hook v2: the hook is fired. Recorded (origin, direction, server time) and published for every
+		-- client's hook drawing. The full cooldown is NOT spent here (only on a successful attach).
+		local n = payload.n
+		local function no(why: string): boolean
+			s.rejects += 1
+			ctx.reject(p, op, n, why)
+			ctx.log({ kind = "grapple_fire_reject", player = p.Name, n = n, why = why })
+			return true
+		end
+		if not MoveFoundation.Eligible(p, "grapple") then
+			return no("ineligible")
+		end
+		if not c or not hum or not root or hum.Health <= 0 then
+			return no("dead")
+		end
+		if ctx.stunned(p) then
+			return no("stunned")
+		end
+		if s.grapple or s.shot then
+			return no("active")
+		end
+		if t < s.readyAt - 0.1 or t < s.missUntil - 0.1 then
+			return no("cooldown")
+		end
+		local origin, dir = vec(payload.origin), vec(payload.dir)
+		if not origin or not dir or dir.Magnitude < 0.5 then
+			return no("bad")
+		end
+		-- the fire origin must be near the server's view of the character (latency + speed slack)
+		local lat = ctx.latency(p)
+		local speed = root.AssemblyLinearVelocity.Magnitude
+		local tol = tune("Grapple", "OriginTolerance") + speed * math.min(0.3, lat * 2 + 0.05)
+		if (origin - root.Position).Magnitude > tol then
+			return no("origin")
+		end
+		s.shot = { n = if typeof(n) == "number" then n else 0, origin = origin, dir = dir.Unit, t0 = t }
+		s.shots += 1
+		setHook(p, "extending", origin, dir.Unit, t)
+		ctx.log({ kind = "grapple_fire", player = p.Name, n = n })
+		return true
 	elseif op == "mf_grapple" then
+		-- Grappling Hook v2: the hook hit a surface. Validated against the RECORDED fire origin and direction (not the
+		-- server's current, latency-delayed view of a fast-moving character - the earlier vault / mantle rejection).
 		local n = payload.n
 		local function no(why: string): boolean
 			s.rejects += 1
 			ctx.reject(p, op, n, why)
 			ctx.log({ kind = "grapple_reject", player = p.Name, n = n, why = why })
+			local sh = s.shot
+			s.shot = nil
+			if sh then
+				s.missUntil = t + tune("Grapple", "MissCooldown")
+				setHook(p, "retracting")
+			end
 			return true
 		end
 		if not MoveFoundation.Eligible(p, "grapple") then
@@ -234,34 +309,35 @@ function MoveFoundation.Handle(p: Player, op: string, payload: { [string]: any }
 		if s.grapple then
 			return no("active")
 		end
-		if t < s.readyAt - 0.1 then
-			return no("cooldown")
+		local sh = s.shot
+		if not sh or sh.n ~= n then
+			return no("no_shot")
 		end
 		local point, normal = vec(payload.point), vec(payload.normal)
 		if not point or not normal or normal.Magnitude < 0.5 then
 			return no("bad")
 		end
-		-- range from the server's view of the character (latency + movement slack)
 		local lat = ctx.latency(p)
-		local origin = root.Position + Vector3.new(0, 1.2, 0)
-		local speed = root.AssemblyLinearVelocity.Magnitude
-		local maxRange = tune("Grapple", "Range") + tune("Grapple", "ServerRangeSlack") + speed * math.min(0.3, lat * 2 + 0.05)
-		local d = point - origin
-		if d.Magnitude > maxRange then
+		local tolP = tune("Grapple", "ServerPointTolerance")
+		local d = point - sh.origin
+		local along = d:Dot(sh.dir)
+		-- range from the fire origin
+		if along < 0 or d.Magnitude > tune("Grapple", "Range") + tune("Grapple", "ServerRangeSlack") then
 			return no("range")
 		end
-		-- line of sight + surface from the SERVER's own ray (no attaching through geometry, no undersides)
+		-- on the fired line
+		if (d - sh.dir * along).Magnitude > tolP then
+			return no("off_line")
+		end
+		-- not sooner than the hook could have travelled there
+		if along / tune("Grapple", "ExtendSpeed") > (t - sh.t0) + lat * 2 + tune("Grapple", "ServerTravelSlack") then
+			return no("too_soon")
+		end
+		-- line of sight + surface from the SERVER's own ray along the fired line (no attaching through geometry)
 		castParams.FilterDescendantsInstances = { c, workspace:FindFirstChild("CoreRoundFx") :: Instance }
-		local reach = d.Magnitude + tune("Grapple", "ServerPointTolerance")
-		local hit = workspace:Raycast(origin, d.Unit * reach, castParams)
-		if not hit or (hit.Position - point).Magnitude > tune("Grapple", "ServerPointTolerance") then
-			-- the character may have moved during the latency: try once from where it was a moment ago (velocity-based)
-			local back = origin - root.AssemblyLinearVelocity * math.min(0.25, lat + 0.05)
-			local d2 = point - back
-			hit = workspace:Raycast(back, d2.Unit * (d2.Magnitude + tune("Grapple", "ServerPointTolerance")), castParams)
-			if not hit or (hit.Position - point).Magnitude > tune("Grapple", "ServerPointTolerance") then
-				return no("los")
-			end
+		local hit = workspace:Raycast(sh.origin, sh.dir * (along + tolP), castParams)
+		if not hit or (hit.Position - point).Magnitude > tolP then
+			return no("los")
 		end
 		if hit.Normal.Y < tune("Grapple", "UndersideNormalY") then
 			return no("underside")
@@ -269,15 +345,26 @@ function MoveFoundation.Handle(p: Player, op: string, payload: { [string]: any }
 		if not grappleable(hit.Instance) then
 			return no("surface")
 		end
-		s.grapple = { n = if typeof(n) == "number" then n else 0, point = point, t0 = t }
-		s.readyAt = t + tune("Grapple", "CooldownSeconds")
+		s.shot = nil
+		s.grapple = { n = sh.n, point = point, t0 = t }
+		s.readyAt = t + tune("Grapple", "CooldownSeconds") -- the full cooldown starts with a successful attach
 		s.grapples += 1
 		c:SetAttribute("MF_GrapplePt", point)
+		c:SetAttribute("MF_HookNormal", hit.Normal)
+		setHook(p, "attached")
 		publish(p, s)
-		ctx.log({ kind = "grapple", player = p.Name, n = n, dist = d.Magnitude, normalY = hit.Normal.Y, part = hit.Instance.Name })
+		ctx.log({ kind = "grapple", player = p.Name, n = n, dist = d.Magnitude, normalY = hit.Normal.Y, part = hit.Instance.Name, flight = t - sh.t0 })
 		return true
 	elseif op == "mf_grapple_end" then
-		clearGrapple(p, s, if typeof(payload.why) == "string" then string.sub(payload.why, 1, 24) else "client")
+		local why = if typeof(payload.why) == "string" then string.sub(payload.why, 1, 24) else "client"
+		if s.shot then
+			-- miss / cancel / invalid surface: only the short miss cooldown
+			s.shot = nil
+			s.missUntil = t + tune("Grapple", "MissCooldown")
+			setHook(p, "retracting")
+			ctx.log({ kind = "grapple_miss", player = p.Name, why = why })
+		end
+		clearGrapple(p, s, why)
 		return true
 	elseif op == "mf_gadget" then
 		local slot = payload.slot
@@ -339,13 +426,18 @@ end
 function MoveFoundation.OnCharacter(p: Player, c: Model)
 	local s = MoveFoundation.Get(p)
 	clearGrapple(p, s, "respawn")
-	c:SetAttribute("MF_GrapplePt", nil)
+	s.shot = nil
+	for _, k in { "MF_GrapplePt", "MF_HookNormal", "MF_HookState", "MF_HookOrigin", "MF_HookDir", "MF_HookT0" } do
+		c:SetAttribute(k, nil)
+	end
 end
 
 function MoveFoundation.OnDied(p: Player)
 	local s = states[p]
 	if s then
 		clearGrapple(p, s, "died")
+		s.shot = nil
+		setHook(p, nil)
 	end
 end
 
@@ -365,6 +457,14 @@ function MoveFoundation.Update()
 		if g and t - g.t0 > tune("Grapple", "MaxSeconds") + 0.75 then
 			clearGrapple(p, s, "timeout")
 		end
+		-- a fired hook that never reported an attach / miss: treat as a miss after its full flight + slack
+		local sh = s.shot
+		if sh and t - sh.t0 > tune("Grapple", "Range") / tune("Grapple", "ExtendSpeed") + 0.6 + ctx.latency(p) * 2 then
+			s.shot = nil
+			s.missUntil = t + tune("Grapple", "MissCooldown")
+			setHook(p, "retracting")
+			ctx.log({ kind = "grapple_miss", player = p.Name, why = "server_timeout" })
+		end
 		if not p.Parent then
 			states[p] = nil
 		end
@@ -378,6 +478,8 @@ function MoveFoundation.Stats(p: Player): { [string]: any }
 		preset = s.preset,
 		ability = MoveKits.Ability(s.class, s.preset),
 		grapples = s.grapples,
+		shots = s.shots,
+		shotActive = s.shot ~= nil,
 		rejects = s.rejects,
 		vaults = s.vaults,
 		mantles = s.mantles,

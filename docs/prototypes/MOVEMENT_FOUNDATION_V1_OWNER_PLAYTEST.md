@@ -10,7 +10,7 @@ You spawn on the cyan pad in the movement yard, playing Light (grapple). The dev
 | Sprint | hold **Left Shift** |
 | Crouch / slide | hold **C** or **Left Ctrl** (sprint, then slide; walking only crouches) |
 | Jump / vault / mantle | **Space** (in front of a wall or railing) |
-| Ability (grapple, Super Dash or Dash) | **Q** (Super Dash = Q twice) |
+| Ability (grapple, Super Dash or Dash) | **Q** (Super Dash = Q twice). Grapple: tap Q to fire, tap Q again to detach (or to cancel while the hook is still flying); steer and swing with WASD + camera |
 | Camera first / third person | **V** |
 | Dev panel show / hide | **F4** |
 | Mouse cursor to click the panel | **Left Alt** (press again to aim) |
@@ -50,7 +50,9 @@ You spawn on the cyan pad in the movement yard, playing Light (grapple). The dev
    - the grapple tower and gallery;
    - the overhang: its underside should refuse, its top should work;
    - the glass panel should refuse.
-   - Q again releases; Space releases with a hop.
+   - Tap Q to fire: the three-pronged hook flies out, grips and reels you in by itself; steer / swing with WASD and the camera.
+   - Tap Q again to detach and keep your momentum (or to cancel a shot still in flight); Space detaches with a small hop.
+   - Aim at a roof edge or top: you are pulled over the lip and the hook lets go once you are standing.
 7. **Wall-run:** turn **Wall-run** on, sprint along the building wall and jump toward it. Turn it off and compare.
 
 In Studio, prefer **C** for sliding: Ctrl+A / Ctrl+D are Studio shortcuts in test windows. Grapple reach is now 200 studs (blue rings near the tower show 25-200).

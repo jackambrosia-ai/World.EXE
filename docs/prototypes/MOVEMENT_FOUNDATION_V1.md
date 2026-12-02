@@ -515,3 +515,15 @@ Movement Foundation v1 is accepted for owner play-testing, not for production in
    - **Third-person camera** is closer: zoom 11 → 9. Measured 9.2 studs from the head on spawn and again after toggling first person.
      - Fixed along the way: the zoom setting never applied, because only the minimum was clamped and the default 12.5 zoom stayed in place.
    - **First person** keeps the same FOV and streak rules.
+
+## 17. Grappling Hook v2 (2026-12-02)
+The Light grapple was rebuilt per the owner directive and its input correction:
+- tap to fire / tap to detach;
+- a visible three-pronged hook that extends, grips and retracts;
+- a cable-tension reel-in with swinging;
+- momentum-keeping release;
+- server validation against the recorded fire line, which also fixes the mid-vault rejection.
+
+Full report, measurements and tunables: `docs/prototypes/GRAPPLE_V2.md`.
+
+Current place SHA-256: `e0a68a52c9f69f142dd3997bebe708c818a6adc9e8f52c2d56127851f0b67e89` (backup 07).

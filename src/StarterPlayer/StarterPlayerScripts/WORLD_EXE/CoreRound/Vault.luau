@@ -287,7 +287,8 @@ function Vault.Try(source: string): boolean
 		return false
 	end
 	local owner = MoveState.Owner()
-	if owner ~= nil and owner ~= "slide" and owner ~= "dash" then
+	-- Grapple v2: a mantle may take over from an attached grapple (arriving at a ledge); the grapple hands over
+	if owner ~= nil and owner ~= "slide" and owner ~= "dash" and owner ~= "grapple" then
 		return false
 	end
 	local md = hum.MoveDirection
@@ -402,7 +403,7 @@ function Vault.Start(d: any)
 		-- every frame (measured: with a 0.05 s throttle and a vy < 20 gate the Humanoid's own step-up caught a 9-stud
 		-- ledge first and snapped the root up ~2.3 studs; the mantle must claim the ledge before that)
 		lastAuto = os.clock()
-		if hum.FloorMaterial == Enum.Material.Air and MoveState.Owner() == nil and hum.MoveDirection.Magnitude > 0.5 and hrp.AssemblyLinearVelocity.Y < 32 then
+		if hum.FloorMaterial == Enum.Material.Air and (MoveState.Owner() == nil or MoveState.Owner() == "grapple") and hum.MoveDirection.Magnitude > 0.5 and hrp.AssemblyLinearVelocity.Y < 32 then
 			Vault.Try("auto")
 		end
 	end)

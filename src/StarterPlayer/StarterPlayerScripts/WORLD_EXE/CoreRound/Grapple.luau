@@ -1,17 +1,32 @@
 --!strict
--- Grapple (Movement Foundation v1, client): the Light-class grapple hook (equipped ability only).
---   aim      the camera crosshair (Aim.Ray), hitscan up to Grapple.Range from the chest
---   attach   only on an anchored, collidable surface that does not face down (no roof undersides), with a clear line
---            from the chest (never through geometry). A miss fails gracefully: short red tick, no cooldown spent
---            (MissCooldown only stops re-try spam)
---   pull     LinearVelocity (finite force) toward the anchor, ramping to PullSpeed; movement keys steer sideways
---   release  press the ability again (cancel), jump (release + small hop), arrive (ReleaseDistance; a pop up onto a
---            floor / roof top or ledge lip), cable cut by geometry, head-on obstacle, ceiling, MaxSeconds, death,
---            respawn, unequip (class change), server rejection. Momentum is kept on release (capped)
---   server   validates activation (eligibility from ITS class record, cooldown, range, line of sight, surface,
---            alive, stun) and publishes Character.MF_GrapplePt while it is active; every client draws the cable from
---            that (this client draws its own immediately - prediction)
--- Velocity ownership: MoveState "grapple" (forced claim: ends a slide / dash / wall-run / vault cleanly).
+-- Grapple (Grappling Hook v2, client): the Light-class grapple, rebuilt per the owner's v2 directive + input correction.
+--
+-- States (explicit):  idle -> extending -> attached -> retracting -> idle
+--   tap Q (idle / retracting, ready)  FIRE: a visible three-pronged hook (GrappleHook) launches from the right hand
+--                                     toward the crosshair target at ExtendSpeed, the cable trailing behind it. Every
+--                                     frame the travelled segment is collision-checked (no instant hitscan teleport).
+--   tap Q while extending             CANCEL: the hook retracts, no pull, only MissCooldown
+--   hook meets a valid surface        ATTACH: the head stops at the impact point, turns into the surface, splays its
+--                                     three claws, the cable goes taut, and the reel-in starts
+--   hook meets an invalid surface /   MISS: the hook retracts; only MissCooldown (no full cooldown)
+--   reaches Range
+--   attached (no button held)         PULL + SWING: a cable-tension model, not a drive to a coordinate:
+--                                       * reel-in: speed ALONG the cable ramps to PullSpeed at PullAccel
+--                                       * partial gravity (GravityScale) while hanging on the cable
+--                                       * WASD + camera steer ACROSS the cable (SteerAccel): swing, approach angle,
+--                                         height of the release; speed across the cable is damped (SwingDamp)
+--                                       * near the anchor the reel-in eases to zero at HoldDistance (no slamming, no
+--                                         auto-detach); you can steer, mantle onto the ledge or detach
+--   tap Q while attached              DETACH: force stops at once; the velocity is KEPT (only capped), then normal
+--                                     air control; a small landing assist only right at a top surface / ledge lip
+--   jump while attached               DETACH with a small deliberate hop (JumpOffUp)
+--   automatic detach                  MaxSeconds, cable cut by geometry, blocked (not moving), anchor gone, stun,
+--                                     death, respawn, unequip, server rejection, hand-over to a vault / mantle
+--   retracting                        visual only: the head folds and returns to the hand; the player moves freely
+-- Server (MoveFoundation): fire is validated (eligible, ready, origin near the server's root) and recorded; the attach
+-- is validated against the RECORDED fire origin + direction (range, line, travel time, the server's own ray, surface).
+-- The full cooldown starts on a successful attach. Other clients draw the hook from the server's attributes.
+-- Velocity ownership: MoveState "grapple" while attached (Humanoid in the Physics state, kept upright).
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -23,6 +38,7 @@ local CoreConfig = require(CoreRound:WaitForChild("CoreConfig"))
 local CoreGeom = require(CoreRound:WaitForChild("CoreGeom"))
 local MoveState = require(script.Parent:WaitForChild("MoveState"))
 local Fx = require(script.Parent:WaitForChild("Fx"))
+local GrappleHook = require(script.Parent:WaitForChild("GrappleHook"))
 
 local Grapple = {}
 
@@ -32,24 +48,32 @@ local function tune(k: string): number
 	return CoreConfig.Tune("Grapple", k)
 end
 
-type G = {
+type Shot = { n: number, origin: Vector3, dir: Vector3, dist: number, t0: number }
+type Att = {
 	n: number,
 	point: Vector3,
 	normal: Vector3,
+	part: BasePart,
 	t0: number,
-	att: Attachment,
-	lv: LinearVelocity,
-	speed: number,
-	lastLos: number,
 	startPos: Vector3,
 	peak: number,
-	part: BasePart,
+	lastLos: number,
+	stuckPos: Vector3,
+	stuckT: number,
+	goal: Vector3?, -- arrival goal above a top surface / ledge lip (the reel pulls you onto it, not into the anchor)
+	rootH: number,
 }
-local g: G? = nil
+type Ret = { pos: Vector3, t0: number, fwd: Vector3 }
+
+local state = "idle"
+local shot: Shot? = nil
+local att: Att? = nil
+local ret: Ret? = nil
 local seq = 0
 local missUntil = 0
 local predictedReady = 0 -- server time
 local jumpQueued = false
+local myHook: GrappleHook.Hook? = nil
 
 local deps = {
 	send = function(_op: string, _p: { [string]: any }) end,
@@ -71,7 +95,7 @@ Grapple.Log = {} :: { { [string]: any } }
 local function note(e: { [string]: any })
 	e.t = os.clock()
 	table.insert(Grapple.Log, e)
-	if #Grapple.Log > 200 then
+	if #Grapple.Log > 300 then
 		table.remove(Grapple.Log, 1)
 	end
 end
@@ -87,198 +111,170 @@ end
 local params = RaycastParams.new()
 params.FilterType = Enum.RaycastFilterType.Exclude
 local function setFilter()
-	local c = player.Character
-	local list: { Instance } = {}
-	if c then
-		table.insert(list, c)
-	end
-	table.insert(list, Fx.Folder())
-	local cables = workspace:FindFirstChild("MF_Cables")
-	if cables then
-		table.insert(list, cables)
+	local list: { Instance } = { Fx.Folder(), GrappleHook.Folder() }
+	for _, p in Players:GetPlayers() do
+		if p.Character then
+			table.insert(list, p.Character)
+		end
 	end
 	params.FilterDescendantsInstances = list
 end
 
-function Grapple.Active(): boolean
-	return g ~= nil
+local function grappleable(r: RaycastResult): boolean
+	local inst = r.Instance
+	return inst:IsA("BasePart") and inst.Anchored and inst.CanCollide and inst:GetAttribute("MF_NoGrapple") ~= true
+		and r.Normal.Y >= tune("UndersideNormalY")
 end
 
--- seconds until ready (server-published time, or the local prediction right after an activation)
+local function launcherPos(): Vector3?
+	local c = player.Character
+	local a = c and GrappleHook.Launcher(c)
+	return a and a.WorldPosition
+end
+
+function Grapple.State(): string
+	return state
+end
+
+function Grapple.Active(): boolean
+	return state == "attached"
+end
+
+-- seconds until a new shot is allowed (full cooldown after an attach, MissCooldown after a miss / cancel)
 function Grapple.ReadyIn(): number
 	local srv = player:GetAttribute("MF_GrappleReadyAt")
 	local at = math.max(if typeof(srv) == "number" then srv else 0, predictedReady)
 	return math.max(0, at - workspace:GetServerTimeNow(), missUntil - os.clock())
 end
 
----------------------------------------------------------------------------------------------------- cable visuals
--- one Beam per character: hand attachment -> an attachment on the Terrain at the anchor. Local character: drawn from
--- the local state at once; others: from the replicated MF_GrapplePt attribute.
-local cableFolder: Folder? = nil
-type Cable = { beam: Beam, a1: Attachment, a0: Attachment? }
-local cables: { [Model]: Cable } = {}
-
-local function folder(): Folder
-	if cableFolder and cableFolder.Parent then
-		return cableFolder
-	end
-	local f = Instance.new("Folder")
-	f.Name = "MF_Cables"
-	f.Parent = workspace
-	cableFolder = f
-	return f
+---------------------------------------------------------------------------------------------------- transitions
+local function toRetract(from: Vector3, fwd: Vector3)
+	state = "retracting"
+	ret = { pos = from, t0 = os.clock(), fwd = fwd }
 end
 
-local function handAttachment(c: Model): Attachment?
-	local hand = c:FindFirstChild("RightHand") or c:FindFirstChild("Right Arm") or c:FindFirstChild("HumanoidRootPart")
-	if not hand or not hand:IsA("BasePart") then
-		return nil
-	end
-	local a = hand:FindFirstChild("MF_CableA") :: Attachment?
-	if not a then
-		local na = Instance.new("Attachment")
-		na.Name = "MF_CableA"
-		na.Parent = hand
-		a = na
-	end
-	return a
-end
-
-local function drawCable(c: Model, point: Vector3?, color: Color3)
-	local cb = cables[c]
-	if not point then
-		if cb then
-			cb.beam:Destroy()
-			cb.a1:Destroy()
-			cables[c] = nil
-		end
-		return
-	end
-	local a0 = handAttachment(c)
-	if not a0 then
-		return
-	end
-	if not cb then
-		local a1 = Instance.new("Attachment")
-		a1.Name = "MF_CableB"
-		a1.Parent = workspace.Terrain
-		local beam = Instance.new("Beam")
-		beam.Name = "MF_Cable"
-		beam.Width0, beam.Width1 = 0.16, 0.12
-		beam.FaceCamera = true
-		beam.LightEmission = 0.6
-		beam.Transparency = NumberSequence.new(0.05)
-		beam.Segments = 1
-		beam.Parent = folder()
-		cb = { beam = beam, a1 = a1 }
-		cables[c] = cb
-	end
-	local cur = cb :: Cable
-	cur.a1.WorldPosition = point :: Vector3
-	cur.beam.Attachment0 = a0
-	cur.beam.Attachment1 = cur.a1
-	cur.beam.Color = ColorSequence.new(color)
-end
-
-local function missTick(from: Vector3, to: Vector3)
-	if Fx.Reduced then
-		return
-	end
-	local p = Instance.new("Part")
-	p.Name = "MF_Miss"
-	p.Anchored, p.CanCollide, p.CanQuery, p.CanTouch, p.CastShadow = true, false, false, false, false
-	p.Material = Enum.Material.Neon
-	p.Color = Color3.fromRGB(255, 70, 70)
-	local len = (to - from).Magnitude
-	p.Size = Vector3.new(0.08, 0.08, len)
-	p.CFrame = CFrame.lookAt((from + to) / 2, to)
-	p.Parent = folder()
-	task.delay(0.15, function()
-		p:Destroy()
-	end)
-end
-
----------------------------------------------------------------------------------------------------- activation
-local function grappleable(inst: Instance): boolean
-	return inst:IsA("BasePart") and inst.Anchored and inst.CanCollide and inst:GetAttribute("MF_NoGrapple") ~= true
-end
-
-local function miss(why: string, from: Vector3, to: Vector3): string
+local function miss(why: string, at: Vector3)
+	local s = shot
+	shot = nil
 	missUntil = os.clock() + tune("MissCooldown")
-	Fx.Sound("deny")
-	missTick(from, to)
-	note({ kind = "grapple_miss", why = why })
-	return why
+	toRetract(at, if s then s.dir else Vector3.zAxis)
+	Fx.Sound("deny", at, 0.9)
+	deps.send("mf_grapple_end", { n = if s then s.n else 0, why = why })
+	note({ kind = "grapple_miss", why = why, dist = if s then s.dist else 0 })
 end
 
-local function cleanup(why: string, carry: boolean)
-	local cur = g
-	if not cur then
+-- end of the attached phase. carry = keep the velocity (capped); false = leave it exactly as it is
+local function detach(why: string, carry: boolean)
+	local a = att
+	if not a then
 		return
 	end
-	g = nil
+	att = nil
 	local hum, hrp = parts()
-	cur.lv:Destroy()
-	cur.att:Destroy()
 	MoveState.Release("grapple")
-	if player.Character then
-		drawCable(player.Character, nil, Color3.new())
-	end
-	if hrp and carry then
-		local v = hrp.AssemblyLinearVelocity
-		local mag = v.Magnitude
-		if mag > tune("MaxSpeed") then
-			v = v.Unit * tune("MaxSpeed")
-		end
-		local up = math.min(v.Y, tune("ReleaseUpCap"))
-		if why == "arrive" or why == "blocked" then
-			-- landing on a top surface or a ledge lip: pop up so the feet clear the edge (no launch: a set minimum)
-			local onTop = cur.normal.Y > 0.6
-			local lip = false
-			if not onTop then
-				setFilter()
-				local q = cur.point - Vector3.new(cur.normal.X, 0, cur.normal.Z) * 1.0 + Vector3.new(0, 4.0, 0)
-				local r = workspace:Raycast(q, Vector3.new(0, -4.5, 0), params)
-				lip = r ~= nil and r.Normal.Y > 0.7
-				-- remove the speed into the wall (no sticking / bounce)
-				local n = CoreGeom.Flat(cur.normal)
-				if n then
-					local h = Vector3.new(v.X, 0, v.Z)
-					local into = h:Dot(n)
-					if into < 0 then
-						v -= n * into
-					end
-				end
-			end
-			if onTop or lip then
-				up = math.max(up, tune("ArrivePop"))
-			end
-		elseif why == "jump" then
-			up = math.max(up, tune("JumpOffUp"))
-		elseif why == "ceiling" then
-			up = math.min(up, 0)
-		end
-		hrp.AssemblyLinearVelocity = Vector3.new(v.X, up, v.Z)
-		deps.setBoost(Vector3.new(v.X, 0, v.Z).Magnitude)
-	end
 	if hum and hum.Health > 0 then
 		hum:ChangeState(Enum.HumanoidStateType.Freefall)
 	end
+	local relSpeed = 0
+	if hrp and carry then
+		local v = hrp.AssemblyLinearVelocity
+		local orig = v
+		if v.Magnitude > tune("MaxSpeed") then
+			v = v.Unit * tune("MaxSpeed")
+		end
+		local up = math.min(v.Y, tune("ReleaseUpCap"))
+		if why == "jump" then
+			up = math.max(up, tune("JumpOffUp"))
+		elseif why ~= "rejected" and why ~= "ceiling" and why ~= "landed" then
+			-- small landing assist: only right at a top surface or a ledge lip, never a launch
+			local dist = (a.point - hrp.Position).Magnitude
+			if dist <= tune("AssistDistance") and up < tune("AssistUp") then
+				local onTop = a.normal.Y > 0.6
+				local lip = false
+				if not onTop then
+					setFilter()
+					local q = a.point - Vector3.new(a.normal.X, 0, a.normal.Z) * 1.0 + Vector3.new(0, 4.0, 0)
+					local r = workspace:Raycast(q, Vector3.new(0, -4.5, 0), params)
+					lip = r ~= nil and r.Normal.Y > 0.7
+				end
+				if onTop or lip then
+					up = tune("AssistUp")
+				end
+			end
+		end
+		v = Vector3.new(v.X, up, v.Z)
+		if (v - orig).Magnitude > 1e-3 then
+			hrp.AssemblyLinearVelocity = v
+		end
+		relSpeed = v.Magnitude
+		deps.setBoost(Vector3.new(v.X, 0, v.Z).Magnitude)
+	end
 	deps.rebase()
-	local dist = if hrp then (hrp.Position - cur.startPos).Magnitude else 0
-	note({ kind = "grapple_end", why = why, secs = os.clock() - cur.t0, dist = dist, peak = cur.peak, endSpeed = if hrp then hrp.AssemblyLinearVelocity.Magnitude else 0 })
-	deps.send("mf_grapple_end", { n = cur.n, why = why })
+	toRetract(a.point, -a.normal)
+	Fx.Sound("catch", nil, 1.3)
+	local dist = if hrp then (hrp.Position - a.startPos).Magnitude else 0
+	note({ kind = "grapple_end", why = why, secs = os.clock() - a.t0, dist = dist, peak = a.peak, endSpeed = relSpeed, endVy = if hrp then hrp.AssemblyLinearVelocity.Y else 0 })
+	deps.send("mf_grapple_end", { n = a.n, why = why })
 end
 
-function Grapple.Release(why: string)
-	cleanup(why, true)
+local function attach(s: Shot, r: RaycastResult)
+	local hum, hrp = parts()
+	if not hum or not hrp or hum.Health <= 0 then
+		return miss("dead", r.Position)
+	end
+	if not MoveState.Claim("grapple", true) then
+		return miss("busy", r.Position)
+	end
+	shot = nil
+	state = "attached"
+	att = {
+		n = s.n,
+		point = r.Position,
+		normal = r.Normal,
+		part = r.Instance :: BasePart,
+		t0 = os.clock(),
+		startPos = hrp.Position,
+		peak = 0,
+		lastLos = os.clock(),
+		stuckPos = hrp.Position,
+		stuckT = os.clock(),
+		goal = nil,
+		rootH = hum.HipHeight + hrp.Size.Y / 2,
+	}
+	-- arrival goal (owner test 2026-12-02: a wall anchor just under a roof lip parked the player below the edge):
+	-- a top-surface anchor -> stand on it; a wall anchor with a ledge lip within 5 studs above -> just over the lip
+	local a0 = att :: Att
+	setFilter()
+	if r.Normal.Y > 0.6 then
+		a0.goal = r.Position + Vector3.new(0, a0.rootH + 0.6, 0)
+	elseif math.abs(r.Normal.Y) < 0.5 then
+		local nflat = CoreGeom.Flat(r.Normal)
+		if nflat then
+			local q = r.Position - nflat * 1.2 + Vector3.new(0, 5.5, 0)
+			local top = workspace:Raycast(q, Vector3.new(0, -6.5, 0), params)
+			if top and top.Normal.Y > 0.7 and top.Position.Y > r.Position.Y - 0.5 then
+				a0.goal = top.Position - nflat * 1.0 + Vector3.new(0, a0.rootH + 0.8, 0)
+			end
+		end
+	end
+	jumpQueued = false
+	predictedReady = workspace:GetServerTimeNow() + tune("CooldownSeconds")
+	hum:ChangeState(Enum.HumanoidStateType.Physics)
+	Fx.Sound("block", r.Position, 1.6)
+	deps.send("mf_grapple", { n = s.n, point = r.Position, normal = r.Normal })
+	note({ kind = "grapple_attach", n = s.n, dist = s.dist, secs = os.clock() - s.t0, normalY = r.Normal.Y, part = r.Instance.Name })
 end
 
--- dir: optional aim direction (tests); default = the crosshair ray
+-- the ability input (tap): fire / cancel / detach. dir = optional aim direction (tests)
 function Grapple.Activate(dir: Vector3?): string
-	if g then
-		cleanup("cancel", true)
+	if state == "extending" then
+		local s = shot
+		miss("cancel", if s then s.origin + s.dir * s.dist else Vector3.zero)
 		return "cancel"
+	end
+	if state == "attached" then
+		detach("release", true)
+		return "release"
 	end
 	if deps.ability() ~= "grapple" then
 		return "not_equipped"
@@ -295,82 +291,320 @@ function Grapple.Activate(dir: Vector3?): string
 		Fx.Sound("deny")
 		return "cooldown"
 	end
-	setFilter()
-	local chest = hrp.Position + Vector3.new(0, 1.2, 0)
-	local ray = deps.aimRay()
-	local d = if dir then dir.Unit else ray.Direction.Unit
-	local origin = if dir then chest else ray.Origin
-	local camExtra = (origin - chest).Magnitude
-	local hit = workspace:Raycast(origin, d * (tune("Range") + camExtra), params)
-	if not hit then
-		return miss("nohit", chest, origin + d * math.min(30, tune("Range")))
-	end
-	local point = hit.Position
-	if (point - chest).Magnitude > tune("Range") then
-		return miss("range", chest, point)
-	end
-	if hit.Normal.Y < tune("UndersideNormalY") then
-		return miss("underside", chest, point)
-	end
-	if not grappleable(hit.Instance) then
-		return miss("surface", chest, point)
-	end
-	-- the cable must not pass through geometry: a clear line from the chest to the anchor
-	local toP = point - chest
-	local los = workspace:Raycast(chest, toP.Unit * (toP.Magnitude + 0.5), params)
-	if los and (los.Position - point).Magnitude > 1.0 then
-		return miss("los", chest, los.Position)
-	end
-	if not MoveState.Claim("grapple", true) then
-		return "busy"
+	local origin = launcherPos() or (hrp.Position + Vector3.new(0, 1.2, 0))
+	local d: Vector3
+	if dir then
+		d = dir.Unit
+	else
+		-- converge on what the crosshair is on (camera ray), fired from the hand
+		setFilter()
+		local ray = deps.aimRay()
+		local camExtra = (ray.Origin - origin).Magnitude
+		local hit = workspace:Raycast(ray.Origin, ray.Direction.Unit * (tune("Range") + camExtra), params)
+		local target = if hit then hit.Position else ray.Origin + ray.Direction.Unit * (tune("Range") + camExtra)
+		local to = target - origin
+		d = if to.Magnitude > 0.5 then to.Unit else ray.Direction.Unit
 	end
 	seq += 1
-	local att = Instance.new("Attachment")
-	att.Name = "MF_GrappleAttachment"
-	att.Parent = hrp
-	local lv = Instance.new("LinearVelocity")
-	lv.Attachment0 = att
-	lv.RelativeTo = Enum.ActuatorRelativeTo.World
-	lv.VelocityConstraintMode = Enum.VelocityConstraintMode.Vector
-	lv.MaxForce = hrp.AssemblyMass * tune("ForceScale")
-	local v0 = hrp.AssemblyLinearVelocity
-	local along = math.max(0, v0:Dot(toP.Unit))
-	lv.VectorVelocity = toP.Unit * along
-	lv.Parent = hrp
-	g = {
-		n = seq,
-		point = point,
-		normal = hit.Normal,
-		t0 = os.clock(),
-		att = att,
-		lv = lv,
-		speed = along,
-		lastLos = os.clock(),
-		startPos = hrp.Position,
-		peak = 0,
-		part = hit.Instance :: BasePart,
-	}
-	jumpQueued = false
-	predictedReady = workspace:GetServerTimeNow() + tune("CooldownSeconds")
-	if hum.FloorMaterial ~= Enum.Material.Air then
-		hum:ChangeState(Enum.HumanoidStateType.Freefall)
-	end
-	drawCable(player.Character :: Model, point, Color3.fromRGB(120, 235, 255))
-	Fx.Sound("dash")
-	deps.send("mf_grapple", { n = seq, point = point, normal = hit.Normal })
-	note({ kind = "grapple", n = seq, dist = toP.Magnitude, normalY = hit.Normal.Y, part = hit.Instance.Name })
-	return "grapple"
+	shot = { n = seq, origin = origin, dir = d, dist = 0, t0 = os.clock() }
+	state = "extending"
+	ret = nil
+	Fx.Sound("throw", origin, 1.35)
+	deps.send("mf_grapple_fire", { n = seq, origin = origin, dir = d })
+	note({ kind = "grapple_fire", n = seq })
+	return "fire"
 end
 
--- the server refused: stop pulling (keep the current velocity - no snap), trust the server's cooldown
-function Grapple.OnReject(why: string?)
-	note({ kind = "grapple_reject", why = why })
-	predictedReady = 0
-	if g then
-		cleanup("rejected", false)
+-- the server refused the fire or the attach: retract / detach without changing the velocity, trust its cooldown
+function Grapple.OnReject(op: string, why: string?)
+	note({ kind = "grapple_reject", op = op, why = why })
+	if op == "mf_grapple" then
+		predictedReady = 0
+	end
+	if state == "extending" then
+		local s = shot
+		shot = nil
+		toRetract(if s then s.origin + s.dir * s.dist else Vector3.zero, if s then s.dir else Vector3.zAxis)
+	elseif state == "attached" then
+		detach("rejected", false)
 	end
 end
 
+local function hardReset()
+	-- death / respawn: no velocity changes, no messages beyond the end notice
+	if state == "attached" then
+		MoveState.Release("grapple")
+	end
+	local n = if att then (att :: Att).n elseif shot then (shot :: Shot).n else 0
+	if state == "extending" or state == "attached" then
+		deps.send("mf_grapple_end", { n = n, why = "respawn" })
+	end
+	state, shot, att, ret = "idle", nil, nil, nil
+	if myHook then
+		GrappleHook.Hide(myHook)
+	end
+end
+
+---------------------------------------------------------------------------------------------------- simulation
+local function stepExtend(dt: number)
+	local s = shot
+	if not s then
+		state = "idle"
+		return
+	end
+	setFilter()
+	local step = tune("ExtendSpeed") * dt
+	local from = s.origin + s.dir * s.dist
+	local newDist = math.min(tune("Range"), s.dist + step)
+	local r = workspace:Raycast(from, s.dir * (newDist - s.dist + 0.05), params)
+	if r then
+		s.dist = (r.Position - s.origin).Magnitude
+		if grappleable(r) then
+			attach(s, r)
+		else
+			miss(if r.Normal.Y < tune("UndersideNormalY") then "underside" else "surface", r.Position)
+		end
+		return
+	end
+	s.dist = newDist
+	if s.dist >= tune("Range") - 1e-3 then
+		miss("range", s.origin + s.dir * s.dist)
+	end
+end
+
+local function stepAttached(dt: number)
+	local a = att :: Att
+	local hum, hrp = parts()
+	if not hum or not hrp or hum.Health <= 0 then
+		return hardReset()
+	end
+	if MoveState.Owner() ~= "grapple" then
+		-- a vault / mantle (or another forced owner) took over: stop our forces, keep its velocity
+		att = nil
+		toRetract(a.point, -a.normal)
+		deps.send("mf_grapple_end", { n = a.n, why = "handover" })
+		note({ kind = "grapple_end", why = "handover", secs = os.clock() - a.t0 })
+		return
+	end
+	if deps.stunned() then
+		return detach("stunned", true)
+	end
+	if jumpQueued then
+		jumpQueued = false
+		return detach("jump", true)
+	end
+	local t = os.clock()
+	if t - a.t0 > tune("MaxSeconds") then
+		return detach("time", true)
+	end
+	if not a.part.Parent then
+		return detach("anchor_gone", true)
+	end
+	setFilter()
+	local pos = hrp.Position
+	local goal = a.goal or a.point
+	local r = goal - pos
+	local dist = r.Magnitude
+	-- cable cut: geometry between the chest and the anchor (no cable wrapping)
+	if t - a.lastLos >= tune("LosEvery") then
+		a.lastLos = t
+		local chest = pos + Vector3.new(0, 1.2, 0)
+		local tc = a.point - chest
+		local hit = workspace:Raycast(chest, tc.Unit * math.max(0, tc.Magnitude - 1.0), params)
+		if hit and hit.Instance ~= a.part then
+			return detach("cut", true)
+		end
+	end
+	-- blocked: not moving while still far from the anchor
+	if (pos - a.stuckPos).Magnitude > 0.8 then
+		a.stuckPos, a.stuckT = pos, t
+	elseif t - a.stuckT > tune("StuckSeconds") and dist > tune("NearDistance") then
+		return detach("blocked", true)
+	end
+	-- landed on the surface the grapple brought you to: detach automatically
+	if dist < tune("NearDistance") and hrp.AssemblyLinearVelocity.Y <= 2 then
+		local floor = workspace:Raycast(pos, Vector3.new(0, -(a.rootH + 0.6), 0), params)
+		if floor and floor.Normal.Y > 0.7 then
+			return detach("landed", true)
+		end
+	end
+	if dist < 1e-3 then
+		return
+	end
+	local u = r / dist
+	local v = hrp.AssemblyLinearVelocity
+	-- 1. partial gravity while on the cable (the engine applies full gravity; give part of it back)
+	v += Vector3.new(0, workspace.Gravity * (1 - tune("GravityScale")) * dt, 0)
+	-- 2. reel-in along the cable, easing to zero near the anchor
+	local target = tune("PullSpeed")
+	-- an arrival goal IS the standing spot: reel right onto it (measured: holding 2.8 short of a ledge goal left the body
+	-- hovering outside the face with the feet just under the edge)
+	local near, hold = tune("NearDistance"), if a.goal then 0.5 else tune("HoldDistance")
+	if dist < near then
+		target *= math.clamp((dist - hold) / math.max(0.1, near - hold), 0, 1)
+	end
+	local radial = v:Dot(u)
+	local accel = tune("PullAccel") * dt
+	if radial < target then
+		v += u * math.min(target - radial, accel)
+	elseif radial > target then
+		v -= u * math.min(radial - target, accel)
+	end
+	-- 3. steering across the cable: camera-relative movement keys (forward follows the camera pitch)
+	local md = hum.MoveDirection
+	if md.Magnitude > 0.1 then
+		local cam = workspace.CurrentCamera.CFrame
+		local flatLook = CoreGeom.Flat(cam.LookVector) or Vector3.new(0, 0, -1)
+		local flatRight = CoreGeom.Flat(cam.RightVector) or Vector3.xAxis
+		local wish = cam.LookVector * md:Dot(flatLook) + cam.RightVector * md:Dot(flatRight)
+		local across = wish - u * wish:Dot(u)
+		if across.Magnitude > 0.05 then
+			v += across.Unit * tune("SteerAccel") * dt * math.min(1, md.Magnitude)
+		end
+	end
+	-- 4. damp the speed across the cable (smooth swings, no violent oscillation)
+	local vr = u * v:Dot(u)
+	local vt = (v - vr) * math.max(0, 1 - tune("SwingDamp") * dt)
+	v = vr + vt
+	-- 5. never push into walls / ceilings ahead (except the anchor's own surface near the end)
+	-- (whole body: feet to head). Edge lift (owner test 2026-12-02: a roof-to-roof pull sagging ~2 studs caught the
+	-- feet on the next roof's edge and stopped dead): a wall-like obstacle whose top is at most EdgeLift above the feet
+	-- is cleared by lifting over it - forward speed kept - instead of stopping against it.
+	if v.Magnitude > 1 then
+		local h = a.rootH + 2.4
+		local centre = pos + Vector3.new(0, (2.4 - a.rootH) / 2, 0)
+		local res = workspace:Blockcast(CFrame.lookAt(centre, centre + v.Unit), Vector3.new(1.8, h, 1.0), v.Unit * (v.Magnitude * dt * 1.5 + 0.4), params)
+		if res then
+			local n = res.Normal
+			local lifted = false
+			local nflat = CoreGeom.Flat(n)
+			if math.abs(n.Y) < 0.7 and nflat then
+				local feetY = pos.Y - a.rootH
+				local q = res.Position - nflat * 0.8 + Vector3.new(0, 5, 0)
+				local top = workspace:Raycast(Vector3.new(q.X, feetY + 5, q.Z), Vector3.new(0, -5.2, 0), params)
+				if top and top.Normal.Y > 0.7 and top.Position.Y - feetY <= 4.5 then
+					v = Vector3.new(v.X, math.max(v.Y, 28), v.Z)
+					lifted = true
+				end
+			end
+			if not lifted then
+				local into = v:Dot(n)
+				if into < 0 then
+					v -= n * into
+				end
+			end
+		end
+	end
+	-- 6. bounded
+	if v.Magnitude > tune("MaxSpeed") then
+		v = v.Unit * tune("MaxSpeed")
+	end
+	hrp.AssemblyLinearVelocity = v
+	-- upright, facing the camera yaw (the Physics state does not keep the body upright)
+	local look = CoreGeom.Flat(workspace.CurrentCamera.CFrame.LookVector)
+	if look then
+		hrp.CFrame = CFrame.lookAt(pos, pos + look)
+	end
+	hrp.AssemblyAngularVelocity = Vector3.zero
+	a.peak = math.max(a.peak, v.Magnitude)
+end
+
+---------------------------------------------------------------------------------------------------- drawing
+type Remote = { hook: GrappleHook.Hook, st: string, pos: Vector3, fwd: Vector3, retT: number, retFrom: Vector3 }
+local remotes: { [Model]: Remote } = {}
+
+local function drawLocal(dt: number)
+	local c = player.Character
+	if not c then
+		return
+	end
+	if not myHook or not myHook.model.Parent then
+		myHook = GrappleHook.New("local")
+	end
+	local h = myHook :: GrappleHook.Hook
+	local launcher = GrappleHook.Launcher(c)
+	if state == "extending" and shot then
+		local s = shot :: Shot
+		GrappleHook.Draw(h, launcher, s.origin + s.dir * s.dist, s.dir, 0, 0.35)
+	elseif state == "attached" and att then
+		local a = att :: Att
+		GrappleHook.Draw(h, launcher, a.point, -a.normal, 1, 0)
+	elseif state == "retracting" and ret then
+		local rt = ret :: Ret
+		local target = if launcher then launcher.WorldPosition else rt.pos
+		local to = target - rt.pos
+		local step = tune("RetractSpeed") * dt
+		if to.Magnitude <= step + 0.5 then
+			ret = nil
+			state = "idle"
+			GrappleHook.Hide(h)
+			note({ kind = "retract_done", secs = os.clock() - rt.t0 })
+			return
+		end
+		rt.pos += to.Unit * step
+		GrappleHook.Draw(h, launcher, rt.pos, -to.Unit, 0.15, 0.6)
+	else
+		GrappleHook.Hide(h)
+	end
+end
+
+local function drawRemotes(dt: number)
+	local now = workspace:GetServerTimeNow()
+	for _, p in Players:GetPlayers() do
+		local c = p.Character
+		if p ~= player and c then
+			local st = c:GetAttribute("MF_HookState")
+			local rm = remotes[c]
+			if (st == "extending" or st == "attached" or st == "retracting") and not rm then
+				rm = { hook = GrappleHook.New(p.Name), st = "idle", pos = Vector3.zero, fwd = Vector3.zAxis, retT = 0, retFrom = Vector3.zero }
+				remotes[c] = rm
+			end
+			if rm then
+				local r = rm :: Remote
+				local launcher = GrappleHook.Launcher(c)
+				if st == "extending" then
+					local o, d, t0 = c:GetAttribute("MF_HookOrigin"), c:GetAttribute("MF_HookDir"), c:GetAttribute("MF_HookT0")
+					if typeof(o) == "Vector3" and typeof(d) == "Vector3" and typeof(t0) == "number" then
+						local dist = math.clamp((now - t0) * tune("ExtendSpeed"), 0, tune("Range"))
+						r.pos, r.fwd = o + d * dist, d
+						GrappleHook.Draw(r.hook, launcher, r.pos, r.fwd, 0, 0.35)
+					end
+				elseif st == "attached" then
+					local pt, nrm = c:GetAttribute("MF_GrapplePt"), c:GetAttribute("MF_HookNormal")
+					if typeof(pt) == "Vector3" then
+						r.pos = pt
+						r.fwd = if typeof(nrm) == "Vector3" then -nrm else r.fwd
+						GrappleHook.Draw(r.hook, launcher, r.pos, r.fwd, 1, 0)
+					end
+				elseif st == "retracting" then
+					if r.st ~= "retracting" then
+						r.retFrom = r.pos
+					end
+					local target = if launcher then launcher.WorldPosition else r.pos
+					local to = target - r.pos
+					local step = tune("RetractSpeed") * dt
+					if to.Magnitude <= step + 0.5 then
+						GrappleHook.Hide(r.hook)
+					else
+						r.pos += to.Unit * step
+						GrappleHook.Draw(r.hook, launcher, r.pos, -to.Unit, 0.15, 0.6)
+					end
+				else
+					GrappleHook.Hide(r.hook)
+				end
+				r.st = if typeof(st) == "string" then st else "idle"
+			end
+		end
+	end
+	for c, rm in remotes do
+		if not c.Parent then
+			GrappleHook.Destroy(rm.hook)
+			remotes[c] = nil
+		end
+	end
+end
+
+---------------------------------------------------------------------------------------------------- start
 function Grapple.Start(d: any)
 	for k, v in d do
 		(deps :: any)[k] = v
@@ -380,133 +614,34 @@ function Grapple.Start(d: any)
 		local t = os.clock()
 		local fresh = t - lastJumpReq > 0.1
 		lastJumpReq = t
-		if g and fresh then
+		if state == "attached" and fresh then
 			jumpQueued = true
 		end
 	end)
 	player.CharacterAdded:Connect(function()
-		if g then
-			local cur = g :: G
-			g = nil
-			MoveState.Release("grapple")
-			pcall(function()
-				cur.lv:Destroy()
-				cur.att:Destroy()
-			end)
-			deps.send("mf_grapple_end", { n = cur.n, why = "respawn" })
-		end
+		hardReset()
 	end)
-	-- unequip (class / preset change) releases at once
+	-- unequip (class / preset change): cancel or detach at once
 	player:GetAttributeChangedSignal("MF_Ability"):Connect(function()
-		if g and deps.ability() ~= "grapple" then
-			cleanup("unequip", true)
+		if deps.ability() ~= "grapple" then
+			if state == "extending" then
+				local s = shot
+				miss("unequip", if s then s.origin + s.dir * s.dist else Vector3.zero)
+			elseif state == "attached" then
+				detach("unequip", true)
+			end
 		end
 	end)
-
-	local lastDt = 1 / 60
 	RunService.PreSimulation:Connect(function(dt)
-		lastDt = dt
-		local cur = g
-		if not cur then
-			return
+		if state == "extending" then
+			stepExtend(dt)
+		elseif state == "attached" and att then
+			stepAttached(dt)
 		end
-		local hum, hrp = parts()
-		if not hum or not hrp or hum.Health <= 0 then
-			return cleanup("died", false)
-		end
-		if MoveState.Owner() ~= "grapple" then
-			-- another system took over (forced claim): stop our constraint, no carry
-			g = nil
-			cur.lv:Destroy()
-			cur.att:Destroy()
-			drawCable(player.Character :: Model, nil, Color3.new())
-			deps.send("mf_grapple_end", { n = cur.n, why = "handover" })
-			note({ kind = "grapple_end", why = "handover" })
-			return
-		end
-		if deps.stunned() then
-			return cleanup("stunned", true)
-		end
-		if jumpQueued then
-			jumpQueued = false
-			return cleanup("jump", true)
-		end
-		local t = os.clock()
-		if t - cur.t0 > tune("MaxSeconds") then
-			return cleanup("time", true)
-		end
-		if not cur.part.Parent then
-			return cleanup("anchor_gone", true)
-		end
-		local to = cur.point - hrp.Position
-		local dist = to.Magnitude
-		if dist < tune("ReleaseDistance") then
-			return cleanup("arrive", true)
-		end
-		setFilter()
-		-- cable cut: something now between the chest and the anchor
-		if t - cur.lastLos >= tune("LosEvery") then
-			cur.lastLos = t
-			local chest = hrp.Position + Vector3.new(0, 1.2, 0)
-			local tc = cur.point - chest
-			local r = workspace:Raycast(chest, tc.Unit * math.max(0, tc.Magnitude - 1.0), params)
-			if r then
-				return cleanup("cut", true)
-			end
-		end
-		-- obstacle / ceiling guard ahead of the motion (no push into geometry, no launch off undersides)
-		local v = hrp.AssemblyLinearVelocity
-		if v.Magnitude > 1 then
-			local reach = v.Magnitude * math.max(lastDt, 1 / 60) * 1.5 + 0.4
-			local res = workspace:Blockcast(CFrame.lookAt(hrp.Position, hrp.Position + v.Unit), Vector3.new(1.8, 4.0, 1.0), v.Unit * reach, params)
-			if res and res.Instance ~= cur.part then
-				if res.Normal.Y < -0.7 then
-					return cleanup("ceiling", true)
-				elseif math.abs(res.Normal.Y) < 0.7 then
-					local n = CoreGeom.Flat(res.Normal)
-					if n and v.Unit:Dot(-n) > 0.6 then
-						return cleanup("blocked", true)
-					end
-				end
-			end
-		end
-		-- pull: ramp toward PullSpeed along the cable, steer sideways with the movement keys
-		local dirToP = to.Unit
-		cur.speed = math.min(tune("PullSpeed"), math.max(cur.speed, v:Dot(dirToP)) + tune("PullAccel") * dt)
-		local steer = Vector3.zero
-		local md = hum.MoveDirection
-		if md.Magnitude > 0.1 then
-			local side = md - dirToP * md:Dot(dirToP)
-			steer = Vector3.new(side.X, 0, side.Z) * tune("Steer")
-		end
-		local want = dirToP * cur.speed + steer
-		if want.Magnitude > tune("MaxSpeed") then
-			want = want.Unit * tune("MaxSpeed")
-		end
-		cur.lv.VectorVelocity = want
-		cur.peak = math.max(cur.peak, v.Magnitude)
 	end)
-
-	-- cables of everyone (local from state, others from the server attribute)
-	RunService.RenderStepped:Connect(function()
-		local me = player.Character
-		for _, p in Players:GetPlayers() do
-			local c = p.Character
-			if c then
-				if c == me then
-					local cur = g
-					drawCable(c, if cur then cur.point else nil, Color3.fromRGB(120, 235, 255))
-				else
-					local pt = c:GetAttribute("MF_GrapplePt")
-					drawCable(c, if typeof(pt) == "Vector3" then pt else nil, Color3.fromRGB(255, 200, 90))
-				end
-			end
-		end
-		for c in cables do
-			if not c.Parent then
-				drawCable(c, nil, Color3.new())
-			end
-		end
+	RunService.RenderStepped:Connect(function(dt)
+		drawLocal(dt)
+		drawRemotes(dt)
 	end)
 end
 

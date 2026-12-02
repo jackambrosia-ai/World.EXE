@@ -317,25 +317,42 @@ CoreConfig.Tuning = {
 		MantleExitSpeed = 12,
 		Cooldown = 0.25,
 	},
-	-- Light-class grapple (camera-aimed hitscan anchor, pull with steering, momentum kept on release)
+	-- Light-class Grappling Hook v2 (owner directive 2026-12-02 + input correction): tap Q to fire a visible three-pronged
+	-- hook; it extends, attaches and reels you in automatically; WASD + camera steer / swing; tap Q again to detach
+	-- (momentum kept) or to cancel an extending shot. States: Idle -> Extending -> Attached -> Retracting.
 	Grapple = {
-		Range = 200, -- studs (~57 m). Owner 2026-12-02: longer grapple (was 125)
-		CooldownSeconds = 5.0, -- from activation (server-timed)
-		MissCooldown = 0.4, -- a miss / invalid target only blocks re-trying this long (no full cooldown spent)
-		PullSpeed = 62, -- target pull speed
-		PullAccel = 160, -- reaches PullSpeed at this rate (studs/s^2)
-		MaxSpeed = 72, -- hard cap on the assembly speed while pulled
-		Steer = 14, -- sideways speed from the movement keys
-		ReleaseDistance = 4.5, -- auto release this close to the anchor
-		MaxSeconds = 4.0, -- (was 2.2; a 200-stud pull at 62 studs/s takes ~3.4 s)
-		ArrivePop = 26, -- arriving at a floor / roof top or a ledge lip: at least this upward speed (lands you on it)
-		UndersideNormalY = -0.35, -- surfaces facing down more than this cannot be grappled (no roof-underside launches)
-		ForceScale = 3500, -- LinearVelocity MaxForce = mass * this (finite: a blocked pull cannot launch)
-		JumpOffUp = 18, -- jump while pulled: release + this upward speed
+		Range = 200, -- studs (~57 m), owner-selected
+		CooldownSeconds = 5.0, -- full cooldown, started by a SUCCESSFUL attachment (server-timed)
+		MissCooldown = 0.4, -- a miss / cancel / invalid surface only blocks re-firing this long
+		MaxSeconds = 4.0, -- maximum attached time, then automatic detachment
+		-- extension / retraction
+		ExtendSpeed = 420, -- hook travel speed (200 studs in ~0.48 s)
+		RetractSpeed = 320, -- hook return speed after detach / miss / cancel (visual only)
+		-- reel-in pull (cable tension model; the player is NOT driven to a coordinate)
+		PullSpeed = 62, -- maximum reel-in speed along the cable
+		PullAccel = 320, -- reel-in acceleration along the cable (strong initial pull; above gravity so it lifts)
+		GravityScale = 0.3, -- fraction of gravity felt while attached (measured: 0.55 sagged a 74-stud roof-to-roof pull
+		-- below the next roof edge; 0.3 keeps the line, swings still come from steering)
+		-- control
+		SteerAccel = 60, -- WASD + camera steering acceleration across the cable (swing / approach angle)
+		SwingDamp = 0.35, -- per-second damping of the speed across the cable (no violent oscillation)
+		MaxSpeed = 72, -- hard cap on total speed while attached and at release
+		-- near the anchor: the reel-in eases off so you are never slammed into the surface; no auto-detach
+		NearDistance = 7,
+		HoldDistance = 2.8, -- reel-in stops at this distance from the anchor
+		StuckSeconds = 0.5, -- attached and not moving (blocked by geometry) this long -> automatic detach
+		-- release
 		ReleaseUpCap = 70, -- release vertical speed cap
-		LosEvery = 0.1, -- cable line-of-sight re-check interval (cut cable -> release)
-		ServerRangeSlack = 10, -- server: extra range for latency / movement
-		ServerPointTolerance = 2.0, -- server: its own LOS ray must reach within this of the claimed anchor
+		AssistDistance = 9, -- detaching this close to a top surface / ledge lip ...
+		AssistUp = 14, -- ... raises upward speed to at least this (small landing assist, not a launch)
+		JumpOffUp = 18, -- jump while attached: detach + this upward speed (a deliberate hop)
+		UndersideNormalY = -0.35, -- surfaces facing down more than this cannot be grappled (no roof-underside launches)
+		LosEvery = 0.1, -- cable line-of-sight re-check interval (cut cable -> detach)
+		-- server validation
+		ServerRangeSlack = 2, -- attach point may be this much beyond Range from the recorded fire origin
+		ServerPointTolerance = 2.0, -- attach point must lie this close to the fired line / the server's own ray hit
+		OriginTolerance = 8, -- fire origin must be this close to the server's root (+ speed x latency)
+		ServerTravelSlack = 0.15, -- attach may arrive this much (+ 2 x latency) sooner than the hook could travel
 	},
 	FCam = {
 		FirstPerson = 0, -- 0 = third person (default), 1 = first person (dev toggle V)

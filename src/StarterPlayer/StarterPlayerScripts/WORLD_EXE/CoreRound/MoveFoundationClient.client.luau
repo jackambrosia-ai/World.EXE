@@ -266,8 +266,8 @@ Event.OnClientEvent:Connect(function(kind: string, d: { [string]: any })
 			Movement.OnReject(d.op, d.why)
 		elseif d.op == "move" then
 			Slide.OnReject()
-		elseif d.op == "mf_grapple" then
-			Grapple.OnReject(d.why)
+		elseif d.op == "mf_grapple" or d.op == "mf_grapple_fire" then
+			Grapple.OnReject(d.op, d.why)
 		end
 		DevPanel.Toast(string.format("server refused %s: %s", tostring(d.op), tostring(d.why)))
 	end
@@ -300,6 +300,7 @@ if RunService:IsStudio() then
 				crouch = Locomotion.Crouching(),
 				fp = CameraMode.FirstPerson(),
 				grapple = Grapple.Active(),
+				grappleState = Grapple.State(),
 				grappleReadyIn = Grapple.ReadyIn(),
 				vault = Vault.Active(),
 				fps = fps,
