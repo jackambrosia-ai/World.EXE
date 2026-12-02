@@ -1,0 +1,23 @@
+{
+ "_note": "Studio Lobby v1 private image uploads, 2026-12-02 (owner-authorised). All images are original procedural WORLD.EXE textures (scripts/psx_textures.py, seeded) processed by tools/prepare_textures.ps1. Uploaded through Roblox Studio MCP upload_image as the signed-in owner account; private, no marketplace listing.",
+ "tile_concrete_soft": "rbxassetid://123197735375106",
+ "tile_fabric_cushion": "rbxassetid://125371605444710",
+ "tile_quilt_tufted": "rbxassetid://132691437371628",
+ "tile_bedding": "rbxassetid://89314599878667",
+ "tile_plastic_dark": "rbxassetid://109080075261439",
+ "tile_metal_black": "rbxassetid://101411818765496",
+ "tile_metal_olive": "rbxassetid://93894073362432",
+ "tile_metal_scuffed": "rbxassetid://78440046942000",
+ "tile_metal_teal": "rbxassetid://103831101377507",
+ "atlas_decals": "rbxassetid://121709455976671",
+ "atlas_decals_v1_superseded": "rbxassetid://74697597214940 (overlapping layout, replaced 2026-12-02; unused)",
+ "city_facade_lit": "rbxassetid://90790172005978 (v5e sparse facade; superseded in Studio by city_facade_dense - averages to black at distance; unused)",
+ "city_skyline_lit": "rbxassetid://99031691415889",
+ "glass_rain": "rbxassetid://111799712586974",
+ "city_facade_dense": "rbxassetid://80351622606630",
+ "city_backdrop_L": "rbxassetid://102847996719668",
+ "city_backdrop_R": "rbxassetid://121708709704288",
+ "_backdrop_note": "2026-12-02: window backdrop = dedicated skyline scene (tools/build_skyline_backdrop.py, blend/SkylineBackdrop_v1.blend, seed 1207, camera 95 m, 90 deg) graded gamma 1.8, two 1024 tiles on the R13 card. Owner wanted the view ACROSS the skyline.",
+ "city_backdrop_v1_superseded": "L rbxassetid://79936649195113 / R rbxassetid://115833552211790 (v5e wedge city from the room position; owner: wrong viewpoint; unused)",
+ "city_backdrop_skyline_draft_superseded": "L rbxassetid://124095109346083 / R rbxassetid://87767978103246 (first skyline: landmark crowns above the window; unused)"
+}
