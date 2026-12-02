@@ -276,10 +276,11 @@ CoreConfig.Tuning = {
 	-- Class movement profiles (studs/s, studs/s^2, studs). Sprint = standard baseline; SprintFast = the faster baseline
 	-- comparison (Found.FastSprint = 1). Found.EqualSpeed = 1 makes every class use ClassMedium.
 	-- Owner 2026-12-02 (play-test): base movement nerfed so sprint matters - walk was L 17 / M 15 / H 13 (sprint ~2.1x
-	-- walk); now L 13 / M 12 / H 10.5 (~2.8x). Walk is also below Slide.MinStartSpeed (16): slides start from a sprint.
-	ClassLight = { Walk = 13, Sprint = 36, SprintFast = 42, Accel = 120, Jump = 7.4, AirAccel = 60, Climb = 15, MantleScale = 1.15 },
-	ClassMedium = { Walk = 12, Sprint = 33, SprintFast = 38, Accel = 100, Jump = 6.8, AirAccel = 48, Climb = 13, MantleScale = 1.0 },
-	ClassHeavy = { Walk = 10.5, Sprint = 29, SprintFast = 34, Accel = 80, Jump = 6.0, AirAccel = 38, Climb = 11, MantleScale = 0.8 },
+	-- walk); first nerf L 13 / M 12 / H 10.5 felt too slow -> now L 15 / M 14 / H 12.5 (~2.4x). Walk stays below
+	-- Slide.MinStartSpeed (16): slides start from a sprint.
+	ClassLight = { Walk = 15, Sprint = 36, SprintFast = 42, Accel = 120, Jump = 7.4, AirAccel = 60, Climb = 15, MantleScale = 1.15 },
+	ClassMedium = { Walk = 14, Sprint = 33, SprintFast = 38, Accel = 100, Jump = 6.8, AirAccel = 48, Climb = 13, MantleScale = 1.0 },
+	ClassHeavy = { Walk = 12.5, Sprint = 29, SprintFast = 34, Accel = 80, Jump = 6.0, AirAccel = 38, Climb = 11, MantleScale = 0.8 },
 	Found = {
 		EqualSpeed = 0, -- 1 = all classes move with the Medium profile (comparison)
 		FastSprint = 0, -- 1 = SprintFast baseline instead of Sprint
