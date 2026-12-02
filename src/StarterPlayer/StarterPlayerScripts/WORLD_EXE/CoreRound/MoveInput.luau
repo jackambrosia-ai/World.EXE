@@ -5,14 +5,14 @@
 --
 --   action        keyboard + mouse     gamepad           touch
 --   Sprint        hold Left Shift      L3 (toggle)       SPRINT (toggle)
---   Crouch/Slide  hold C               hold B            SLIDE (toggle)
+--   Crouch/Slide  hold C or Left Ctrl  hold B            SLIDE (toggle)
 --   Ability       Q                    X                 ABILITY      (equipped: Grapple / Super Dash / Dash)
 --   Gadget 1 / 2  E / F                LB / RB           G1 / G2      (placeholders: server eligibility check only)
 --   Camera        V (dev)              D-pad up (dev)    -            first / third person
 --   Dev panel     F4                   D-pad down        -
 --   Cursor        Left Alt (Aim)       -                 -            frees the desktop cursor to click the panel
 -- No conflicts: every key has exactly one action; Q never dashes when the grapple is equipped (the Ability action
--- runs the EQUIPPED ability only). Left Ctrl is not used (Studio test windows: Ctrl+A / Ctrl+D are Studio shortcuts).
+-- runs the EQUIPPED ability only). Left Ctrl = alternate slide key (owner 2026-12-02; Studio-only Ctrl+A / Ctrl+D hazard, see MF_Crouch).
 
 local ContextActionService = game:GetService("ContextActionService")
 local UserInputService = game:GetService("UserInputService")
@@ -21,7 +21,7 @@ local MoveInput = {}
 
 MoveInput.Map = {
 	{ action = "Sprint", keys = "hold Left Shift", pad = "L3 toggle", touch = "SPRINT toggle" },
-	{ action = "Crouch / Slide", keys = "hold C", pad = "hold B", touch = "SLIDE toggle" },
+	{ action = "Crouch / Slide", keys = "hold C / Left Ctrl", pad = "hold B", touch = "SLIDE toggle" },
 	{ action = "Jump / Vault / Mantle", keys = "Space", pad = "A", touch = "jump" },
 	{ action = "Ability", keys = "Q", pad = "X", touch = "ABILITY" },
 	{ action = "Gadget 1 / 2", keys = "E / F", pad = "LB / RB", touch = "G1 / G2" },
@@ -72,7 +72,10 @@ function MoveInput.Start(h: Handlers)
 			h.crouch(false)
 		end
 		return Enum.ContextActionResult.Sink
-	end, true, PRIORITY, Enum.KeyCode.C, Enum.KeyCode.ButtonB)
+	-- Owner 2026-12-02: Left Ctrl added as an alternate slide key. Known Studio-only hazard (Core Round Step 1D): in
+	-- Studio test windows Ctrl + A / Ctrl + D are Studio's Select All / Duplicate, so sliding while strafing can duplicate
+	-- the selection in that window. Not an issue in the Roblox player. C stays the safe key in Studio.
+	end, true, PRIORITY, Enum.KeyCode.C, Enum.KeyCode.LeftControl, Enum.KeyCode.ButtonB)
 
 	ContextActionService:BindActionAtPriority("MF_Ability", function(_, state)
 		if state == Enum.UserInputState.Begin then

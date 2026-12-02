@@ -8,7 +8,7 @@ You spawn on the cyan pad in the movement yard, playing Light (grapple). The dev
 |---|---|
 | Move | WASD + mouse |
 | Sprint | hold **Left Shift** |
-| Crouch / slide | hold **C** (sprint, then C = slide) |
+| Crouch / slide | hold **C** or **Left Ctrl** (sprint, then slide; walking only crouches) |
 | Jump / vault / mantle | **Space** (in front of a wall or railing) |
 | Ability (grapple, Super Dash or Dash) | **Q** (Super Dash = Q twice) |
 | Camera first / third person | **V** |
@@ -52,5 +52,7 @@ You spawn on the cyan pad in the movement yard, playing Light (grapple). The dev
    - the glass panel should refuse.
    - Q again releases; Space releases with a hop.
 7. **Wall-run:** turn **Wall-run** on, sprint along the building wall and jump toward it. Turn it off and compare.
+
+In Studio, prefer **C** for sliding: Ctrl+A / Ctrl+D are Studio shortcuts in test windows. Grapple reach is now 200 studs (blue rings near the tower show 25-200).
 
 **Please note:** what feels too fast or slow per class, sprint standard vs fast, 1P vs 3P, vault and mantle feel and reach, grapple pull and momentum, auto-mantle preference, Power Slide Jump preference, and wall-run on or off.

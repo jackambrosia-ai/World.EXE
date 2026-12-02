@@ -275,9 +275,11 @@ CoreConfig.Tuning = {
 	-- movement yard). Every value is PROVISIONAL (not an approved default). Scale: 1 m = 3.4896 studs (Neto basis).
 	-- Class movement profiles (studs/s, studs/s^2, studs). Sprint = standard baseline; SprintFast = the faster baseline
 	-- comparison (Found.FastSprint = 1). Found.EqualSpeed = 1 makes every class use ClassMedium.
-	ClassLight = { Walk = 17, Sprint = 36, SprintFast = 42, Accel = 120, Jump = 7.4, AirAccel = 60, Climb = 15, MantleScale = 1.15 },
-	ClassMedium = { Walk = 15, Sprint = 33, SprintFast = 38, Accel = 100, Jump = 6.8, AirAccel = 48, Climb = 13, MantleScale = 1.0 },
-	ClassHeavy = { Walk = 13, Sprint = 29, SprintFast = 34, Accel = 80, Jump = 6.0, AirAccel = 38, Climb = 11, MantleScale = 0.8 },
+	-- Owner 2026-12-02 (play-test): base movement nerfed so sprint matters - walk was L 17 / M 15 / H 13 (sprint ~2.1x
+	-- walk); now L 13 / M 12 / H 10.5 (~2.8x). Walk is also below Slide.MinStartSpeed (16): slides start from a sprint.
+	ClassLight = { Walk = 13, Sprint = 36, SprintFast = 42, Accel = 120, Jump = 7.4, AirAccel = 60, Climb = 15, MantleScale = 1.15 },
+	ClassMedium = { Walk = 12, Sprint = 33, SprintFast = 38, Accel = 100, Jump = 6.8, AirAccel = 48, Climb = 13, MantleScale = 1.0 },
+	ClassHeavy = { Walk = 10.5, Sprint = 29, SprintFast = 34, Accel = 80, Jump = 6.0, AirAccel = 38, Climb = 11, MantleScale = 0.8 },
 	Found = {
 		EqualSpeed = 0, -- 1 = all classes move with the Medium profile (comparison)
 		FastSprint = 0, -- 1 = SprintFast baseline instead of Sprint
@@ -309,7 +311,7 @@ CoreConfig.Tuning = {
 	},
 	-- Light-class grapple (camera-aimed hitscan anchor, pull with steering, momentum kept on release)
 	Grapple = {
-		Range = 125, -- studs (~36 m)
+		Range = 200, -- studs (~57 m). Owner 2026-12-02: longer grapple (was 125)
 		CooldownSeconds = 5.0, -- from activation (server-timed)
 		MissCooldown = 0.4, -- a miss / invalid target only blocks re-trying this long (no full cooldown spent)
 		PullSpeed = 62, -- target pull speed
@@ -317,7 +319,7 @@ CoreConfig.Tuning = {
 		MaxSpeed = 72, -- hard cap on the assembly speed while pulled
 		Steer = 14, -- sideways speed from the movement keys
 		ReleaseDistance = 4.5, -- auto release this close to the anchor
-		MaxSeconds = 2.2,
+		MaxSeconds = 4.0, -- (was 2.2; a 200-stud pull at 62 studs/s takes ~3.4 s)
 		ArrivePop = 26, -- arriving at a floor / roof top or a ledge lip: at least this upward speed (lands you on it)
 		UndersideNormalY = -0.35, -- surfaces facing down more than this cannot be grappled (no roof-underside launches)
 		ForceScale = 3500, -- LinearVelocity MaxForce = mass * this (finite: a blocked pull cannot launch)

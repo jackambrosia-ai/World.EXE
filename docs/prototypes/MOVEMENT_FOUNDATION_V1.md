@@ -342,9 +342,9 @@ Studs (m in brackets, 1 m = 3.4896 studs). These are measured on the default R15
 
 | | Walk | Sprint | Climb | Typical arrival speed |
 |---|---|---|---|---|
-| Light | 17 (4.9 m/s) | 36 (10.3) | 15 | slide 52; Super Dash 70; grapple 62 |
-| Medium | 15 | 33 (9.5) | 13 | — |
-| Heavy | 13 | 29 (8.3) | 11 | — |
+| Light | 13 (3.7 m/s; was 17) | 36 (10.3) | 15 | slide 52; Super Dash 70; grapple 62 |
+| Medium | 12 (was 15) | 33 (9.5) | 13 | — |
+| Heavy | 10.5 (was 13) | 29 (8.3) | 11 | — |
 
 - **Cross-map time at sprint:** Medium covers 1,000 studs (287 m) in about 30 s.
 
@@ -379,7 +379,7 @@ Studs (m in brackets, 1 m = 3.4896 studs). These are measured on the default R15
 - **Ladders:** TrussPart, 2 × 2; the exit at the top is clean. A 3-high parapet above the ladder top is mantled.
 
 ### Grapple
-- **Reach** 125 studs (36 m) from the chest.
+- **Reach** 200 studs (57 m) from the chest (owner change, §16; was 125). A full-length pull takes about 3.1–3.4 s.
 - **Valid anchors:** anchored, collidable surfaces that face sideways or up, with a clear line from the player.
 - **Roof undersides and down-facing faces are never valid.** Mark glass or decoration with `MF_NoGrapple`.
 - **Ledge lips and roof tops** give a pop onto the surface.
@@ -404,10 +404,12 @@ Studs (m in brackets, 1 m = 3.4896 studs). These are measured on the default R15
    - server `CoreRoundTest` (`Log`).
 
 ## 14. Files and hashes
-- **Place (after the review follow-up):**
-  - `WorldEXE_CoreRound_MoveYard_v1.rbxlx`, SHA-256 `f07a4f5000f5ce4b658494b7ff668d34c7fa19e3e78dbeb4051cf6f40315f2e7` (33/33 scripts, no extras);
-  - identical backup `MoveYard\backups\02_review_followup_2026-12-02.rbxlx`.
-- **Earlier backup:** `01_solo_tested_2026-12-02.rbxlx` (`8e1a0bba…`), still verifying.
+- **Place (after the owner tuning, §16):**
+  - `WorldEXE_CoreRound_MoveYard_v1.rbxlx`, SHA-256 `3e9a5f1c55f54f10d20540543fc43d87dc0e7ea64eae67b4570b6f1b8f5a9e1a` (33/33 scripts, no extras);
+  - identical backup `MoveYard\backups\03_walk_ctrl_grapple_2026-12-02.rbxlx`.
+- **Earlier backups, still verifying:**
+  - `02_review_followup_2026-12-02.rbxlx` (`f07a4f50…`);
+  - `01_solo_tested_2026-12-02.rbxlx` (`8e1a0bba…`).
 - **Manifest:** `MoveYard\MANIFEST_SHA256.txt`.
 - **Owner guide:** `docs/prototypes/MOVEMENT_FOUNDATION_V1_OWNER_PLAYTEST.md`; a copy is in `MoveYard\OWNER_PLAYTEST_GUIDE.md`.
 - **Protected-items check:** 9/9 OK.
@@ -455,3 +457,19 @@ Movement Foundation v1 is accepted for owner play-testing, not for production in
   - expected path bounds;
   - enforcement (correction or rejection).
 - This is deferred until after owner feedback.
+
+## 16. Owner tuning after the first play-test (2026-12-02)
+1. **Base movement nerfed so sprint matters.**
+   - Walk: Light 17 → 13, Medium 15 → 12, Heavy 13 → 10.5. Sprint is unchanged at 36 / 33 / 29.
+   - Sprint is now about 2.8× walk (was about 2.1×).
+   - Walk is below the slide's minimum start speed (16), so **slides start only from a sprint.** Before, Light could slide from a walk.
+   - Crouch-walk follows: 6.5 / 6 / 5.25.
+   - Measured with real keys: walk 13.0 / 12.0 / 10.5, sprint 36.0 / 33.0 / 29.0.
+2. **Left Ctrl is an alternate slide key** (C and gamepad B still work). Measured: Shift+W then Left Ctrl gave a slide entering at 52 from 36. No duplicated objects afterwards.
+   - **Studio-only caution:** in Studio test windows, Ctrl+A and Ctrl+D are Studio's Select All and Duplicate shortcuts (seen in Core Round Step 1D). Sliding with Ctrl while strafing with A or D can duplicate the current selection in that test window.
+   - This does not happen in the Roblox player. In Studio, C is the safe slide key.
+3. **Grapple range 125 → 200 studs (36 → 57 m).**
+   - MaxSeconds 2.2 → 4.0, so a full-length pull is not cut off.
+   - The server range check follows the same setting.
+   - Measured: 188-stud anchor on the tower, accepted by the server, 3.12 s pull, peak 62.1, released at the wall, no monitor violations.
+   - The yard's reach rings now go to 200.
