@@ -334,7 +334,7 @@ Real Q presses unless marked "dir". Studs; 60 Hz physics; the Studio window was 
 | Two clients | — | Not run (owner approval pending, §9.5) | NOT TESTED |
 
 ### 10.3 Open / owner decisions
-- **Roof-level anchors:** they now pull through, matching the reference's ground pulls. If you prefer landing *on* a same-height roof, raise the goal rule for anchors across a gap.
+- **Roof-level anchors: DECIDED (owner, 2026-12-02): "keep pull-through".** A roof top level with (or below) your feet is a ground anchor: you are pulled through it with your speed kept, and you choose where to stop.
 - **Carry cap:** released speed drops to the shared 37 studs/s carry cap within about 0.5 s. A longer skim would need that shared cap changed; not done.
 - **Not done:** rope draping on the floor (visual); ledge-grab hands (visual).
 - **Clips:**
