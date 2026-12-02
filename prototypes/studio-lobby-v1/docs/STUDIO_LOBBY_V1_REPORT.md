@@ -263,3 +263,29 @@ Owner: "replace the outside city view with a better looking png that would be le
 - The window glass and rain layer still sit in front.
 
 - **Place:** SHA-256 `08271455746e39845647a94a808865588bdcc04182c8100a7d78c5dd1a5b1063`. **Backup:** `05_city_backdrop`.
+
+## 15. Change after review: a skyline view across the city (owner, 2026-12-02)
+Owner: "the current view of the city isn't very good". The owner picked **"Wrong viewpoint"**, then **"Across the skyline"**: eye level with the towers, more sky, horizon in the middle.
+
+**Finding.** The v5e city is a narrow wedge built for one frustum. Five test viewpoints showed it as a small floating cluster from anywhere else (`textures/source/viewpoints/viewpoints_sheet.jpg`), so moving the camera could not fix it.
+
+**New dedicated skyline scene:** `tools/build_skyline_backdrop.py` writes `blend/SkylineBackdrop_v1.blend`.
+- **Built from v5e safely.** v5e is opened as a template only; its city materials, world, colour management and compositor are kept, and the result is saved under a new name. v5e is unchanged (`835433fa`).
+- **Seeded.** Seed 1207, so a rebuild is identical.
+- **Contents:**
+  - 5 rows of towers from 150 m to 2.7 km across the full width, plus 753 low "city fabric" blocks with street gaps;
+  - 3 landmark towers with lit crowns, neon stripes and beacons, and the ring emblem;
+  - 20 glyph signs (v5e sign atlas) and neon edge strips. The blank glowing boxes are gone.
+- **Distance fog** is thinned from k 0.006 to 0.0022, so the far rows fade gradually.
+- **Eye and framing.** The eye is at 95 m. Near rows stay below eye level, so you look over them. Tower tops stay within about 8° above eye level, because the lobby window only shows ±11° vertically. The landmarks sit inside the window's yaw range.
+- **Output.** 2048×1024 render, graded γ 1.8, two tiles, shown on the same R13 card (no geometry change in Roblox). See S30 for the full picture with the window area marked.
+
+**Uploads (private):**
+- **Final:** L `rbxassetid://102847996719668`, R `rbxassetid://121708709704288`.
+- **Superseded, unused:**
+  - first skyline (crowns above the window): 124095109346083 / 87767978103246;
+  - v5e wedge render: 79936649195113 / 115833552211790.
+
+**Moderation note.** Freshly uploaded images render black (blank placeholder) for a few minutes while Roblox reviews them, even though `IsLoaded` is true. A tile uploaded about 5 minutes earlier showed correctly. The moderation state can't be queried: the Open Cloud scope `asset:read` is not granted to the MCP.
+
+**Verified in Play** after the review delay (S31, C07). **Place:** SHA-256 `06ff256d94c43663cea027023870a2781dba2a7fa4982c2b3726425f74afd17f`. **Backup:** `06_skyline`. Protected places 9/9 OK.

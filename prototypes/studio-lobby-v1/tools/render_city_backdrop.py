@@ -16,6 +16,11 @@ OUT = args[0]
 YAW = float(args[1]) if len(args) > 1 else 16.9
 HFOV = float(args[2]) if len(args) > 2 else 90.0
 W = int(args[3]) if len(args) > 3 else 2048
+# viewpoint for the picture (owner 2026-12-02: "across the skyline" - eye level with the towers, more sky):
+# RISE metres up, BACK metres back along the view, PITCH degrees (+ = up). The room camera does not move.
+RISE = float(args[4]) if len(args) > 4 else 0.0
+BACK = float(args[5]) if len(args) > 5 else 0.0
+PITCH = float(args[6]) if len(args) > 6 else 0.0
 
 sc = bpy.context.scene
 src = bpy.data.objects["CAM_01_Lobby_Main"]
@@ -41,8 +46,9 @@ cam_data.lens = 18.0 / math.tan(math.radians(HFOV / 2))
 cam_data.clip_end = 5000.0
 cam = bpy.data.objects.new("BackdropCam", cam_data)
 sc.collection.objects.link(cam)
-cam.location = pos
-d = Vector((math.cos(math.radians(YAW)), math.sin(math.radians(YAW)), 0.0))
+flat = Vector((math.cos(math.radians(YAW)), math.sin(math.radians(YAW)), 0.0))
+cam.location = pos - flat * BACK + Vector((0, 0, RISE))
+d = Vector((flat.x * math.cos(math.radians(PITCH)), flat.y * math.cos(math.radians(PITCH)), math.sin(math.radians(PITCH))))
 cam.rotation_euler = d.to_track_quat("-Z", "Y").to_euler()
 sc.camera = cam
 sc.render.resolution_x, sc.render.resolution_y, sc.render.resolution_percentage = W, W // 2, 100

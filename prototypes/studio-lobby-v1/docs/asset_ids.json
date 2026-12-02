@@ -15,7 +15,9 @@
  "city_skyline_lit": "rbxassetid://99031691415889",
  "glass_rain": "rbxassetid://111799712586974",
  "city_facade_dense": "rbxassetid://80351622606630",
- "city_backdrop_L": "rbxassetid://79936649195113",
- "city_backdrop_R": "rbxassetid://115833552211790",
- "_backdrop_note": "2026-12-02 owner idea: the 3D city is replaced by a v5e city-only render (tools/render_city_backdrop.py, graded by make_backdrop_tiles.ps1 gamma 1.8) on a far card. city_facade_dense / city_skyline_lit / atlas sign slices for the city are no longer used."
+ "city_backdrop_L": "rbxassetid://102847996719668",
+ "city_backdrop_R": "rbxassetid://121708709704288",
+ "_backdrop_note": "2026-12-02: window backdrop = dedicated skyline scene (tools/build_skyline_backdrop.py, blend/SkylineBackdrop_v1.blend, seed 1207, camera 95 m, 90 deg) graded gamma 1.8, two 1024 tiles on the R13 card. Owner wanted the view ACROSS the skyline.",
+ "city_backdrop_v1_superseded": "L rbxassetid://79936649195113 / R rbxassetid://115833552211790 (v5e wedge city from the room position; owner: wrong viewpoint; unused)",
+ "city_backdrop_skyline_draft_superseded": "L rbxassetid://124095109346083 / R rbxassetid://87767978103246 (first skyline: landmark crowns above the window; unused)"
 }

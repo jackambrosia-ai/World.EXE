@@ -27,7 +27,7 @@ local IDS = {
 	metal_teal = "rbxassetid://103831101377507", atlas = "rbxassetid://121709455976671",
 	facade = "rbxassetid://90790172005978", skyline = "rbxassetid://99031691415889",
 	rain = "rbxassetid://111799712586974", facade_dense = "rbxassetid://80351622606630",
-	backdrop_L = "rbxassetid://79936649195113", backdrop_R = "rbxassetid://115833552211790",
+	backdrop_L = "rbxassetid://102847996719668", backdrop_R = "rbxassetid://121708709704288", -- skyline scene (across the skyline)
 }
 M.IDS = IDS
 -- decal atlas rects (tools/prepare_textures.ps1 -> lobby_atlas_decals.json), pixels in the 1024 atlas
@@ -306,7 +306,7 @@ function M.backdrop()
 	local right = dir:Cross(up) -- the viewer's right when looking along dir
 	local centre = M.CAM_POS + dir * L
 	local model = Instance.new("Model"); model.Name = "CityBackdrop"
-	model:SetAttribute("Source", "v5e city-only render from CAM_01, yaw " .. b.yawDeg .. ", hfov " .. b.hfovDeg .. ", graded gamma 1.8")
+	model:SetAttribute("Source", "skyline scene render (build_skyline_backdrop.py seed 1207, eye 95 m, hfov " .. b.hfovDeg .. "), graded gamma 1.8")
 	for i, t in ipairs({{"L", -1}, {"R", 1}}) do
 		local p = Instance.new("Part")
 		p.Name = "Backdrop_" .. t[1]; p.Anchored = true; p.CanCollide = false; p.CanQuery = false; p.CanTouch = false; p.CastShadow = false
