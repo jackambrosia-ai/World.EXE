@@ -342,9 +342,9 @@ Studs (m in brackets, 1 m = 3.4896 studs). These are measured on the default R15
 
 | | Walk | Sprint | Climb | Typical arrival speed |
 |---|---|---|---|---|
-| Light | 13 (3.7 m/s; was 17) | 36 (10.3) | 15 | slide 52; Super Dash 70; grapple 62 |
-| Medium | 12 (was 15) | 33 (9.5) | 13 | — |
-| Heavy | 10.5 (was 13) | 29 (8.3) | 11 | — |
+| Light | 15 (4.3 m/s; first 17, then 13) | 36 (10.3) | 15 | slide 52; Super Dash 70; grapple 62 |
+| Medium | 14 (first 15, then 12) | 33 (9.5) | 13 | — |
+| Heavy | 12.5 (first 13, then 10.5) | 29 (8.3) | 11 | — |
 
 - **Cross-map time at sprint:** Medium covers 1,000 studs (287 m) in about 30 s.
 
@@ -404,10 +404,11 @@ Studs (m in brackets, 1 m = 3.4896 studs). These are measured on the default R15
    - server `CoreRoundTest` (`Log`).
 
 ## 14. Files and hashes
-- **Place (after the owner tuning, §16):**
-  - `WorldEXE_CoreRound_MoveYard_v1.rbxlx`, SHA-256 `3e9a5f1c55f54f10d20540543fc43d87dc0e7ea64eae67b4570b6f1b8f5a9e1a` (33/33 scripts, no extras);
-  - identical backup `MoveYard\backups\03_walk_ctrl_grapple_2026-12-02.rbxlx`.
+- **Place (after the owner tuning, §16, walk 15 / 14 / 12.5):**
+  - `WorldEXE_CoreRound_MoveYard_v1.rbxlx`, SHA-256 `a980bc33d914e2ec9325b390ceaa325521d6e7930cddf6c304c978305df02aa5` (33/33 scripts, no extras);
+  - identical backup `MoveYard\backups\04_walk_middle_2026-12-02.rbxlx`.
 - **Earlier backups, still verifying:**
+  - `03_walk_ctrl_grapple_2026-12-02.rbxlx` (`3e9a5f1c…`);
   - `02_review_followup_2026-12-02.rbxlx` (`f07a4f50…`);
   - `01_solo_tested_2026-12-02.rbxlx` (`8e1a0bba…`).
 - **Manifest:** `MoveYard\MANIFEST_SHA256.txt`.
@@ -473,3 +474,8 @@ Movement Foundation v1 is accepted for owner play-testing, not for production in
    - The server range check follows the same setting.
    - Measured: 188-stud anchor on the tower, accepted by the server, 3.12 s pull, peak 62.1, released at the wall, no monitor violations.
    - The yard's reach rings now go to 200.
+4. **Walk raised again after the second play-test** (owner: "the general walk is too slow"): Light 13 → **15**, Medium 12 → **14**, Heavy 10.5 → **12.5**.
+   - Sprint is unchanged, so it is now about 2.4× walk (it was 2.1× originally).
+   - Walk is still below the slide start speed (16), so slides still need a sprint.
+   - Crouch-walk follows: 7.5 / 7 / 6.25.
+   - Values confirmed in the synced config; not re-measured in Play, because the Play session was stopped before the walk run. The same ramp code measured exact walk speeds before.
