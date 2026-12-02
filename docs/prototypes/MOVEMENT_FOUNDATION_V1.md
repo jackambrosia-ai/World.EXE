@@ -342,23 +342,23 @@ Studs (m in brackets, 1 m = 3.4896 studs). These are measured on the default R15
 
 | | Walk | Sprint | Climb | Typical arrival speed |
 |---|---|---|---|---|
-| Light | 15 (4.3 m/s; first 17, then 13) | 36 (10.3) | 15 | slide 52; Super Dash 70; grapple 62 |
-| Medium | 14 (first 15, then 12) | 33 (9.5) | 13 | — |
-| Heavy | 12.5 (first 13, then 10.5) | 29 (8.3) | 11 | — |
+| Light | 17.8 (5.1 m/s, FINALS) | 23.0 (6.6, FINALS) | 15 | slide 33; Super Dash 70; grapple 62 |
+| Medium | 16.4 (4.7, estimate) | 22.0 (6.3, estimate) | 13 | slide 32 |
+| Heavy | 15.2 (4.35, FINALS) | 20.9 (6.0, FINALS) | 11 | slide 31 |
 
-- **Cross-map time at sprint:** Medium covers 1,000 studs (287 m) in about 30 s.
+- **Cross-map time at sprint:** Medium covers 1,000 studs (287 m) in about 45 s (THE FINALS pace).
 
 ### Jumps and gaps
 - **Jump height:** L 7.5 / M 6.9 / H 6.3 studs (2.15 / 1.98 / 1.80 m).
-- **Flat sprint-jump distance:** L 19.8 / M 17.6 / H about 14.3 (estimate) studs.
+- **Flat sprint-jump distance (measured):** L 12.6 / M 11.7 / H 10.4 studs (3.6 / 3.4 / 3.0 m).
 - **Gap design:**
 
 | Gap (studs) | Who can cross |
 |---|---|
-| ≤ 12 (3.4 m) | every class |
-| 13–17 | Light and Medium |
-| 18–19 | Light only |
-| ≥ 20 (5.7 m) | Power Slide Jump, Super Dash or grapple; Power Slide Jump rises up to about 17 studs and carries forward about 29 studs/s |
+| ≤ 10 (2.9 m) | every class |
+| 11 | Light and Medium |
+| 12 | Light only |
+| ≥ 13 (3.7 m) | Power Slide Jump, Super Dash or grapple (Power Slide Jump forward speed after the FINALS-matched slide is about 22 studs/s) |
 
 ### Vault and mantle
 - **Steps** under 1.3 studs (0.37 m) are auto-stepped.
@@ -387,7 +387,7 @@ Studs (m in brackets, 1 m = 3.4896 studs). These are measured on the default R15
 
 ### Landing clearance
 - **Grapple arrival:** keep at least 5 studs open around the anchor (the release distance is 4.5).
-- **Slide:** needs a straight run of about 35 studs (slide 0.75 s at about 52 → 42 studs/s) for a full Power Slide Jump.
+- **Slide:** a full slide on flat ground runs about 2.5 s and 52–57 studs (Light: entry 33 → about 12). A Power Slide Jump needs about 25 studs of straight run.
 
 ## 13. Reproduce
 1. Create a place file named with `CoreRound`, for example `WorldEXE_CoreRound_MoveYard_v1.rbxlx`. A single Workspace item is enough; write it UTF-8 without a BOM. Open it in Studio.
@@ -479,3 +479,28 @@ Movement Foundation v1 is accepted for owner play-testing, not for production in
    - Walk is still below the slide start speed (16), so slides still need a sprint.
    - Crouch-walk follows: 7.5 / 7 / 6.25.
    - Values confirmed in the synced config; not re-measured in Play, because the Play session was stopped before the walk run. The same ramp code measured exact walk speeds before.
+5. **Run, sprint and slide matched to THE FINALS** (owner: maps will be of similar scale).
+   - Source: official THE FINALS 12.00 patch notes (2026-10-20, reachthefinals.com/patchnotes/12-00), forward speeds:
+     - Light: run 5.1 m/s, sprint 6.6 m/s;
+     - Heavy: run 4.35 m/s, sprint 6.0 m/s.
+   - **Medium has no official number** (not in 12.00, 12.4.0 or 12.5.0). It is an estimate between Light and Heavy: run 4.7 m/s, sprint 6.3 m/s.
+   - Converted at 3.4896 studs/m. Measured with real keys:
+
+     | Class | Run | Sprint |
+     |---|---|---|
+     | Light | 17.8 | 23.0 |
+     | Medium | 16.4 | 22.0 |
+     | Heavy | 15.2 | 20.9 |
+
+   - Sprint is now about 1.3–1.4× run, as in THE FINALS.
+   - **Slide:** THE FINALS publishes no slide numbers, so the Core Round slide was scaled by the sprint factor (0.64):
+     - entry = sprint + 10;
+     - max 37, friction 8.3, slope 48;
+     - start only above 19.5, so running + C only crouches (measured: no slide from a run).
+     - These values apply in the movement yard only (`CoreConfig.FoundationOverrides`); the Core Round yard keeps its own.
+     - Measured entry: L 33.0 / M 32.0 / H 30.9; flat slide 2.5 s, 52–57 studs.
+   - **Dev panel "Fast sprint"** now switches to the earlier WORLD.EXE pace (sprint 36 / 33 / 29) for comparison.
+   - **Measured sprint-jump distance:** L 12.6 / M 11.7 / H 10.4 studs. The handoff gap table is updated.
+   - **Not changed** (outside the request): wall-run speeds, Dash / Super Dash, grapple pull 62, climb, jump heights, vault / mantle.
+     - Note: wall-run (target 38) and the grapple are now well above sprint speed.
+   - **Map impact:** Blackwater Abbey v2 timings assumed 10.3 m/s. At THE FINALS pace (6.0–6.6 m/s), crossing it takes about 1.6× longer (about 45–65 s spawn to spawn).

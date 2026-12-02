@@ -275,12 +275,15 @@ CoreConfig.Tuning = {
 	-- movement yard). Every value is PROVISIONAL (not an approved default). Scale: 1 m = 3.4896 studs (Neto basis).
 	-- Class movement profiles (studs/s, studs/s^2, studs). Sprint = standard baseline; SprintFast = the faster baseline
 	-- comparison (Found.FastSprint = 1). Found.EqualSpeed = 1 makes every class use ClassMedium.
-	-- Owner 2026-12-02 (play-test): base movement nerfed so sprint matters - walk was L 17 / M 15 / H 13 (sprint ~2.1x
-	-- walk); first nerf L 13 / M 12 / H 10.5 felt too slow -> now L 15 / M 14 / H 12.5 (~2.4x). Walk stays below
-	-- Slide.MinStartSpeed (16): slides start from a sprint.
-	ClassLight = { Walk = 15, Sprint = 36, SprintFast = 42, Accel = 120, Jump = 7.4, AirAccel = 60, Climb = 15, MantleScale = 1.15 },
-	ClassMedium = { Walk = 14, Sprint = 33, SprintFast = 38, Accel = 100, Jump = 6.8, AirAccel = 48, Climb = 13, MantleScale = 1.0 },
-	ClassHeavy = { Walk = 12.5, Sprint = 29, SprintFast = 34, Accel = 80, Jump = 6.0, AirAccel = 38, Climb = 11, MantleScale = 0.8 },
+	-- Owner 2026-12-02: run ("Walk") and sprint MATCH THE FINALS (maps will be of similar scale). Official 12.00 patch notes
+	-- (2026-10-20), forward speeds x 3.4896 studs/m:
+	--   Light  run 5.1 m/s -> 17.8, sprint 6.6 m/s -> 23.0     Heavy run 4.35 m/s -> 15.2, sprint 6.0 m/s -> 20.9
+	--   Medium: no official number found -> ESTIMATE between them: run 4.7 m/s -> 16.4, sprint 6.3 m/s -> 22.0
+	-- SprintFast (dev "Fast sprint" switch) = the earlier WORLD.EXE pace (36 / 33 / 29) for comparison.
+	-- History: walk 17/15/13 -> 13/12/10.5 -> 15/14/12.5 (sprint 36/33/29) -> FINALS-matched (this).
+	ClassLight = { Walk = 17.8, Sprint = 23.0, SprintFast = 36, Accel = 120, Jump = 7.4, AirAccel = 60, Climb = 15, MantleScale = 1.15 },
+	ClassMedium = { Walk = 16.4, Sprint = 22.0, SprintFast = 33, Accel = 100, Jump = 6.8, AirAccel = 48, Climb = 13, MantleScale = 1.0 },
+	ClassHeavy = { Walk = 15.2, Sprint = 20.9, SprintFast = 29, Accel = 80, Jump = 6.0, AirAccel = 38, Climb = 11, MantleScale = 0.8 },
 	Found = {
 		EqualSpeed = 0, -- 1 = all classes move with the Medium profile (comparison)
 		FastSprint = 0, -- 1 = SprintFast baseline instead of Sprint
@@ -374,10 +377,33 @@ CoreConfig.Tuning = {
 	},
 }
 
+-- Movement Foundation v1: values that differ ONLY in the movement yard (CoreConfig.Foundation()); the Core Round yard
+-- keeps the Tuning values above. Owner 2026-12-02: slide speeds scaled to the FINALS-matched sprint. There is no
+-- official FINALS slide number, so the Core Round slide was scaled by the same factor as sprint (23 / 36 = 0.64):
+-- entry = sprint + 10 (Light ~33 studs/s, about 1.44 x sprint as before), friction / slope scaled so a slide lasts
+-- about as long as before; slides start only above every class's run speed (19.5 > 17.8).
+CoreConfig.FoundationOverrides = {
+	Slide = {
+		MinStartSpeed = 19.5,
+		EntryBoost = 10,
+		MaxEntrySpeed = 37,
+		MaxSpeed = 37,
+		Friction = 8.3,
+		SlopeAccel = 48,
+		MinSpeed = 9.6,
+		PowerJumpFrom = 23,
+		PowerJumpMinForward = 14,
+	},
+}
+
 function CoreConfig.Tune(group: string, key: string): number
 	local v = workspace:GetAttribute("CoreTune_" .. group .. "_" .. key)
 	if typeof(v) == "number" and v == v and v >= 0 and v < 10000 then
 		return v
+	end
+	local fo = (CoreConfig.FoundationOverrides :: any)[group]
+	if fo and fo[key] ~= nil and workspace:GetAttribute(CoreConfig.FoundationAttribute) == true then
+		return fo[key]
 	end
 	local g = (CoreConfig.Tuning :: any)[group]
 	local d = g and g[key]
