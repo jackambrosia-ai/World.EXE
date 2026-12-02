@@ -71,6 +71,7 @@ type Att = {
 	waypoint: Vector3?,
 	dirU: Vector3?,
 	edgeAlong: number,
+	srvSeen: boolean, -- v2.2: the server has confirmed this attachment (MF_HookState "attached")
 }
 type Ret = { pos: Vector3, t0: number, fwd: Vector3 }
 
@@ -296,6 +297,7 @@ local function attach(s: Shot, r: RaycastResult)
 		waypoint = nil,
 		dirU = nil,
 		edgeAlong = 0,
+		srvSeen = false,
 	}
 	-- arrival goal (owner test 2026-12-02: a wall anchor just under a roof lip parked the player below the edge):
 	-- a top-surface anchor -> stand on it; a wall anchor with a ledge lip within 5 studs above -> just over the lip
@@ -321,7 +323,9 @@ local function attach(s: Shot, r: RaycastResult)
 				end
 			end
 			if edgeD then
-				local q2 = r.Position + dir * math.max(0.6, (edgeD :: number) - 1.6)
+				-- v2.2 (measured: an anchor within ~1.6 studs of the rim probed OUTSIDE the slab -> no goal, hung until
+				-- timeout): the probe may step back toward the player, so it always lands on the slab inside the rim
+				local q2 = r.Position + dir * math.max(-1.5, (edgeD :: number) - 1.6)
 				local top = workspace:Raycast(Vector3.new(q2.X, r.Position.Y + 40, q2.Z), Vector3.new(0, -41, 0), params)
 				if top and top.Normal.Y > 0.7 and top.Position.Y > r.Position.Y and top.Position.Y - r.Position.Y < 12 then
 					a0.goal = top.Position + Vector3.new(0, a0.rootH + 0.8, 0)
@@ -350,7 +354,7 @@ local function attach(s: Shot, r: RaycastResult)
 	end
 	hum:ChangeState(Enum.HumanoidStateType.Physics)
 	Fx.Sound("block", r.Position, 1.6)
-	deps.send("mf_grapple", { n = s.n, point = r.Position, normal = r.Normal, part = r.Instance })
+	deps.send("mf_grapple", { n = s.n, point = r.Position, normal = r.Normal, part = r.Instance, localPt = a0.localPt, localN = a0.localN })
 	note({ kind = "grapple_attach", n = s.n, dist = s.dist, secs = os.clock() - s.t0, normalY = r.Normal.Y, part = r.Instance.Name, loose = a0.loose, under = a0.under, goal = a0.goal ~= nil })
 end
 
@@ -406,8 +410,14 @@ function Grapple.Activate(dir: Vector3?): string
 end
 
 -- the server refused the fire or the attach: retract / detach without changing the velocity, trust its cooldown
-function Grapple.OnReject(op: string, why: string?)
-	note({ kind = "grapple_reject", op = op, why = why })
+-- v2.2: only a refusal for the CURRENT shot / attachment (matching n) acts; a late refusal for an earlier one is ignored
+function Grapple.OnReject(op: string, why: string?, n: any)
+	local cur = if att then (att :: Att).n elseif shot then (shot :: Shot).n else nil
+	if cur == nil or n ~= cur then
+		note({ kind = "grapple_reject_ignored", op = op, why = why, n = n, cur = cur })
+		return
+	end
+	note({ kind = "grapple_reject", op = op, why = why, n = n })
 	if op == "mf_grapple" then
 		predictedReady = 0
 	end
@@ -492,6 +502,14 @@ local function stepAttached(dt: number)
 	if not a.part.Parent then
 		return detach("anchor_gone", true)
 	end
+	-- v2.2: the server can end the attachment by itself (timeout, anchor gone, stun, leash ...): once it has confirmed
+	-- this attachment, a later non-"attached" hook state means it is over - follow it (no velocity change beyond detach)
+	local hs = (player.Character :: Model):GetAttribute("MF_HookState")
+	if hs == "attached" then
+		a.srvSeen = true
+	elseif a.srvSeen then
+		return detach("server_end", true)
+	end
 	if a.loose then
 		-- the anchor rides on the moving part
 		a.point = a.part.CFrame:PointToWorldSpace(a.localPt)
@@ -565,6 +583,12 @@ local function stepAttached(dt: number)
 	if dist < near then
 		target *= math.clamp((dist - hold) / math.max(0.1, near - hold), 0, 1)
 	end
+	-- v2.2 (measured: ~9 studs past an over-the-rim goal): in the final goal stage the reel speed follows a braking
+	-- profile, so the body can actually stop at the goal (v^2 = 2 a d) instead of easing only inside NearDistance
+	local stage2 = a.goal ~= nil and goal == a.goal
+	if stage2 then
+		target = math.min(target, math.sqrt(2 * tune("GoalBrake") * math.max(0, dist - hold)))
+	end
 	local radial = v:Dot(u)
 	local accel = tune("PullAccel") * dt
 	if radial < target then
@@ -585,8 +609,14 @@ local function stepAttached(dt: number)
 		end
 	end
 	-- 4. damp the speed across the cable (smooth swings, no violent oscillation)
+	-- v2.2: with no steering input close to the goal, the sideways carry (from the rim waypoint) settles quickly instead of
+	-- flying past the goal; steering keeps the normal light damping (momentum and swings stay player-controlled)
+	local damp = tune("SwingDamp")
+	if stage2 and md.Magnitude <= 0.1 and dist < tune("GoalSettleDistance") then
+		damp = tune("GoalSettleDamp")
+	end
 	local vr = u * v:Dot(u)
-	local vt = (v - vr) * math.max(0, 1 - tune("SwingDamp") * dt)
+	local vt = (v - vr) * math.max(0, 1 - damp * dt)
 	v = vr + vt
 	-- 5. never push into walls / ceilings ahead (except the anchor's own surface near the end)
 	-- (whole body: feet to head). Edge lift (owner test 2026-12-02: a roof-to-roof pull sagging ~2 studs caught the
@@ -695,12 +725,27 @@ local function drawRemotes(dt: number)
 					end
 				elseif st == "attached" then
 					local pt, nrm = c:GetAttribute("MF_GrapplePt"), c:GetAttribute("MF_HookNormal")
-					if r.st ~= "attached" then
-						GrappleHook.Burst(r.hook)
+					-- v2.2 moving anchors: follow the server-confirmed part (ObjectValue) with the part-local point /
+					-- normal; the world-space attributes are the fallback (part not replicated / streamed in yet)
+					local ov = c:FindFirstChild("MF_HookPart")
+					local lp, ln = c:GetAttribute("MF_HookLocalPt"), c:GetAttribute("MF_HookLocalN")
+					if ov and ov:IsA("ObjectValue") and typeof(lp) == "Vector3" and typeof(ln) == "Vector3" then
+						local part = ov.Value
+						if part and part:IsA("BasePart") and part:IsDescendantOf(workspace) then
+							pt = part.CFrame:PointToWorldSpace(lp)
+							nrm = part.CFrame:VectorToWorldSpace(ln)
+						end
 					end
 					if typeof(pt) == "Vector3" then
+						if r.st ~= "attached" then
+							GrappleHook.Burst(r.hook)
+						end
 						r.pos = pt
 						r.fwd = if typeof(nrm) == "Vector3" then -nrm else r.fwd
+						GrappleHook.Draw(r.hook, launcher, r.pos, r.fwd, 1, 0)
+					elseif r.st == "extending" then
+						-- late / out-of-order replication: the state arrived before the point - hold the head where the
+						-- extension had it (no flicker, no jump to the origin)
 						GrappleHook.Draw(r.hook, launcher, r.pos, r.fwd, 1, 0)
 					end
 				elseif st == "retracting" then
@@ -719,7 +764,10 @@ local function drawRemotes(dt: number)
 				else
 					GrappleHook.Hide(r.hook)
 				end
-				r.st = if typeof(st) == "string" then st else "idle"
+				-- (an attached frame without a point yet keeps "extending" so the burst / hold logic runs once it arrives)
+				if not (st == "attached" and r.st == "extending" and typeof(c:GetAttribute("MF_GrapplePt")) ~= "Vector3") then
+					r.st = if typeof(st) == "string" then st else "idle"
+				end
 			end
 		end
 	end

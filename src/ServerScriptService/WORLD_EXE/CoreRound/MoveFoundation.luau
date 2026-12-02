@@ -25,13 +25,15 @@ local MoveKits = require(CoreRound:WaitForChild("MoveKits"))
 
 local MoveFoundation = {}
 
-type G = { n: number, point: Vector3, t0: number }
+-- v2.2: the anchor is the SERVER-confirmed part (from the server's own ray) + the point / normal in that part's space
+type G = { n: number, point: Vector3, t0: number, part: BasePart, localPt: Vector3, localN: Vector3 }
 type Shot = { n: number, origin: Vector3, dir: Vector3, t0: number }
 type S = {
 	class: string,
 	preset: string,
 	readyAt: number, -- grapple ready (server time)
 	missUntil: number,
+	lastN: number, -- v2.2: highest accepted fire sequence number (fire n must be a larger integer)
 	grapple: G?,
 	shot: Shot?, -- Grappling Hook v2: a fired hook that has not attached yet
 	shots: number,
@@ -95,6 +97,7 @@ function MoveFoundation.Get(p: Player): S
 			preset = MoveKits.DefaultPreset,
 			readyAt = 0,
 			missUntil = 0,
+			lastN = 0,
 			grapple = nil,
 			shot = nil,
 			shots = 0,
@@ -154,7 +157,34 @@ local function setHook(p: Player, st: string?, origin: Vector3?, dir: Vector3?, 
 	if st ~= "attached" then
 		c:SetAttribute("MF_GrapplePt", nil)
 		c:SetAttribute("MF_HookNormal", nil)
+		c:SetAttribute("MF_HookLocalPt", nil)
+		c:SetAttribute("MF_HookLocalN", nil)
+		local ov = c:FindFirstChild("MF_HookPart")
+		if ov then
+			ov:Destroy()
+		end
 	end
+end
+
+-- v2.2 moving anchors: the anchor part is replicated as an ObjectValue (an instance reference, not an attribute) plus
+-- the point / normal in the part's local space, so every client can follow a moving / rotating prop without remotes.
+-- MF_GrapplePt / MF_HookNormal stay as the world-space fallback (part not streamed in / not replicated yet).
+local function setAnchor(c: Model, part: BasePart, localPt: Vector3, localN: Vector3)
+	local ov = c:FindFirstChild("MF_HookPart") :: ObjectValue?
+	if not ov then
+		local nv = Instance.new("ObjectValue")
+		nv.Name = "MF_HookPart"
+		ov = nv
+	end
+	(ov :: ObjectValue).Value = part
+	c:SetAttribute("MF_HookLocalPt", localPt)
+	c:SetAttribute("MF_HookLocalN", localN)
+	;(ov :: ObjectValue).Parent = c
+end
+
+-- v2.2 sequence numbers: a positive integer below 2^31 (the client counter)
+local function seqOk(n: any): boolean
+	return typeof(n) == "number" and n == n and n >= 1 and n < 2 ^ 31 and n % 1 == 0
 end
 
 local function clearGrapple(p: Player, s: S, why: string)
@@ -259,6 +289,13 @@ function MoveFoundation.Handle(p: Player, op: string, payload: { [string]: any }
 			ctx.log({ kind = "grapple_fire_reject", player = p.Name, n = n, why = why })
 			return true
 		end
+		-- v2.2: a positive integer, larger than every fire accepted before (a replayed / reordered fire is refused)
+		if not seqOk(n) then
+			return no("bad_seq")
+		end
+		if n <= s.lastN then
+			return no("stale_seq")
+		end
 		if not MoveFoundation.Eligible(p, "grapple") then
 			return no("ineligible")
 		end
@@ -285,7 +322,8 @@ function MoveFoundation.Handle(p: Player, op: string, payload: { [string]: any }
 		if (origin - root.Position).Magnitude > tol then
 			return no("origin")
 		end
-		s.shot = { n = if typeof(n) == "number" then n else 0, origin = origin, dir = dir.Unit, t0 = t }
+		s.shot = { n = n, origin = origin, dir = dir.Unit, t0 = t }
+		s.lastN = n
 		s.shots += 1
 		setHook(p, "extending", origin, dir.Unit, t)
 		ctx.log({ kind = "grapple_fire", player = p.Name, n = n })
@@ -294,16 +332,32 @@ function MoveFoundation.Handle(p: Player, op: string, payload: { [string]: any }
 		-- Grappling Hook v2: the hook hit a surface. Validated against the RECORDED fire origin and direction (not the
 		-- server's current, latency-delayed view of a fast-moving character - the earlier vault / mantle rejection).
 		local n = payload.n
+		-- v2.2 sequence rules: only an attach for the CURRENT shot can change state. A duplicate for the active grapple is
+		-- ignored silently; an old / mismatched / malformed n is refused WITHOUT touching the newer shot or grapple.
+		if not seqOk(n) then
+			s.rejects += 1
+			ctx.log({ kind = "grapple_reject", player = p.Name, why = "bad_seq" })
+			return true
+		end
+		if s.grapple and s.grapple.n == n then
+			ctx.log({ kind = "grapple_dup", player = p.Name, n = n })
+			return true
+		end
+		local cur = s.shot
+		if not cur or cur.n ~= n then
+			s.rejects += 1
+			ctx.reject(p, op, n, "no_shot")
+			ctx.log({ kind = "grapple_reject", player = p.Name, n = n, why = "no_shot" })
+			return true
+		end
+		-- from here on n is the current shot: a refusal ends that shot (a miss)
 		local function no(why: string): boolean
 			s.rejects += 1
 			ctx.reject(p, op, n, why)
 			ctx.log({ kind = "grapple_reject", player = p.Name, n = n, why = why })
-			local sh = s.shot
 			s.shot = nil
-			if sh then
-				s.missUntil = t + tune("Grapple", "MissCooldown")
-				setHook(p, "retracting")
-			end
+			s.missUntil = t + tune("Grapple", "MissCooldown")
+			setHook(p, "retracting")
 			return true
 		end
 		if not MoveFoundation.Eligible(p, "grapple") then
@@ -318,10 +372,7 @@ function MoveFoundation.Handle(p: Player, op: string, payload: { [string]: any }
 		if s.grapple then
 			return no("active")
 		end
-		local sh = s.shot
-		if not sh or sh.n ~= n then
-			return no("no_shot")
-		end
+		local sh = cur :: Shot
 		local point, normal = vec(payload.point), vec(payload.normal)
 		if not point or not normal or normal.Magnitude < 0.5 then
 			return no("bad")
@@ -349,15 +400,30 @@ function MoveFoundation.Handle(p: Player, op: string, payload: { [string]: any }
 			-- a MOVING loose prop (owner reference: a hanging cube) can have moved off the fired line by now: accept it if
 			-- the named part is a grappleable loose prop, the point is within its current reach (size + speed slack), and
 			-- the server can see the part from the fire origin
+			-- v2.2: the client's part is only a HINT. Bounded slack: the point must lie within (capped speed x latency +
+			-- tolerance) of the part's actual box (not its centre + half its size, which was unbounded for big parts), the
+			-- part must be in range, and the SERVER's own ray from the fire origin must hit that same part.
 			local lp = payload.part
 			local okLoose = false
 			if typeof(lp) == "Instance" and lp:IsA("BasePart") and not lp.Anchored and grappleable(lp) and lp:IsDescendantOf(workspace) then
-				local slack = lp.Size.Magnitude / 2 + lp.AssemblyLinearVelocity.Magnitude * math.min(0.5, lat * 2 + 0.2) + tolP
-				if (lp.Position - point).Magnitude <= slack then
-					local toPart = lp.Position - sh.origin
+				local half = lp.Size / 2
+				local lo = lp.CFrame:PointToObjectSpace(point)
+				local onBox = Vector3.new(math.clamp(lo.X, -half.X, half.X), math.clamp(lo.Y, -half.Y, half.Y), math.clamp(lo.Z, -half.Z, half.Z))
+				local speed = math.min(lp.AssemblyLinearVelocity.Magnitude, tune("Grapple", "LooseMaxSpeed"))
+				local slack = speed * math.min(0.5, lat * 2 + 0.2) + tolP
+				local toPart = lp.Position - sh.origin
+				-- and the prop must have been ON the fired line: since the fire it can have moved at most (capped speed x
+				-- elapsed time + latency), so the clamped point may be at most that far off the line (no claiming any prop)
+				local wp = lp.CFrame:PointToWorldSpace(onBox)
+				local dw = wp - sh.origin
+				local off = (dw - sh.dir * dw:Dot(sh.dir)).Magnitude
+				local drift = speed * ((t - sh.t0) + lat * 2 + 0.1) + tolP
+				if (lo - onBox).Magnitude <= slack and off <= drift and dw:Dot(sh.dir) > 0 and toPart.Magnitude <= tune("Grapple", "Range") + tune("Grapple", "ServerRangeSlack") + half.Magnitude then
 					local h2 = workspace:Raycast(sh.origin, toPart.Unit * (toPart.Magnitude + lp.Size.Magnitude), castParams)
 					if h2 and h2.Instance == lp then
 						hit = h2
+						-- the anchor: the client's point clamped onto the part's box (bounded; never off the part)
+						point = lp.CFrame:PointToWorldSpace(onBox)
 						okLoose = true
 					end
 				end
@@ -372,26 +438,45 @@ function MoveFoundation.Handle(p: Player, op: string, payload: { [string]: any }
 		if not grappleable(hit.Instance) then
 			return no("surface")
 		end
+		local part = hit.Instance :: BasePart -- server-confirmed (the server's own ray hit it)
+		local localPt = part.CFrame:PointToObjectSpace(point :: Vector3)
+		local localN = part.CFrame:VectorToObjectSpace(hit.Normal)
+		-- a moving / rotating prop: use the owner's own part-local contact (measured: re-deriving it from the world point at
+		-- the server's later CFrame put observers' anchor up to 1.9 studs off on a spinning cube). Clamped into the
+		-- validated part's box, so it can only ever move the anchor around ON that part.
+		local cl, cn = vec(payload.localPt), vec(payload.localN)
+		if not part.Anchored and cl and cn and cn.Magnitude > 0.5 then
+			local half = part.Size / 2
+			localPt = Vector3.new(math.clamp(cl.X, -half.X, half.X), math.clamp(cl.Y, -half.Y, half.Y), math.clamp(cl.Z, -half.Z, half.Z))
+			localN = cn.Unit
+		end
 		s.shot = nil
-		s.grapple = { n = sh.n, point = point, t0 = t }
+		s.grapple = { n = sh.n, point = point :: Vector3, t0 = t, part = part, localPt = localPt, localN = localN }
 		s.readyAt = t + 600 -- blocked while attached; the real cooldown is set at detach (clearGrapple)
 		s.grapples += 1
 		c:SetAttribute("MF_GrapplePt", point)
 		c:SetAttribute("MF_HookNormal", hit.Normal)
+		setAnchor(c, part, localPt, localN)
 		setHook(p, "attached")
 		publish(p, s)
-		ctx.log({ kind = "grapple", player = p.Name, n = n, dist = d.Magnitude, normalY = hit.Normal.Y, part = hit.Instance.Name, flight = t - sh.t0 })
+		ctx.log({ kind = "grapple", player = p.Name, n = n, dist = d.Magnitude, normalY = hit.Normal.Y, part = part.Name, loose = not part.Anchored, flight = t - sh.t0 })
 		return true
 	elseif op == "mf_grapple_end" then
+		-- v2.2: an end request affects ONLY its own shot / attachment (matching n). A late end for an earlier grapple, a
+		-- duplicate end, or a malformed n changes nothing (logged, no reply).
+		local n = payload.n
 		local why = if typeof(payload.why) == "string" then string.sub(payload.why, 1, 24) else "client"
-		if s.shot then
+		if seqOk(n) and s.shot and s.shot.n == n then
 			-- miss / cancel / invalid surface: only the short miss cooldown
 			s.shot = nil
 			s.missUntil = t + tune("Grapple", "MissCooldown")
 			setHook(p, "retracting")
-			ctx.log({ kind = "grapple_miss", player = p.Name, why = why })
+			ctx.log({ kind = "grapple_miss", player = p.Name, n = n, why = why })
+		elseif seqOk(n) and s.grapple and s.grapple.n == n then
+			clearGrapple(p, s, why)
+		else
+			ctx.log({ kind = "grapple_end_ignored", player = p.Name, n = if typeof(n) == "number" then n else tostring(n), why = why })
 		end
-		clearGrapple(p, s, why)
 		return true
 	elseif op == "mf_gadget" then
 		local slot = payload.slot
@@ -454,7 +539,7 @@ function MoveFoundation.OnCharacter(p: Player, c: Model)
 	local s = MoveFoundation.Get(p)
 	clearGrapple(p, s, "respawn")
 	s.shot = nil
-	for _, k in { "MF_GrapplePt", "MF_HookNormal", "MF_HookState", "MF_HookOrigin", "MF_HookDir", "MF_HookT0" } do
+	for _, k in { "MF_GrapplePt", "MF_HookNormal", "MF_HookState", "MF_HookOrigin", "MF_HookDir", "MF_HookT0", "MF_HookLocalPt", "MF_HookLocalN" } do
 		c:SetAttribute(k, nil)
 	end
 end
@@ -481,8 +566,28 @@ function MoveFoundation.Update()
 	local t = now()
 	for p, s in states do
 		local g = s.grapple
-		if g and t - g.t0 > tune("Grapple", "MaxSeconds") + 0.75 then
-			clearGrapple(p, s, "timeout")
+		if g then
+			-- v2.2 server-side lifecycle: the server ends an attachment by itself (the client may never send its end)
+			local c = p.Character
+			local hum = c and c:FindFirstChildOfClass("Humanoid")
+			local root = c and c:FindFirstChild("HumanoidRootPart") :: BasePart?
+			if t - g.t0 > tune("Grapple", "MaxSeconds") + 0.75 then
+				clearGrapple(p, s, "timeout")
+			elseif not g.part:IsDescendantOf(workspace) then
+				clearGrapple(p, s, "anchor_gone")
+			elseif not hum or not root or hum.Health <= 0 then
+				clearGrapple(p, s, "dead")
+			elseif ctx.stunned(p) then
+				clearGrapple(p, s, "stunned")
+			elseif not MoveFoundation.Eligible(p, "grapple") then
+				clearGrapple(p, s, "ineligible")
+			else
+				-- the anchor follows its part; a character far beyond the cable from it is not on this grapple
+				local anchor = g.part.CFrame:PointToWorldSpace(g.localPt)
+				if (root.Position - anchor).Magnitude > tune("Grapple", "Range") + tune("Grapple", "ServerLeashSlack") then
+					clearGrapple(p, s, "leash")
+				end
+			end
 		end
 		-- a fired hook that never reported an attach / miss: treat as a miss after its full flight + slack
 		local sh = s.shot

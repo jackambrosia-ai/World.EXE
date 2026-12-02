@@ -276,7 +276,7 @@ Event.OnClientEvent:Connect(function(kind: string, d: { [string]: any })
 		elseif d.op == "move" then
 			Slide.OnReject()
 		elseif d.op == "mf_grapple" or d.op == "mf_grapple_fire" then
-			Grapple.OnReject(d.op, d.why)
+			Grapple.OnReject(d.op, d.why, d.n)
 		end
 		DevPanel.Toast(string.format("server refused %s: %s", tostring(d.op), tostring(d.why)))
 	end
@@ -327,10 +327,13 @@ if RunService:IsStudio() then
 			if not d then
 				return nil
 			end
-			return { point = d.point, goal = d.goal, waypoint = d.waypoint, dirU = d.dirU, edgeAlong = d.edgeAlong, under = d.under }
+			return { n = d.n, point = d.point, goal = d.goal, waypoint = d.waypoint, dirU = d.dirU, edgeAlong = d.edgeAlong, under = d.under, srvSeen = d.srvSeen }
 		elseif op == "Release" then
-			Grapple.Release(a or "test")
-			return true
+			-- v2.2 (test hook fix): v2 has no Release(); a tap while attached / extending detaches / cancels
+			if Grapple.State() == "attached" or Grapple.State() == "extending" then
+				return Grapple.Activate()
+			end
+			return "idle"
 		elseif op == "Vault" then
 			return Vault.Try("jump")
 		elseif op == "Sprint" then

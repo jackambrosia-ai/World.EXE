@@ -356,12 +356,19 @@ CoreConfig.Tuning = {
 		AllowLooseParts = 1, -- owner 2026-12-02: unanchored props (e.g. a cube on a rope) can be grappled; the anchor follows
 		-- the part (never another character)
 		RimSearch = 14, -- how far past an underside anchor the overhang rim is searched for
+		-- v2.2 arrival (measured ~9 studs past an over-the-rim goal with no input): braking + settle near the goal
+		GoalBrake = 220, -- final goal stage: reel speed <= sqrt(2 x this x distance left) (studs/s^2)
+		GoalSettleDistance = 10, -- within this of the goal, with NO steering input ...
+		GoalSettleDamp = 6, -- ... the speed across the cable is damped this much per second (steering: SwingDamp)
 		LosEvery = 0.1, -- cable line-of-sight re-check interval (cut cable -> detach)
 		-- server validation
 		ServerRangeSlack = 2, -- attach point may be this much beyond Range from the recorded fire origin
 		ServerPointTolerance = 2.0, -- attach point must lie this close to the fired line / the server's own ray hit
 		OriginTolerance = 8, -- fire origin must be this close to the server's root (+ speed x latency)
 		ServerTravelSlack = 0.15, -- attach may arrive this much (+ 2 x latency) sooner than the hook could travel
+		-- v2.2 security bounds (not gameplay tuning)
+		LooseMaxSpeed = 60, -- a moving prop's speed counted in the attach slack is capped here (studs/s)
+		ServerLeashSlack = 20, -- the server ends an attachment if the root is farther than Range + this from the anchor
 	},
 	FCam = {
 		FirstPerson = 0, -- 0 = third person (default), 1 = first person (dev toggle V)

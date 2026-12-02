@@ -163,3 +163,141 @@ Real Q presses unless marked "dir". Studs; 60 Hz physics; the Studio window was 
   - third-person footage of v2.1.
 
 | AllowUndersides / AllowLooseParts / RimSearch (v2.1) | 1 / 1 / 14 | Ceiling grapples / loose props / how far the overhang rim is searched |
+
+## 9. v2.2: focused corrections, security hardening, multiplayer preparation (2026-12-02)
+- **Scope:**
+  - the v2.1 design and tunings are unchanged: Range 200, ExtendSpeed 420, PullSpeed 62, MaxSpeed 72, attached 4 s, cooldown 4–7.5 s, miss 0.4;
+  - the cooldown curve is our linear reading of "4 s to 7.5 s by active time", **not an official formula**.
+- **Not done (out of scope):** no rebalancing, no cable wrapping, no networking rewrite.
+- **Status keys:** PASSED / FAILED / LIMITED / NOT TESTED.
+- **Test basis:** every result below is solo Studio (one client + server); none of it is two-client evidence.
+
+### 9.1 Root causes and fixes
+| # | Issue (reproduced before the fix) | Root cause | Fix |
+|---|---|---|---|
+| A1a | A forged end with `n = 0` **ended the live attachment n = 1 after 0.05 s**. | `mf_grapple_end` ignored `n` and always cleared the shot and the grapple. | An end now affects only the shot or attachment with the **same n**; anything else is logged `grapple_end_ignored`, with no reply and no state change. |
+| A1b | An end for the previous `n = 1` **cancelled the newer shot n = 50**. | Same as A1a. | Same as A1a. |
+| A1c | A duplicate attach for the active `n = 2` gave a server `reject active`, and the **client detached**. | The attach refusal path cleared any shot and replied with a reject; the client's `OnReject` ignored `n`. | A duplicate attach for the active n is ignored silently. A mismatched or old n gets `no_shot` **without touching the newer shot**. The client acts on a refusal only if its n is the current one. |
+| A1d | Fire accepted `n = 50`, then `n = 2` (no order check). | Any number, or a non-number coerced to 0, was accepted. | Fire n must be an integer from 1 to below 2^31 and **larger than every accepted fire** (`bad_seq` / `stale_seq`). |
+| A2 | The server never ended an attachment by itself, except the 4.75 s timeout. | No lifecycle checks in `Update`. | The server ends it on `anchor_gone`, `dead`, `stunned`, `ineligible` (class change), `leash` (root more than Range + 20 from the anchor) or `timeout`. The client follows a server-side end (`server_end`) once the server has confirmed the attachment. |
+| B | Observers drew a moving prop's anchor at its **attach point** (static world attribute). The loose-prop slack (part size / 2 + speed × latency) was unbounded for big or fast parts, and the client-named part was trusted. | Only `MF_GrapplePt` was replicated. The slack scaled with part size and speed. | See 9.2. |
+| C | The no-input over-the-rim arrival went **8.1–8.9 studs past the goal** (west / south / east rims). An anchor within about 1.6 studs of the rim got **no goal** (hung until the timeout). | The reel eased only inside NearDistance (7), but stopping from 62 studs/s needs about 8.6 studs. Sideways carry from the rim waypoint was only lightly damped (0.35 / s). The rim probe stepped *outside* the slab. | In the final goal stage the reel follows a braking profile, reel ≤ √(2 × `GoalBrake` 220 × distance left). With **no steering input** within `GoalSettleDistance` 10, the sideways speed is damped at `GoalSettleDamp` 6 / s; steering keeps the normal damping. The rim probe may step back inside the slab. |
+| — | Test hook `Release` called a removed function. | Left over from v1. | It taps (detaches or cancels). Studio-only. |
+
+### 9.2 Moving-prop anchor sync (B)
+- **Server anchor:**
+  - The server stores the **server-confirmed part**: the one its *own* ray hit.
+  - It also stores the point and normal **in that part's local space**.
+- **Replication:**
+  - An **ObjectValue** `MF_HookPart` under the character, plus attributes `MF_HookLocalPt` / `MF_HookLocalN`.
+  - `MF_GrapplePt` / `MF_HookNormal` stay as the world-space fallback.
+  - No per-frame remotes.
+- **Loose-prop attach validation:**
+  - The client's part is only a hint.
+  - The point must lie within (speed capped at `LooseMaxSpeed` 60) × latency + tolerance of the part's actual **box**.
+  - The prop must have been on the fired line: its distance from the line must be at most (capped speed × time since the fire) + tolerance.
+  - The prop must be in range, and the server's own ray from the fire origin must hit it.
+  - The owner's part-local contact is used, **clamped into the part's box**. Measured: re-deriving it from the world point put observers up to 1.9 studs off on a spinning cube.
+- **Observers:**
+  - Reconstruct the anchor every frame from the part's CFrame.
+  - If the point has not arrived yet (late or out-of-order replication), the head holds where the extension had it.
+  - The anchor is removed together with the hook state on any end.
+  - Characters stay non-grappleable.
+
+### 9.3 Results (solo Studio; before / after where reproduced)
+| Test | Result | Status |
+|---|---|---|
+| Stale end while attached | Before: ended n = 1 after 0.05 s. After: ignored; server and client stay attached. | PASSED |
+| Late end after a newer fire | Before: cancelled n = 50. After: ignored; the new shot is still extending. | PASSED |
+| Duplicate attach | Before: client detached. After: `grapple_dup` is logged; both stay attached. | PASSED |
+| Old attach vs newer shot | `no_shot`; the newer shot is untouched. | PASSED |
+| Malformed n (string, 1.5, missing, NaN, −3) | Logged and ignored; no state change. | PASSED |
+| Replayed / lower fire n | `stale_seq` / `bad_seq`. | PASSED |
+| Duplicate end after release | Ignored; the cooldown is unchanged. | PASSED |
+| Unauthorized attach (no fire) | `no_shot`. | PASSED |
+| Forged dynamic anchors | All refused: moving cube off the fired line (`off_line`), own character part (`los`), anchored wall named as loose (`range`), 60×2×60 loose part far away (`range`), point beside the part (`los`). | PASSED |
+| Overhang no-input arrival (west / south / east) | Past the goal: before 8.1 / 8.9 / 8.3 studs, after **1.7 / 1.4 / 1.6**. Settled 1.4–1.7 studs from the goal. Horizontal speed at detach: before 23.5 / 8.4 / 26.8, after 1.4 / 0.6 / 2.1. Anchor 0.3 studs from the rim: now gets a goal and lands (1.7). | PASSED |
+| Ground → roof (Roof1 lip) | Landed on the roof in 0.91–0.93 s (pre-fix tuning: 1.05 s). No mantle hand-over **in either version from this spot**: the probe returns `too_tall` / `step`, as it does pre-fix. | PASSED (mantle hand-over not re-shown) |
+| Roof → roof, no input | Landed on the next roof in 0.86 s, peak 65 studs/s, 24 studs/s carried at landing. | PASSED |
+| Hanging cube, moving + rotating | Server accepted it as loose. Observer reconstruction (from the replicated ObjectValue + local point, read on the owner client) stayed within **0.41 studs** of the owner's anchor (before the local-point fix: 1.93). Hung beneath it; `time` end at 4.07 s. | PASSED |
+| Cube driven at ±80 studs/s | Stayed attached; the anchor stayed on the cube (≤ 2.3 studs from its centre); player speed ≤ 69. | PASSED |
+| Cube destroyed while attached | Server `anchor_gone` in 0.017 s; ObjectValue removed; client `anchor_gone`. | PASSED |
+| Manual release | Server `release`; cooldown 4.2 s left. | PASSED |
+| Jump release | Injected Space did not reach `JumpRequest` in this session; both runs timed out at 4.0 s. The code path is unchanged since v2.1, where it passed. | LIMITED |
+| Stun while attached | Server `stunned` 0.02 s after the stun; client `stunned`. | PASSED |
+| Class change while attached | Server `class_change`; client `unequip`. Cooldown **kept** across Light → Medium → Light (2.8 s left; re-fire refused `cooldown`). | PASSED |
+| Death while attached | Server `dead` in 0.02 s; client idle; no rope beams left enabled. | PASSED |
+| Disconnect | `OnLeave` clears the state and the character is removed. Not exercised with a real disconnect. | NOT TESTED |
+| Speed allowance abuse (forced 130 studs/s) | Logged as `speed_violation` inside the grapple window (cap 84) and outside it (cap 52). **Detection only, no correction.** | LIMITED |
+| Remote visuals: extension, attach orientation, hand rope, moving anchor, sparks, retraction, no leftovers, late / out-of-order replication | Code paths are in place. Only the owner-side replica of the ObjectValue math was measured (above). | NOT TESTED (needs two clients) |
+
+### 9.4 Security boundaries (A3) — what the server does and does not guarantee
+- **Model:** the grapple is **not fully server-authoritative**. Character physics stay client-owned (Roblox default). The server judges:
+  - fire: eligibility, cooldown, stun, alive, origin near the root, sequence;
+  - attach: the recorded fire line, range, travel time, its own line of sight, surface, part;
+  - lifetime: timeout, anchor, death, stun, class, leash.
+- **Bounded:**
+  - an attachment lasts at most 4.75 s;
+  - it cannot start inside the cooldown (4–7.5 s from detach, kept across class change and respawn);
+  - it cannot attach without a matching recorded fire;
+  - it cannot be replayed.
+- **Remaining limit 1:** while attached (and 1 s after), the grapple speed cap of 84 studs/s applies. A modified client can move up to 84 studs/s for at most about 5.75 s per cooldown cycle without a flag.
+- **Remaining limit 2:** the speed monitor **logs** violations; it does not correct or kick. A match build needs server-side correction or reconciliation. That is a networking change, not done here.
+- **Remaining limit 3:** a client can choose *where* along a valid fired line it attaches: it can stop early, within the tolerance of the server's ray. It cannot attach through geometry.
+- **Remaining limit 4:** forging a high fire n locks out only that client's own later grapples, until it rejoins.
+
+### 9.5 Two-client test plan (prepared; **not run, owner approval required**)
+1. **Setup:**
+   - Studio → Test → **Server + 2 Clients**, MoveYard place.
+   - Both clients choose Light A; the PlayerList stays hidden in captures.
+   - The owner starts the session; I only drive the clients and read the logs.
+2. **Remote visuals:** from client B, watch client A:
+   - ground → roof;
+   - the overhang rim;
+   - the moving cube;
+   - a manual release.
+
+   Check on B:
+   - the extension speed and direction;
+   - the head orientation on attach (pointing into the surface);
+   - the rope from A's hand;
+   - sparks on attach;
+   - the moving anchor following the cube (distance from A's own anchor, logged on both);
+   - retraction;
+   - no hook left after release.
+3. **Cleanup on B:**
+   - A dies while attached;
+   - A changes class while attached;
+   - A leaves the game while attached.
+
+   B must show no rope, head or sparks within 0.5 s.
+4. **Late / out-of-order replication:**
+   - Studio network settings, incoming replication lag of 0.2 s, then 0.5 s;
+   - repeat step 2;
+   - no flicker, no head snapping to the origin, no stuck hooks.
+5. **Server lifecycle under latency:** with 0.2 s lag:
+   - the stale-end / duplicate-attach checks from 9.3;
+   - a server timeout;
+   - destroying the cube while attached.
+6. **Pass:** every item matches on both clients. Report PASSED / FAILED per item with captures.
+
+### 9.6 Files, place, evidence
+- **Code:**
+  - `MoveFoundation.luau`: sequence rules, anchor part, lifecycle, bounded loose-prop slack;
+  - `Grapple.luau`: braking + settle, rim probe, `OnReject(n)`, `server_end`, observer anchor reconstruction, sends the part-local point;
+  - `MoveFoundationClient.client.luau`: passes the reject n; test hook `Release` fix;
+  - `CoreConfig.luau`: `GoalBrake`, `GoalSettleDistance`, `GoalSettleDamp` (arrival); `LooseMaxSpeed`, `ServerLeashSlack` (security bounds).
+- **Place:**
+  - `WorldEXE_CoreRound_MoveYard_v1.rbxlx`, SHA-256 `aacc63d50d55bece959e60f5be894e3a252e7e6f1728c7079154c47b1a2e4f40`;
+  - 35/35 scripts match the repo; no extra scripts;
+  - no test attributes or harness left.
+- **Backup:** `09_grapple_v22_2026-12-02.rbxlx`.
+- **Clips:**
+  - `evidence\G05_grapple_v22_thirdperson_rim_arrival.mp4`: under the overhang → over the rim → stands still on top;
+  - `evidence\G06_grapple_v22_firstperson_moving_cube.mp4`: hand throw, striped rope to a moving, spinning cube, hanging beneath it.
+- **Unresolved:**
+  - two-client verification (9.5);
+  - jump release by real key input;
+  - a real disconnect;
+  - speed correction (detection only);
+  - the mantle hand-over from the Roof1 test spot (it lands instead, before and after).
