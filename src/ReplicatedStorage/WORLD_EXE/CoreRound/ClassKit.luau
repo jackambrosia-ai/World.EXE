@@ -56,14 +56,24 @@ K.Weapons.smg = {
 	range = 400, falloff = falloff(25, 70, 0.5),
 	spread = { hip = 1.6, ads = 0.9, move = 0.25, air = 0.3, bloom = 0.06, bloomMax = 0.9, recover = 7 },
 	adsSpread = 0.3, adsBloom = false,
-	recoil = { kick = 0.08, climb = 0.2, recoverRate = 6, recoverDelay = 0.15, returnRate = 30, hipScale = 1.25, adsScale = 0.6, patternReset = 0.3,
+	-- v1.1 (owner footage XP-54 + directive: "fast, controllable bursts", v1 zig-zag "too artificial"): the square
+	-- +-0.07 zig-zag is replaced by a smooth deterministic wander (two slow sines, slight right bias) under a small
+	-- steady climb; smaller first shot, tiny alternating kick, fast recovery. Visible per-shot jolt moves to the
+	-- first-person weapon proxy (model) instead of the view. v1 values: kick 0.08, recoverRate 6, delay 0.15,
+	-- climb 0.16 x6 then 0.12, zig-zag yaw.
+	recoil = { kick = 0.07, yawKick = 0.03, firstShot = 0.6, max = 1.6, recover = 0.7, airScale = 1.0,
+		recoverRate = 8, recoverDelay = 0.12, returnRate = 30, hipScale = 1.25, adsScale = 0.6, patternReset = 0.3,
 		pattern = (function()
 			local p = {}
+			local function wander(i)
+				return 0.45 * math.sin(i * 0.33) + 0.15 * math.sin(i * 0.81 + 1.1)
+			end
 			for i = 1, 34 do
-				p[i] = { if i <= 6 then 0.16 else 0.12, (if i % 4 < 2 then 0.07 else -0.07) }
+				p[i] = { if i <= 5 then 0.13 else 0.1, (wander(i) - wander(i - 1)) + 0.012 }
 			end
 			return p
-		end)() },
+		end)(),
+		model = { back = 0.045, up = 1.1, side = 0.01, roll = 0.9, rate = 26, adsScale = 0.6 } },
 	ads = { fov = 62, seconds = 0.10 },
 	equipSeconds = 0.28,
 	fx = { tracer = Color3.fromRGB(255, 220, 120), flash = 0.5, sound = 3.9, volume = 0.18 },
@@ -78,7 +88,11 @@ K.Weapons.ar = {
 	range = 600, falloff = falloff(70, 160, 0.70),
 	spread = { hip = 1.2, ads = 0.12, move = 0.5, air = 0.7, bloom = 0.12, bloomMax = 1.2, recover = 14 },
 	adsSpread = 0.02, adsBloom = false,
-	recoil = { kick = 0.12, climb = 0.35, recoverRate = 7, recoverDelay = 0.2, returnRate = 22, hipScale = 1.25, adsScale = 0.5, patternReset = 0.35,
+	-- v1.1: engine fields the v1 port dropped are restored to the Combat Lab values (firstShot 0.4, max 2.5, recover
+	-- 0.75, yaw kick from Lab yaw 0.2 = 0.6 * 0.2 * kick / pitch = 0.024, airborne scale 1.0); pattern unchanged.
+	recoil = { kick = 0.12, yawKick = 0.024, firstShot = 0.4, max = 2.5, recover = 0.75, airScale = 1.0,
+		recoverRate = 7, recoverDelay = 0.2, returnRate = 22, hipScale = 1.25, adsScale = 0.5, patternReset = 0.35,
+		model = { back = 0.07, up = 1.8, side = 0.008, roll = 1.1, rate = 20, adsScale = 0.7 },
 		pattern = {
 			{ 0.39, 0 }, { 0.39, 0 }, { 0.39, 0 },
 			{ 0.64, 0 },
@@ -100,15 +114,24 @@ K.Weapons.lmg = {
 	range = 550, falloff = falloff(50, 140, 0.65),
 	spread = { hip = 2.4, ads = 0.5, move = 0.6, air = 1.4, bloom = -0.05, bloomMax = 0, bloomMin = -1.2, recover = 4 },
 	adsSpread = 0.25, adsBloom = true,
-	recoil = { kick = 0.18, climb = 0.16, recoverRate = 5, recoverDelay = 0.25, returnRate = 16, hipScale = 1.4, adsScale = 0.7, patternReset = 0.45,
+	-- v1.1 (owner footage M60 + directive: heavier initial response, controllable sustained fire, weight and
+	-- recovery): big first kick (firstShot 2.4), a fast early climb over the first ~12 rounds that settles into a small
+	-- steady climb, and only a small steady sideways drift (the footage shows the aim drifting < 1/8 of the climb; the
+	-- visible slow side-to-side sway is the WEAPON, so it lives on the FP proxy, not the view). Replaces v1's linear
+	-- 1 deg/s climb for the whole belt and its synthetic sine yaw. Recovery is slower but the owed cap is raised so
+	-- long sprays no longer leave several degrees behind. Spin-in (spread) and mag / damage / rpm unchanged.
+	-- v1 values: kick 0.18, firstShot none, climb 0.22 x10 then 0.10, yaw sin(i/6)*0.12, recoverRate 5, delay 0.25,
+	-- owed cap 6.
+	recoil = { kick = 0.11, yawKick = 0.04, firstShot = 2.4, max = 2.2, recover = 0.65, airScale = 1.0, owedCap = 8,
+		recoverRate = 3.5, recoverDelay = 0.35, returnRate = 12, hipScale = 1.4, adsScale = 0.7, patternReset = 0.45,
 		pattern = (function()
 			local p = {}
 			for i = 1, 70 do
-				local sway = math.sin(i / 6) * 0.12
-				p[i] = { if i <= 10 then 0.22 else 0.1, sway }
+				p[i] = { if i <= 4 then 0.3 elseif i <= 12 then 0.15 else 0.055, if i <= 12 then 0.03 else 0.008 }
 			end
 			return p
-		end)() },
+		end)(),
+		model = { back = 0.1, up = 1.4, side = 0.015, roll = 0.6, rate = 12, adsScale = 0.85, swayAmp = 0.025, swayHz = 0.4 } },
 	ads = { fov = 58, seconds = 0.22 },
 	equipSeconds = 0.6,
 	fx = { tracer = Color3.fromRGB(255, 150, 90), flash = 0.9, sound = 2.4, volume = 0.26 },

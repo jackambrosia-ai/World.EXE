@@ -102,9 +102,7 @@ function CC.Register(model: Model, player: Player?)
 		reDisruptUntil = 0,
 		knockUntil = 0,
 		chain = {} :: { { t: number, d: number } },
-		launchUntil = 0,
-		launchCap = 0,
-		launchVCap = 0,
+		launches = {}, -- open speed windows { untilT, h, v } (v1.1: each window keeps its own cap and expiry)
 		home = nil,
 	}
 	actors[model] = a
@@ -258,11 +256,37 @@ function CC.Knock(a, vel: Vector3, src, cause: string): boolean
 end
 
 -- a server-opened speed window (launches / knockbacks): the speed monitor accepts these caps until untilT
+-- v1.1 fix (directive 2026-12-02): v1 extended launchUntil BEFORE testing whether the old window was still open, so
+-- the test was always true and a new, weaker launch inherited a stale higher cap (and, extended, kept it for its whole
+-- window). Rules now: every launch is its own window { untilT, h, v }; expired windows are dropped; while windows
+-- overlap the monitor allows the LARGEST cap among the windows still open, and each cap ends at its own expiry (a strong
+-- window never lives on inside a later weak one). Nothing raises the normal caps.
+local function pruneLaunches(a, t: number)
+	local keep = {}
+	for _, w in a.launches do
+		if t < w.untilT then
+			table.insert(keep, w)
+		end
+	end
+	a.launches = keep
+end
+
 function CC.OpenLaunch(a, hcap: number, vcap: number, seconds: number)
 	local t = now()
-	a.launchUntil = math.max(a.launchUntil, t + seconds)
-	a.launchCap = math.max(if t < a.launchUntil then a.launchCap else 0, hcap)
-	a.launchVCap = math.max(if t < a.launchUntil then a.launchVCap else 0, vcap)
+	pruneLaunches(a, t)
+	table.insert(a.launches, { untilT = t + seconds, h = hcap, v = vcap })
+end
+
+-- (Studio tests) the launch caps the monitor would use right now: h, v, number of open windows
+function CC.LaunchCaps(a): (number?, number?, number)
+	local t = now()
+	pruneLaunches(a, t)
+	local h, v = nil, nil
+	for _, w in a.launches do
+		h = math.max(h or 0, w.h)
+		v = math.max(v or 0, w.v)
+	end
+	return h, v, #a.launches
 end
 
 function CC.SpeedWindow(p: Player): (number?, number?)
@@ -271,9 +295,10 @@ function CC.SpeedWindow(p: Player): (number?, number?)
 		return nil, nil
 	end
 	local h, v = CCKit.SpeedCaps(a)
-	if now() < a.launchUntil then
-		h = math.max(h or 0, a.launchCap)
-		v = math.max(v or 0, a.launchVCap)
+	local lh, lv = CC.LaunchCaps(a)
+	if lh then
+		h = math.max(h or 0, lh)
+		v = math.max(v or 0, lv)
 	end
 	return h, v
 end
@@ -704,6 +729,21 @@ function CC.Test(op: string, a1: any, a2: any, a3: any): any
 		return CCWeapons.ShotLog(a1)
 	elseif op == "Kit" then
 		return CCKit.Test(a1, a2, a3)
+	elseif op == "Launch" then -- v1.1 speed-window test: Launch(name, hcap, vcap, seconds) opens one; Launch(name) reads
+		for _, a in actors do
+			if a.name == a1 then
+				if a2 then
+					CC.OpenLaunch(a, a2, a3 and a3.v or a2, a3 and a3.s or 1)
+				end
+				local h, v, n = CC.LaunchCaps(a)
+				local sh, sv
+				if a.player then
+					sh, sv = CC.SpeedWindow(a.player)
+				end
+				return { h = h, v = v, n = n, windowH = sh, windowV = sv }
+			end
+		end
+		return false
 	end
 	return "unknown"
 end

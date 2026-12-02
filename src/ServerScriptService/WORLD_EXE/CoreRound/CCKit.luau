@@ -501,7 +501,12 @@ local function rampageStep(a)
 						if d <= R.SlamRadius and clear(pos + Vector3.new(0, 2, 0), orr.Position) then
 							local away = if d > 0.5 then fl.Unit else Vector3.new(1, 0, 0)
 							local k = 1 - math.clamp(d / R.SlamRadius, 0, 1)
-							local grounded = math.abs(rel.Y) <= R.SlamGroundBand + 3 -- root is ~3 above the feet
+							-- v1.1 fix (elevated-slam test): v1 compared the target ROOT with the slammer's FEET using a fixed
+							-- +3 allowance on both sides, so targets up to 10.5 studs BELOW passed (a slam on a 6-high ledge
+							-- damaged the ground dummies under it). Now feet are compared with feet, symmetric band.
+							local oh = o.model:FindFirstChildOfClass("Humanoid")
+							local feetY = orr.Position.Y - (if oh then oh.HipHeight + orr.Size.Y / 2 else 3)
+							local grounded = math.abs(feetY - pos.Y) <= R.SlamGroundBand
 							if grounded then
 								rp.hits += 1
 								CC.Damage(o, R.SlamMinDamage + (R.SlamDamage - R.SlamMinDamage) * k, a, "slam", { at = pos })

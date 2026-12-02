@@ -67,18 +67,27 @@ local yawSide = 1
 local ads = false
 local adsW = 0
 
+-- v1.1: the four parts are kept separate and each is configured per weapon in ClassKit recoil:
+--   kick (transient spring jolt: kick, yawKick, firstShot, max cap), persistent displacement (pattern climb / yaw,
+--   hipScale / adsScale), recovery (recover fraction, recoverRate, recoverDelay, owedCap), and spread (ClassKit
+--   spread, server-side, untouched here). v1 dropped firstShot, the max cap, the Lab yaw kick and the per-weapon recover
+--   fraction (fixed 0.75), and used a fixed airborne scale of 1.2; these are restored as engine features (Combat Lab
+--   AlphaFeel). The weapon-model jolt (what the owner's reference footage mostly shows) goes to the FP proxy.
+local VM -- CCViewModel (set in Start)
 local function recoilShot(def)
 	rc = def.recoil
 	local t = os.clock()
 	local _, hum = char()
 	local scale = if ads then rc.adsScale else 1
 	if hum and hum.FloorMaterial == Enum.Material.Air then
-		scale *= 1.2
+		scale *= rc.airScale or 1.2
 	end
+	local first = t - lastShotT > 0.35
+	local kscale = scale * (if first then (rc.firstShot or 1) else 1)
 	yawSide = -yawSide
 	local w = math.max(1, rc.returnRate)
-	velP += rc.kick * scale * w * math.exp(1)
-	velY += yawSide * rc.kick * 0.3 * scale * w * math.exp(1)
+	velP += rc.kick * kscale * w * math.exp(1)
+	velY += yawSide * (rc.yawKick or rc.kick * 0.3) * kscale * w * math.exp(1)
 	if t - patLastT > rc.patternReset or patDef ~= def then
 		patIndex = 0
 	end
@@ -88,8 +97,56 @@ local function recoilShot(def)
 	local k = if ads then 1 else rc.hipScale
 	pendP += step[1] * k
 	pendY += -step[2] * k
-	owedP = math.min(owedP + step[1] * k * 0.75, 6)
+	owedP = math.min(owedP + step[1] * k * (rc.recover or 0.75), rc.owedCap or 6)
 	lastShotT = t
+	if VM then
+		VM.Shot(def)
+	end
+end
+
+-- v1.1 Rampage pass-through (local only): model -> { untilT, parts = { [part] = original CanCollide } }
+local ghosted = {}
+local function ghost(m: Model)
+	local g = ghosted[m]
+	if g then
+		g.untilT = os.clock() + 0.6
+		return
+	end
+	g = { untilT = os.clock() + 0.6, parts = {} }
+	for _, p in m:GetDescendants() do
+		if p:IsA("BasePart") and p.CanCollide then
+			g.parts[p] = true
+			p.CanCollide = false
+		end
+	end
+	ghosted[m] = g
+end
+local function unghost(force: boolean?)
+	local t = os.clock()
+	for m, g in ghosted do
+		if force or t > g.untilT or not m.Parent then
+			for p in g.parts do
+				if p.Parent then
+					p.CanCollide = true
+				end
+			end
+			ghosted[m] = nil
+		end
+	end
+end
+
+-- v1.1: clear every recoil state at once (respawn / class switch) so no stale kick or climb is applied to a new camera
+local function recoilClear()
+	offP, velP, offY, velY = 0, 0, 0, 0
+	pendP, pendY, owedP = 0, 0, 0
+	local cam = workspace.CurrentCamera
+	cam.CFrame = cam.CFrame * applied:Inverse() -- take the current kick out once instead of leaving it baked in
+	applied = CFrame.new()
+	patIndex = 0
+	lastRecT = nil
+	if VM then
+		VM.Reset()
+	end
 end
 
 ---------------------------------------------------------------------------------------------------------- HUD
@@ -661,6 +718,8 @@ local function updateHud(dt)
 		end
 	end
 	-- crosshair: tick gap from the weapon's current spread estimate (degrees -> pixels)
+	-- v1.1: hidden while aiming down the FP proxy sight (the sight is the reticle; the hip ticks overlapped it)
+	cross.Visible = not (def and def.recoil.model and adsW > 0.6 and player.CameraMode == Enum.CameraMode.LockFirstPerson)
 	if def then
 		local _, h2, root = char()
 		local v = root and root.AssemblyLinearVelocity or Vector3.zero
@@ -776,7 +835,14 @@ function C.Start(deps)
 			-- v1 solo test fix: a Rampage also drives THROUGH characters (dummies / players); the server applies the hit and
 			-- the knockback, so the charge must not end on contact like a dash into a wall
 			local m = inst:FindFirstAncestorOfClass("Model")
-			return m ~= nil and m ~= player.Character and (m:GetAttribute("CR_Dummy") == true or m:FindFirstChildOfClass("Humanoid") ~= nil)
+			local isChar = m ~= nil and m ~= player.Character and (m:GetAttribute("CR_Dummy") == true or m:FindFirstChildOfClass("Humanoid") ~= nil)
+			if isChar and Movement.State() == "rampage" then
+				-- v1.1 (re-run of the relocated course): the charge still pushed against the body for ~0.2 s until the
+				-- server's knock moved it aside, losing ~7 studs of reach per contact. Locally (this client only, not
+				-- replicated) the hit body stops colliding for 0.6 s so the charge drives through it.
+				ghost(m)
+			end
+			return isChar
 		end,
 	})
 	-- weapon input (one priority above the movement map; fire / ADS / reload only while a kit weapon is held)
@@ -812,9 +878,24 @@ function C.Start(deps)
 	player.CharacterAdded:Connect(function()
 		trigger = false
 		ads = false
-		patIndex = 0
-		owedP = 0
+		recoilClear()
 	end)
+	-- v1.1: a class / weapon switch ends the spray: no carried climb, kick or proxy jolt into the new weapon
+	player:GetAttributeChangedSignal("CC_Weapon"):Connect(function()
+		trigger = false
+		recoilClear()
+	end)
+	VM = require(script.Parent:WaitForChild("CCViewModel"))
+	VM.Start({
+		weaponDef = weaponDef,
+		kit = C.Kit,
+		adsW = function()
+			return adsW
+		end,
+		firing = function()
+			return trigger and os.clock() - lastShotT < 0.2
+		end,
+	})
 	-- recoil overlay (Combat Lab order: undo last frame's kick, apply the climb before the camera, kick after it)
 	RunService:BindToRenderStep("CC_RecoilPre", Enum.RenderPriority.Camera.Value - 1, function()
 		local cam = workspace.CurrentCamera
@@ -848,6 +929,10 @@ function C.Start(deps)
 		if math.abs(offP) < 1e-4 and math.abs(velP) < 1e-3 then
 			offP, velP = 0, 0
 		end
+		-- v1.1: Lab overlay cap (kick never exceeds max; yaw within +-max/2)
+		local cap = rc.max or 99
+		offP = math.clamp(offP, -cap, cap)
+		offY = math.clamp(offY, -cap / 2, cap / 2)
 		local sx, sy = 0, 0
 		if shakeAmt > 0 then
 			sx, sy = (math.random() - 0.5) * shakeAmt, (math.random() - 0.5) * shakeAmt
@@ -866,6 +951,9 @@ function C.Start(deps)
 			tryFire()
 		end
 		padCheck()
+		if next(ghosted) then
+			unghost(false)
+		end
 		blinkT += dt
 		if blinkT > 0.08 then
 			blinkT = 0
@@ -885,6 +973,14 @@ function C.OnEvent(kind: string, e)
 end
 
 -- Studio-only scripted tests
+local recoilOriginal = {}
+function C.GhostCount(): number
+	local n = 0
+	for _ in ghosted do
+		n += 1
+	end
+	return n
+end
 function C.Test(op: string, a, b)
 	if op == "Aim" then
 		aimOverride = if typeof(a) == "Vector3" then a.Unit else nil
@@ -913,7 +1009,16 @@ function C.Test(op: string, a, b)
 		local def = weaponDef()
 		local cam = workspace.CurrentCamera
 		local x, y, _ = cam.CFrame:ToOrientation()
-		return { weapon = def and def.id, predAmmo = predAmmo, ammo = player:GetAttribute("CC_Ammo"), ads = ads, adsW = adsW, pitch = math.deg(x), yaw = math.deg(y), fov = cam.FieldOfView, patIndex = patIndex, owed = owedP, move = Movement.State() }
+		return { weapon = def and def.id, predAmmo = predAmmo, ammo = player:GetAttribute("CC_Ammo"), ads = ads, adsW = adsW, pitch = math.deg(x), yaw = math.deg(y), fov = cam.FieldOfView, patIndex = patIndex, owed = owedP, kickP = offP, kickY = offY, vm = VM and VM.State(), move = Movement.State() }
+	elseif op == "Recoil" then -- v1.1 A/B: swap a weapon's recoil table (a = weapon id, b = table; nil b restores)
+		local w = ClassKit.Weapons[a]
+		if not w then
+			return "no weapon"
+		end
+		recoilOriginal[a] = recoilOriginal[a] or w.recoil
+		w.recoil = if type(b) == "table" then b else recoilOriginal[a]
+		recoilClear()
+		return w.recoil == recoilOriginal[a] and "v1.1" or "swapped"
 	elseif op == "Hud" then
 		return { hp = hpText.Text, ammo = ammoText.Text, spec = specBox.sub.Text, g1 = gBoxes[1].sub.Text, g2 = gBoxes[2].sub.Text, status = status.Text, hit = hitMark.Text, reveals = (function()
 			local n = 0
