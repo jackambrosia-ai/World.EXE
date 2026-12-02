@@ -164,6 +164,10 @@ local function clearGrapple(p: Player, s: S, why: string)
 	end
 	s.grapple = nil
 	s.grappleEndT = now()
+	-- real-match cooldown: 4 s .. 7.5 s by attached time, counted from detach
+	local k = math.clamp((now() - g.t0) / math.max(0.1, tune("Grapple", "MaxSeconds")), 0, 1)
+	s.readyAt = now() + tune("Grapple", "CooldownMin") + (tune("Grapple", "CooldownMax") - tune("Grapple", "CooldownMin")) * k
+	p:SetAttribute("MF_GrappleReadyAt", s.readyAt)
 	setHook(p, "retracting")
 	ctx.log({ kind = "grapple_end", player = p.Name, n = g.n, why = why, secs = now() - g.t0 })
 end
@@ -191,10 +195,15 @@ local function grappleable(inst: Instance): boolean
 	if not inst:IsA("BasePart") then
 		return false
 	end
-	if inst:GetAttribute("MF_NoGrapple") == true then
+	if inst:GetAttribute("MF_NoGrapple") == true or not inst.CanCollide then
 		return false
 	end
-	return inst.Anchored and inst.CanCollide
+	-- never a character ("the hook flies through contestants"); unanchored props only when allowed
+	local model = inst:FindFirstAncestorOfClass("Model")
+	if model and model:FindFirstChildOfClass("Humanoid") then
+		return false
+	end
+	return inst.Anchored or CoreConfig.Tune("Grapple", "AllowLooseParts") >= 0.5
 end
 
 local DEV_KEYS = {
@@ -337,9 +346,27 @@ function MoveFoundation.Handle(p: Player, op: string, payload: { [string]: any }
 		castParams.FilterDescendantsInstances = { c, workspace:FindFirstChild("CoreRoundFx") :: Instance }
 		local hit = workspace:Raycast(sh.origin, sh.dir * (along + tolP), castParams)
 		if not hit or (hit.Position - point).Magnitude > tolP then
-			return no("los")
+			-- a MOVING loose prop (owner reference: a hanging cube) can have moved off the fired line by now: accept it if
+			-- the named part is a grappleable loose prop, the point is within its current reach (size + speed slack), and
+			-- the server can see the part from the fire origin
+			local lp = payload.part
+			local okLoose = false
+			if typeof(lp) == "Instance" and lp:IsA("BasePart") and not lp.Anchored and grappleable(lp) and lp:IsDescendantOf(workspace) then
+				local slack = lp.Size.Magnitude / 2 + lp.AssemblyLinearVelocity.Magnitude * math.min(0.5, lat * 2 + 0.2) + tolP
+				if (lp.Position - point).Magnitude <= slack then
+					local toPart = lp.Position - sh.origin
+					local h2 = workspace:Raycast(sh.origin, toPart.Unit * (toPart.Magnitude + lp.Size.Magnitude), castParams)
+					if h2 and h2.Instance == lp then
+						hit = h2
+						okLoose = true
+					end
+				end
+			end
+			if not okLoose then
+				return no("los")
+			end
 		end
-		if hit.Normal.Y < tune("Grapple", "UndersideNormalY") then
+		if hit.Normal.Y < tune("Grapple", "UndersideNormalY") and tune("Grapple", "AllowUndersides") < 0.5 then
 			return no("underside")
 		end
 		if not grappleable(hit.Instance) then
@@ -347,7 +374,7 @@ function MoveFoundation.Handle(p: Player, op: string, payload: { [string]: any }
 		end
 		s.shot = nil
 		s.grapple = { n = sh.n, point = point, t0 = t }
-		s.readyAt = t + tune("Grapple", "CooldownSeconds") -- the full cooldown starts with a successful attach
+		s.readyAt = t + 600 -- blocked while attached; the real cooldown is set at detach (clearGrapple)
 		s.grapples += 1
 		c:SetAttribute("MF_GrapplePt", point)
 		c:SetAttribute("MF_HookNormal", hit.Normal)

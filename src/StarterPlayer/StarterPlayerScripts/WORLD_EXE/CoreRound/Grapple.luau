@@ -62,6 +62,15 @@ type Att = {
 	stuckT: number,
 	goal: Vector3?, -- arrival goal above a top surface / ledge lip (the reel pulls you onto it, not into the anchor)
 	rootH: number,
+	loose: boolean, -- an unanchored prop: the anchor follows the part
+	localPt: Vector3,
+	localN: Vector3,
+	under: boolean, -- an underside (ceiling / overhang soffit) anchor
+	lastMantle: number,
+	-- underside two-stage arrival: first swing OUT past the rim (below the overhang), then up and back over it
+	waypoint: Vector3?,
+	dirU: Vector3?,
+	edgeAlong: number,
 }
 type Ret = { pos: Vector3, t0: number, fwd: Vector3 }
 
@@ -89,6 +98,16 @@ local deps = {
 		local cam = workspace.CurrentCamera
 		return Ray.new(cam.CFrame.Position, cam.CFrame.LookVector)
 	end,
+	-- reference footage: arriving at a ledge ends in a ledge grab -> hand over to the mantle (Vault) with this direction
+	mantle = function(_dir: Vector3): boolean
+		return false
+	end,
+	-- first person: where the rope starts (the visible throwing hand) + throw / hold presentation
+	fpLauncher = function(): Attachment?
+		return nil
+	end,
+	onFire = function() end,
+	setHolding = function(_on: boolean) end,
 }
 
 Grapple.Log = {} :: { { [string]: any } }
@@ -122,14 +141,39 @@ end
 
 local function grappleable(r: RaycastResult): boolean
 	local inst = r.Instance
-	return inst:IsA("BasePart") and inst.Anchored and inst.CanCollide and inst:GetAttribute("MF_NoGrapple") ~= true
-		and r.Normal.Y >= tune("UndersideNormalY")
+	if not inst:IsA("BasePart") or not inst.CanCollide or inst:GetAttribute("MF_NoGrapple") == true then
+		return false
+	end
+	local m = inst:FindFirstAncestorOfClass("Model")
+	if m and m:FindFirstChildOfClass("Humanoid") then
+		return false -- never a character
+	end
+	if not inst.Anchored and tune("AllowLooseParts") < 0.5 then
+		return false
+	end
+	if r.Normal.Y < tune("UndersideNormalY") and tune("AllowUndersides") < 0.5 then
+		return false
+	end
+	return true
+end
+
+local function launcherAtt(): Attachment?
+	local fp = deps.fpLauncher()
+	if fp then
+		return fp
+	end
+	local c = player.Character
+	return c and GrappleHook.Launcher(c)
 end
 
 local function launcherPos(): Vector3?
-	local c = player.Character
-	local a = c and GrappleHook.Launcher(c)
+	local a = launcherAtt()
 	return a and a.WorldPosition
+end
+
+-- Studio test hook: the current attachment record (read-only use)
+function Grapple.Debug(): any
+	return att
 end
 
 function Grapple.State(): string
@@ -170,6 +214,10 @@ local function detach(why: string, carry: boolean)
 		return
 	end
 	att = nil
+	deps.setHolding(false)
+	-- real-match cooldown (4 s .. 7.5 s by attached time, from detach); the server publishes the authoritative value
+	local k = math.clamp((os.clock() - a.t0) / math.max(0.1, tune("MaxSeconds")), 0, 1)
+	predictedReady = workspace:GetServerTimeNow() + tune("CooldownMin") + (tune("CooldownMax") - tune("CooldownMin")) * k
 	local hum, hrp = parts()
 	MoveState.Release("grapple")
 	if hum and hum.Health > 0 then
@@ -240,13 +288,50 @@ local function attach(s: Shot, r: RaycastResult)
 		stuckT = os.clock(),
 		goal = nil,
 		rootH = hum.HipHeight + hrp.Size.Y / 2,
+		loose = not (r.Instance :: BasePart).Anchored,
+		localPt = (r.Instance :: BasePart).CFrame:PointToObjectSpace(r.Position),
+		localN = (r.Instance :: BasePart).CFrame:VectorToObjectSpace(r.Normal),
+		under = r.Normal.Y < -0.5,
+		lastMantle = 0,
+		waypoint = nil,
+		dirU = nil,
+		edgeAlong = 0,
 	}
 	-- arrival goal (owner test 2026-12-02: a wall anchor just under a roof lip parked the player below the edge):
 	-- a top-surface anchor -> stand on it; a wall anchor with a ledge lip within 5 studs above -> just over the lip
 	local a0 = att :: Att
 	setFilter()
-	if r.Normal.Y > 0.6 then
+	if a0.loose then
+		-- a moving prop: no arrival goal (hang / swing below it)
+		a0.goal = nil
+	elseif r.Normal.Y > 0.6 then
 		a0.goal = r.Position + Vector3.new(0, a0.rootH + 0.6, 0)
+	elseif a0.under then
+		-- underside (reference footage: pulled up, swung along under the overhang and up over its rim): find the rim in
+		-- the direction you are travelling; if the overhang has a reachable top there, that becomes the arrival goal,
+		-- otherwise you hang / swing below it
+		local dir = CoreGeom.Flat(r.Position - hrp.Position) or CoreGeom.Flat(workspace.CurrentCamera.CFrame.LookVector)
+		if dir then
+			local edgeD: number? = nil
+			for d = 1, math.floor(tune("RimSearch")) do
+				local q = r.Position + dir * d - Vector3.new(0, 0.5, 0)
+				if not workspace:Raycast(q, Vector3.new(0, 3, 0), params) then
+					edgeD = d
+					break
+				end
+			end
+			if edgeD then
+				local q2 = r.Position + dir * math.max(0.6, (edgeD :: number) - 1.6)
+				local top = workspace:Raycast(Vector3.new(q2.X, r.Position.Y + 40, q2.Z), Vector3.new(0, -41, 0), params)
+				if top and top.Normal.Y > 0.7 and top.Position.Y > r.Position.Y and top.Position.Y - r.Position.Y < 12 then
+					a0.goal = top.Position + Vector3.new(0, a0.rootH + 0.8, 0)
+					-- measured: aiming straight at the goal pinned the player under the ceiling short of the edge
+					a0.dirU = dir
+					a0.edgeAlong = edgeD :: number
+					a0.waypoint = r.Position + dir * ((edgeD :: number) + 2.0) - Vector3.new(0, 3.2, 0)
+				end
+			end
+		end
 	elseif math.abs(r.Normal.Y) < 0.5 then
 		local nflat = CoreGeom.Flat(r.Normal)
 		if nflat then
@@ -258,11 +343,15 @@ local function attach(s: Shot, r: RaycastResult)
 		end
 	end
 	jumpQueued = false
-	predictedReady = workspace:GetServerTimeNow() + tune("CooldownSeconds")
+	predictedReady = 0 -- blocked while attached by the state itself; the cooldown is set at detach
+	deps.setHolding(true)
+	if myHook then
+		GrappleHook.Burst(myHook)
+	end
 	hum:ChangeState(Enum.HumanoidStateType.Physics)
 	Fx.Sound("block", r.Position, 1.6)
-	deps.send("mf_grapple", { n = s.n, point = r.Position, normal = r.Normal })
-	note({ kind = "grapple_attach", n = s.n, dist = s.dist, secs = os.clock() - s.t0, normalY = r.Normal.Y, part = r.Instance.Name })
+	deps.send("mf_grapple", { n = s.n, point = r.Position, normal = r.Normal, part = r.Instance })
+	note({ kind = "grapple_attach", n = s.n, dist = s.dist, secs = os.clock() - s.t0, normalY = r.Normal.Y, part = r.Instance.Name, loose = a0.loose, under = a0.under, goal = a0.goal ~= nil })
 end
 
 -- the ability input (tap): fire / cancel / detach. dir = optional aim direction (tests)
@@ -310,6 +399,7 @@ function Grapple.Activate(dir: Vector3?): string
 	state = "extending"
 	ret = nil
 	Fx.Sound("throw", origin, 1.35)
+	deps.onFire()
 	deps.send("mf_grapple_fire", { n = seq, origin = origin, dir = d })
 	note({ kind = "grapple_fire", n = seq })
 	return "fire"
@@ -340,6 +430,7 @@ local function hardReset()
 		deps.send("mf_grapple_end", { n = n, why = "respawn" })
 	end
 	state, shot, att, ret = "idle", nil, nil, nil
+	deps.setHolding(false)
 	if myHook then
 		GrappleHook.Hide(myHook)
 	end
@@ -362,7 +453,7 @@ local function stepExtend(dt: number)
 		if grappleable(r) then
 			attach(s, r)
 		else
-			miss(if r.Normal.Y < tune("UndersideNormalY") then "underside" else "surface", r.Position)
+			miss(if r.Normal.Y < tune("UndersideNormalY") and tune("AllowUndersides") < 0.5 then "underside" else "surface", r.Position)
 		end
 		return
 	end
@@ -381,6 +472,7 @@ local function stepAttached(dt: number)
 	if MoveState.Owner() ~= "grapple" then
 		-- a vault / mantle (or another forced owner) took over: stop our forces, keep its velocity
 		att = nil
+		deps.setHolding(false)
 		toRetract(a.point, -a.normal)
 		deps.send("mf_grapple_end", { n = a.n, why = "handover" })
 		note({ kind = "grapple_end", why = "handover", secs = os.clock() - a.t0 })
@@ -400,9 +492,22 @@ local function stepAttached(dt: number)
 	if not a.part.Parent then
 		return detach("anchor_gone", true)
 	end
+	if a.loose then
+		-- the anchor rides on the moving part
+		a.point = a.part.CFrame:PointToWorldSpace(a.localPt)
+		a.normal = a.part.CFrame:VectorToWorldSpace(a.localN)
+	end
 	setFilter()
 	local pos = hrp.Position
 	local goal = a.goal or a.point
+	if a.waypoint and a.dirU then
+		-- stage 1 until the body is past the rim, then stage 2 (the goal on top)
+		if (pos - a.point):Dot(a.dirU) >= a.edgeAlong + 1.2 then
+			a.waypoint = nil
+		else
+			goal = a.waypoint
+		end
+	end
 	local r = goal - pos
 	local dist = r.Magnitude
 	-- cable cut: geometry between the chest and the anchor (no cable wrapping)
@@ -428,18 +533,35 @@ local function stepAttached(dt: number)
 			return detach("landed", true)
 		end
 	end
+	-- ledge grab: near an arrival goal, hand over to the mantle (reference: hands catch the ledge); if no mantle is
+	-- possible from here the reel carries on and "landed" ends it
+	if a.goal and dist < tune("NearDistance") + 4 and t - a.lastMantle > 0.1 then
+		a.lastMantle = t
+		local md = CoreGeom.Flat(goal - pos)
+		if md and deps.mantle(md) then
+			return -- the vault / mantle now owns the velocity; the hand-over branch above cleans up next step
+		end
+	end
 	if dist < 1e-3 then
 		return
 	end
 	local u = r / dist
 	local v = hrp.AssemblyLinearVelocity
-	-- 1. partial gravity while on the cable (the engine applies full gravity; give part of it back)
-	v += Vector3.new(0, workspace.Gravity * (1 - tune("GravityScale")) * dt, 0)
+	-- 1. partial gravity while on the cable (the engine applies full gravity; give part of it back) - except with a ceiling
+	-- right overhead (measured: the lift pressed the head into an overhang and friction pinned the player under it):
+	-- then no lift and a slight downward bias so the body slides along / out from under the ceiling
+	local overhead = workspace:Raycast(pos, Vector3.new(0, a.rootH * 0 + 2.9, 0), params)
+	if overhead and overhead.Normal.Y < -0.5 then
+		v = Vector3.new(v.X, math.min(v.Y, -3), v.Z)
+	else
+		v += Vector3.new(0, workspace.Gravity * (1 - tune("GravityScale")) * dt, 0)
+	end
 	-- 2. reel-in along the cable, easing to zero near the anchor
 	local target = tune("PullSpeed")
 	-- an arrival goal IS the standing spot: reel right onto it (measured: holding 2.8 short of a ledge goal left the body
 	-- hovering outside the face with the feet just under the edge)
-	local near, hold = tune("NearDistance"), if a.goal then 0.5 else tune("HoldDistance")
+	-- a loose prop (reference: swing BELOW a hanging cube): stop the reel 6 studs short so you hang and swing under it
+	local near, hold = tune("NearDistance") + (if a.loose then 4 else 0), if a.goal then 0.5 elseif a.loose then 6 else tune("HoldDistance")
 	if dist < near then
 		target *= math.clamp((dist - hold) / math.max(0.1, near - hold), 0, 1)
 	end
@@ -474,7 +596,9 @@ local function stepAttached(dt: number)
 		local h = a.rootH + 2.4
 		local centre = pos + Vector3.new(0, (2.4 - a.rootH) / 2, 0)
 		local res = workspace:Blockcast(CFrame.lookAt(centre, centre + v.Unit), Vector3.new(1.8, h, 1.0), v.Unit * (v.Magnitude * dt * 1.5 + 0.4), params)
-		if res then
+		-- measured: with the head just touching a ceiling the cast starts overlapping it and reports a zero-distance hit whose
+		-- normal points back along the motion, which cancelled ALL movement (pinned under an overhang) - ignore those
+		if res and res.Distance > 0.05 then
 			local n = res.Normal
 			local lifted = false
 			local nflat = CoreGeom.Flat(n)
@@ -522,7 +646,7 @@ local function drawLocal(dt: number)
 		myHook = GrappleHook.New("local")
 	end
 	local h = myHook :: GrappleHook.Hook
-	local launcher = GrappleHook.Launcher(c)
+	local launcher = launcherAtt()
 	if state == "extending" and shot then
 		local s = shot :: Shot
 		GrappleHook.Draw(h, launcher, s.origin + s.dir * s.dist, s.dir, 0, 0.35)
@@ -571,6 +695,9 @@ local function drawRemotes(dt: number)
 					end
 				elseif st == "attached" then
 					local pt, nrm = c:GetAttribute("MF_GrapplePt"), c:GetAttribute("MF_HookNormal")
+					if r.st ~= "attached" then
+						GrappleHook.Burst(r.hook)
+					end
 					if typeof(pt) == "Vector3" then
 						r.pos = pt
 						r.fwd = if typeof(nrm) == "Vector3" then -nrm else r.fwd

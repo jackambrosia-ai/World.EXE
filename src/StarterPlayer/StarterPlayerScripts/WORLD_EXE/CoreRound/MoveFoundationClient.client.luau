@@ -39,6 +39,7 @@ local Grapple = require(here:WaitForChild("Grapple"))
 local CameraMode = require(here:WaitForChild("CameraMode"))
 local MoveInput = require(here:WaitForChild("MoveInput"))
 local DevPanel = require(here:WaitForChild("DevPanel"))
+local FPHand = require(here:WaitForChild("FPHand"))
 
 local player = Players.LocalPlayer
 local Request = CoreNet.Request()
@@ -162,7 +163,15 @@ Grapple.Start({
 	setBoost = Movement.SetBoost,
 	rebase = Locomotion.Rebase,
 	aimRay = Aim.Ray,
+	-- Grapple v2 reference fixes: ledge-grab hand-over to the mantle, first-person throwing hand
+	mantle = function(dir: Vector3): boolean
+		return Vault.Try("grapple", dir)
+	end,
+	fpLauncher = FPHand.Launcher,
+	onFire = FPHand.Throw,
+	setHolding = FPHand.SetHolding,
 })
+FPHand.Start()
 CameraMode.Start(Aim)
 
 local fps = 60
@@ -313,6 +322,12 @@ if RunService:IsStudio() then
 			return useAbility()
 		elseif op == "GrappleDir" then -- aim direction (Vector3) from the chest
 			return Grapple.Activate(a)
+		elseif op == "GrappleDebug" then
+			local d = Grapple.Debug()
+			if not d then
+				return nil
+			end
+			return { point = d.point, goal = d.goal, waypoint = d.waypoint, dirU = d.dirU, edgeAlong = d.edgeAlong, under = d.under }
 		elseif op == "Release" then
 			Grapple.Release(a or "test")
 			return true

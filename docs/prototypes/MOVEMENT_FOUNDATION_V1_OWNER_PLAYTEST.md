@@ -52,7 +52,9 @@ You spawn on the cyan pad in the movement yard, playing Light (grapple). The dev
    - the glass panel should refuse.
    - Tap Q to fire: the three-pronged hook flies out, grips and reels you in by itself; steer / swing with WASD and the camera.
    - Tap Q again to detach and keep your momentum (or to cancel a shot still in flight); Space detaches with a small hop.
-   - Aim at a roof edge or top: you are pulled over the lip and the hook lets go once you are standing.
+   - Aim at a roof edge or top: you are pulled up and grab the ledge (mantle).
+   - Aim at the underside of the overhang: you swing out past its rim and up onto it. Aim at the yellow hanging cube: you swing below it.
+   - The cooldown matches a real match: 4 s after a short grapple, up to 7.5 s after a long one.
 7. **Wall-run:** turn **Wall-run** on, sprint along the building wall and jump toward it. Turn it off and compare.
 
 In Studio, prefer **C** for sliding: Ctrl+A / Ctrl+D are Studio shortcuts in test windows. Grapple reach is now 200 studs (blue rings near the tower show 25-200).

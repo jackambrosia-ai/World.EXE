@@ -123,7 +123,7 @@ Real Q presses unless marked "dir". Studs; 60 Hz physics; the Studio window was 
 | NearDistance / HoldDistance | 7 / 2.8 | Where the reel eases off / stops |
 | AssistDistance / AssistUp | 9 / 14 | Landing assist at a top surface or lip |
 | MaxSeconds | 4.0 | Attached time limit |
-| CooldownSeconds / MissCooldown | 5 / 0.4 | Successful attach / miss |
+| CooldownMin / CooldownMax / MissCooldown | 4 / 7.5 / 0.4 | Real-match cooldown from detach (scales with attached time, v2.1) / miss |
 
 ## 7. Files
 - **Client:**
@@ -136,3 +136,30 @@ Real Q presses unless marked "dir". Studs; 60 Hz physics; the Studio window was 
 - **Place:**
   - `C:\WORLD.EXE-Art\CoreRound\MoveYard\place\WorldEXE_CoreRound_MoveYard_v1.rbxlx`, SHA-256 `1760b11a632d493090bf3cd05b93e39b0c09c7187edfa01d8b55ab800c0a3067`. 34/34 scripts match the repo; no extra scripts; the temporary test module was removed before the save.
   - Identical backup `backups\07_grapple_v2_2026-12-02.rbxlx`. Backups 01–06 still verify. Manifest refreshed (18 files). Protected-items check 9/9 OK.
+
+## 8. v2.1: fixes from the owner's THE FINALS grapple footage (2026-12-02)
+- **Source:** the owner's recording `THE FINALS 2026-12-02 10-54-10.mp4`, SHA-256 `67827cfa…b6f6`.
+  - Registered as `VS-20261202-owner-finals-grapple`, with lesson L-0203 (Draft).
+  - Frames are private, because the HUD shows an account name.
+- **Owner decision:** "All but confirm that cooldown was accurate to a real match".
+
+| Fix | What changed | Measured (Studio, solo) |
+|---|---|---|
+| **Cooldown = real match** | Official THE FINALS 12.00 notes (2026-10-20; unchanged through 12.5.0): variable, from 4 s to 7.5 s depending on how long the grapple was active; one charge; the exact curve is not published. **The 0.9–1.7 s re-throws in the clip are a practice / event-arena effect, not a real match.** Now: counted from detach, 4 s + 3.5 s × (attached time / 4 s). | A 1.19 s attach left 5.04 s of cooldown (formula 5.04). |
+| **Ceiling / overhang undersides** | Undersides can be grappled (`AllowUndersides = 1`). Two-stage arrival: swing **out past the rim** below the overhang, then up and back **over it**. With a ceiling right overhead there is no lift and a slight downward bias, so friction cannot pin you. Overlap hits at zero distance are ignored by the obstacle guard (that was the pin). | Overhang west edge: under → out past the rim → over → **landed on top** in 2.28 s. The arc overshoots by about 10 studs (tunable later). Overhang south edge: swung out and mantled onto the adjacent rooftop (0.72 s hand-over). |
+| **Hanging / loose props** | Unanchored props are valid (`AllowLooseParts = 1`, never characters). The anchor rides on the part; the reel stops 6 studs short, so you hang and swing **below** it. **Server:** a moving prop that has left the fired line is accepted if the client names it and the server sees it within its size + speed reach. | Swinging cube on a rope: the server accepted it, the anchor followed (x 21 ↔ 36), the player swung beneath it (x 20 ↔ 45), and it auto-detached at 4.02 s. |
+| **Ledge grab at arrival** | Near an arrival goal the grapple hands over to the mantle (`Vault.Try("grapple", dir)`, mantle detection reach + 2.5, because the cable holds you off the face). | Roof lip from the ground: mantle at 0.72 s, standing on the roof at 1.13 s. Before the fix the player overshot about 8 studs and dropped down. |
+| **Living rope + sparks** | The rope is 8 striped yellow / black segments; it curls and waves while slack (flight, retraction) and is perfectly straight when taut. Sparks burst on impact and trickle from the anchor while attached (remote players too). | Visible in `evidence\G04_grapple_v21_firstperson_hand_rope.jpg` (taut striped rope, three-pronged head gripping, sparks). |
+| **First-person throw** | `FPHand` (new): a minimal original glove + cuff + forearm in first person. It raises and throws on fire, holds while attached, then lowers; in first person the rope leaves this hand. Not a weapon viewmodel. | Visible in the same capture; the hand is gone after landing. |
+
+- **Server:** no speed or vertical violations, and no false rejections in any v2.1 run.
+- **Place:**
+  - `WorldEXE_CoreRound_MoveYard_v1.rbxlx`, SHA-256 `79b36a8da1576385ed543078f5ea708f9266a7475f44fafa0877dcf85a913d32`. 35/35 scripts match the repo; no extra scripts.
+  - Backup `08_grapple_reference_fixes_2026-12-02.rbxlx`. Backups 01–07 still verify.
+  - The yard has a new hanging cube on a gantry (zone G).
+- **Range is not changed:** the real grapple's maximum range is 25 m (about 87 studs, wiki); ours stays at the owner's 200 studs.
+- **Not verified:**
+  - two-client visibility of the rope, sparks and moving-prop anchors. Observers see a moving prop's anchor at its attach point, because only the attach point is replicated;
+  - third-person footage of v2.1.
+
+| AllowUndersides / AllowLooseParts / RimSearch (v2.1) | 1 / 1 / 14 | Ceiling grapples / loose props / how far the overhang rim is searched |

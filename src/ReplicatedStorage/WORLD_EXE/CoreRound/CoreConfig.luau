@@ -322,7 +322,11 @@ CoreConfig.Tuning = {
 	-- (momentum kept) or to cancel an extending shot. States: Idle -> Extending -> Attached -> Retracting.
 	Grapple = {
 		Range = 200, -- studs (~57 m), owner-selected
-		CooldownSeconds = 5.0, -- full cooldown, started by a SUCCESSFUL attachment (server-timed)
+		-- Cooldown matches a real THE FINALS match (official 12.00 notes, 2026-10-20: variable, depends on how long the
+		-- grapple was active, min 4 s, max 7.5 s, one charge; the exact curve is not published). Here: starts at DETACH,
+		-- 4 s + 3.5 s x (attached time / MaxSeconds). (The owner clip's 1-2 s re-throws were a practice / event arena.)
+		CooldownMin = 4.0,
+		CooldownMax = 7.5,
 		MissCooldown = 0.4, -- a miss / cancel / invalid surface only blocks re-firing this long
 		MaxSeconds = 4.0, -- maximum attached time, then automatic detachment
 		-- extension / retraction
@@ -346,7 +350,12 @@ CoreConfig.Tuning = {
 		AssistDistance = 9, -- detaching this close to a top surface / ledge lip ...
 		AssistUp = 14, -- ... raises upward speed to at least this (small landing assist, not a launch)
 		JumpOffUp = 18, -- jump while attached: detach + this upward speed (a deliberate hop)
-		UndersideNormalY = -0.35, -- surfaces facing down more than this cannot be grappled (no roof-underside launches)
+		UndersideNormalY = -0.35, -- surfaces facing down more than this count as UNDERSIDES (ceilings, overhang soffits)
+		AllowUndersides = 1, -- owner 2026-12-02 (reference footage): undersides can be grappled - you hang / swing under
+		-- them and, where the overhang has a reachable rim, are swung up over it (no launch: speed into the ceiling removed)
+		AllowLooseParts = 1, -- owner 2026-12-02: unanchored props (e.g. a cube on a rope) can be grappled; the anchor follows
+		-- the part (never another character)
+		RimSearch = 14, -- how far past an underside anchor the overhang rim is searched for
 		LosEvery = 0.1, -- cable line-of-sight re-check interval (cut cable -> detach)
 		-- server validation
 		ServerRangeSlack = 2, -- attach point may be this much beyond Range from the recorded fire origin

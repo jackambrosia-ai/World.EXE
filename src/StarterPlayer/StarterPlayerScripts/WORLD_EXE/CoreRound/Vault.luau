@@ -123,7 +123,7 @@ local function solid(r: RaycastResult?): boolean
 end
 
 -- returns a plan or a reason string
-local function plan(hum: Humanoid, hrp: BasePart, dir: Vector3): (Path?, string)
+local function plan(hum: Humanoid, hrp: BasePart, dir: Vector3, reachExtra: number?): (Path?, string)
 	local c = player.Character :: Model
 	local fx = workspace:FindFirstChild("CoreRoundFx")
 	params.FilterDescendantsInstances = if fx then { c, fx } else { c }
@@ -131,7 +131,7 @@ local function plan(hum: Humanoid, hrp: BasePart, dir: Vector3): (Path?, string)
 	local rootH = hum.HipHeight + hrp.Size.Y / 2
 	local feetY = hrp.Position.Y - rootH
 	local maxH = tune("MantleMax") * deps.mantleScale()
-	local reach = tune("Reach")
+	local reach = tune("Reach") + (reachExtra or 0) -- grapple hand-over: the cable holds you a little off the face
 	-- 1. the face: lowest wall-like hit straight ahead
 	local face: RaycastResult? = nil
 	local y = 0.7
@@ -270,7 +270,9 @@ local function finish(how: string, carry: boolean)
 end
 
 -- try to start a vault / mantle now. source "jump" (pressed) or "auto" (airborne, pushing into a ledge)
-function Vault.Try(source: string): boolean
+-- source "jump" (pressed), "auto" (airborne, pushing into a ledge) or "grapple" (Grapple v2 arriving at a ledge, with
+-- its own direction: the reference ends a grapple in a ledge grab)
+function Vault.Try(source: string, dirOverride: Vector3?): boolean
 	if tune("Enabled") < 0.5 or path then
 		return false
 	end
@@ -292,8 +294,8 @@ function Vault.Try(source: string): boolean
 		return false
 	end
 	local md = hum.MoveDirection
-	local dir = CoreGeom.Flat(md)
-	if not dir or md.Magnitude < 0.1 then
+	local dir = if dirOverride then CoreGeom.Flat(dirOverride) else CoreGeom.Flat(md)
+	if not dirOverride and (not dir or md.Magnitude < 0.1) then
 		if source ~= "jump" then
 			return false
 		end
@@ -302,9 +304,9 @@ function Vault.Try(source: string): boolean
 	if not dir then
 		return false
 	end
-	local pl, why = plan(hum, hrp, dir :: Vector3)
+	local pl, why = plan(hum, hrp, dir :: Vector3, if source == "grapple" then 2.5 else 0)
 	if not pl then
-		if source == "jump" and why ~= "no_face" then
+		if (source == "jump" or source == "grapple") and why ~= "no_face" then
 			note({ kind = "vault_fail", why = why })
 		end
 		return false

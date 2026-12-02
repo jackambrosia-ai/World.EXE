@@ -367,6 +367,27 @@ local glass = box(G, "NoGrappleGlass", gx - 8, 10, gz - 30, gx + 8, 40, gz - 29,
 glass:SetAttribute("MF_NoGrapple", true)
 sign(G, "NO-GRAPPLE GLASS", Vector3.new(gx, 8, gz - 30.6), Vector3.new(0, 0, -1), 7)
 sign(G, "G  GRAPPLE  tower 70  gallery 45  range 200", Vector3.new(gx, 4, gz - 14), Vector3.new(0, 0, -1), 18)
+-- Grapple v2 (owner reference footage 2026-12-02): a loose cube hanging on a rope from a gantry - grapple it and
+-- swing below it (the anchor follows the moving part)
+box(G, "GantryPillarW", gx - 104, 0, gz + 38, gx - 102, 52, gz + 40, C.dark)
+box(G, "GantryPillarE", gx - 78, 0, gz + 38, gx - 76, 52, gz + 40, C.dark)
+local beam = box(G, "GantryBeam", gx - 104, 52, gz + 38, gx - 76, 54, gz + 40, C.dark)
+local cube = part(G, "HangingCube", Vector3.new(4, 4, 4), CFrame.new(gx - 90, 36, gz + 39), C.warn, Enum.Material.SmoothPlastic)
+cube.Anchored = false
+local ca = Instance.new("Attachment")
+ca.Position = Vector3.new(0, 2, 0)
+ca.Parent = cube
+local ba = Instance.new("Attachment")
+ba.Position = Vector3.new(0, -1, 0)
+ba.Parent = beam
+local rope = Instance.new("RopeConstraint")
+rope.Attachment0 = ba
+rope.Attachment1 = ca
+rope.Length = 15
+rope.Visible = true
+rope.Thickness = 0.15
+rope.Parent = cube
+sign(G, "HANGING CUBE (loose prop)", Vector3.new(gx - 90, 3, gz + 37.6), Vector3.new(0, 0, -1), 9)
 -- distance rings on the ground from the tower face (grapple reach)
 for _, d in { 25, 50, 75, 100, 125, 150, 175, 200 } do
 	part(G, "Ring" .. d, Vector3.new(6, 0.06, 0.4), CFrame.new(gx, 0.03, gz - 8 - d), C.accent, Enum.Material.Neon, { CanCollide = false })
