@@ -16,6 +16,13 @@ function CoreConfig.Enabled(): boolean
 	return workspace:GetAttribute(CoreConfig.GateAttribute) == true
 end
 
+-- Movement Foundation v1: the movement yard sets BOTH gates. Then MoveFoundationClient runs instead of the Core Round
+-- client (no disc / shield) and the server accepts the "mf_*" requests. The Core Round test yard never sets this one.
+CoreConfig.FoundationAttribute = "WORLD_EXE_MoveFoundation"
+function CoreConfig.Foundation(): boolean
+	return CoreConfig.Enabled() and workspace:GetAttribute(CoreConfig.FoundationAttribute) == true
+end
+
 CoreConfig.Tuning = {
 	Move = {
 		RunSpeed = 36, -- baseline Humanoid.WalkSpeed (studs/s). Step 1D: PROVISIONAL 36 (owner: running felt slow;
@@ -28,6 +35,8 @@ CoreConfig.Tuning = {
 		SuperSeconds = 1.0, -- steerable burst
 		SuperSpeed = 70,
 		SuperTurnRate = 5.5, -- rad/s the burst heading turns toward the held direction / camera
+		SuperReverseDegrees = 120, -- movement test: a held movement key further than this from the heading reverses the burst at once (0 = off)
+		SuperKeepOnObstacle = 1, -- movement test: 1 = an obstacle no longer ends a Super Dash (it stops against / slides along it), 0 = old rule
 		SlipSpeed = 38, -- every dash ends at this speed ...
 		SlipSeconds = 1.0, -- ... easing back to RunSpeed over this time while you keep moving
 		SoftCap = 45, -- all speed sources share this soft cap (Super Dash exempt while it lasts) ...
@@ -62,6 +71,7 @@ CoreConfig.Tuning = {
 		MaxSpeed = 58, -- hard cap while sliding
 		MinSpeed = 15, -- slower than this: the slide ends into a run
 		SteerRate = 1.7, -- rad/s toward the move input (limited steering)
+		FaceRate = 12, -- movement test: rad/s the body turns to face the slide direction (0 = keep the entry yaw)
 		MaxSeconds = 3.5,
 		ReentryDelay = 0.25, -- seconds between slides
 		JumpBoost = 2, -- Step 1C slide-jump (PowerJump = 0): keeps the slide speed plus this
@@ -116,6 +126,7 @@ CoreConfig.Tuning = {
 		MaxSpeed = 60, -- ... and never above this (approach momentum kept up to it). Step 1D: 50 -> 60 so a fast slide or
 		-- Power Slide Jump arrival is not cut to a low cruise; still a hard cap, so wall chaining cannot accelerate forever
 		RiseKeep = 12, -- at most this much of YOUR jump's upward speed is kept on entry (no added climb)
+		EntryRise = 16, -- movement test: minimum upward speed when a wall-run starts (rise ~7 studs in ~0.9 s at Gravity 18; 0 = off)
 		Gravity = 18, -- gentle pull down while on the wall (studs/s per s; tuned in Step 1B: 32 ended ground-level runs in 0.8 s) ...
 		MaxSink = 12, -- ... capped
 		Seconds = 1.8, -- then you drop off with your speed
@@ -256,6 +267,125 @@ CoreConfig.Tuning = {
 		SpeedCapBurst = 125, -- dash / Super Dash windows (dash 104)
 		SpeedGraceSeconds = 0.35,
 		TeleportStuds = 30, -- a single-frame position jump larger than this (not explained by speed) is logged
+		-- Movement Foundation v1: while a server-validated grapple is active (and CarrySeconds after it) these caps apply
+		SpeedCapGrapple = 84, -- grapple MaxSpeed 72 + margin
+		VerticalCapGrapple = 84,
+	},
+	-- ===== Movement Foundation v1 (2026-12-02). Used ONLY when Workspace.WORLD_EXE_MoveFoundation == true (the
+	-- movement yard). Every value is PROVISIONAL (not an approved default). Scale: 1 m = 3.4896 studs (Neto basis).
+	-- Class movement profiles (studs/s, studs/s^2, studs). Sprint = standard baseline; SprintFast = the faster baseline
+	-- comparison (Found.FastSprint = 1). Found.EqualSpeed = 1 makes every class use ClassMedium.
+	-- Owner 2026-12-02: run ("Walk") and sprint MATCH THE FINALS (maps will be of similar scale). Official 12.00 patch notes
+	-- (2026-10-20), forward speeds x 3.4896 studs/m:
+	--   Light  run 5.1 m/s -> 17.8, sprint 6.6 m/s -> 23.0     Heavy run 4.35 m/s -> 15.2, sprint 6.0 m/s -> 20.9
+	--   Medium: no official number found -> ESTIMATE between them: run 4.7 m/s -> 16.4, sprint 6.3 m/s -> 22.0
+	-- SprintFast (dev "Fast sprint" switch) = the earlier WORLD.EXE pace (36 / 33 / 29) for comparison.
+	-- History: walk 17/15/13 -> 13/12/10.5 -> 15/14/12.5 (sprint 36/33/29) -> FINALS-matched (this).
+	ClassLight = { Walk = 17.8, Sprint = 23.0, SprintFast = 36, Accel = 120, Jump = 7.4, AirAccel = 60, Climb = 15, MantleScale = 1.15 },
+	ClassMedium = { Walk = 16.4, Sprint = 22.0, SprintFast = 33, Accel = 100, Jump = 6.8, AirAccel = 48, Climb = 13, MantleScale = 1.0 },
+	ClassHeavy = { Walk = 15.2, Sprint = 20.9, SprintFast = 29, Accel = 80, Jump = 6.0, AirAccel = 38, Climb = 11, MantleScale = 0.8 },
+	Found = {
+		EqualSpeed = 0, -- 1 = all classes move with the Medium profile (comparison)
+		FastSprint = 0, -- 1 = SprintFast baseline instead of Sprint
+		AutoSprint = 0, -- 1 = always sprint when moving forward (no sprint key)
+		SprintMaxAngle = 65, -- sprint only while moving within this many degrees of the camera's forward
+		Decel = 140, -- sprint -> walk speed-cap reduction rate (studs/s^2)
+		CrouchScale = 0.5, -- crouch-walk speed = Walk * this
+		AirControl = 1, -- 1 = air acceleration limited to the class AirAccel (momentum kept in the air), 0 = Roblox default
+		CoyoteSeconds = 0.12, -- jump still allowed this long after walking off a ledge
+		JumpBufferSeconds = 0.15, -- a jump pressed this long before landing fires on landing
+		-- Owner 2026-12-02: sell speed with the camera instead of raw speed (FINALS-matched speeds felt slow). Extra FOV =
+		-- (horizontal speed - class run speed) x SpeedFovPerStud, capped, eased by Movement (sprint ~ +4, slide ~ +9 deg).
+		SpeedFovPerStud = 0.6,
+		SpeedFovMax = 10,
+	},
+	-- vault / mantle (heights are measured from the feet; R15 test avatar ~5.2 studs tall)
+	Vault = {
+		Enabled = 1,
+		AutoMantle = 1, -- 1 = airborne + pushing into a reachable ledge mantles without a press
+		MinHeight = 1.3, -- lower than this is a step (the Humanoid climbs it)
+		VaultMax = 4.2, -- a thin obstacle up to this high is vaulted over (railing, low wall ~1.2 m)
+		VaultDepth = 4.0, -- ... if its top ends within this distance (else it is mantled onto)
+		MantleMax = 6.0, -- highest ledge top above the FEET that can be mantled (~1.7 m; from a jump apex this adds to the
+		-- jump height); x class MantleScale
+		Reach = 3.2, -- forward detection distance from the root
+		VaultSeconds = 0.36,
+		MantleBaseSeconds = 0.28, -- mantle time = base + PerStud * height
+		MantlePerStud = 0.04,
+		Clearance = 0.5, -- extra lift above the edge while moving over it
+		ExitSpeedMin = 14, -- vault exit horizontal speed is at least this (entry speed kept, capped at the class sprint)
+		MantleExitSpeed = 12,
+		Cooldown = 0.25,
+	},
+	-- Light-class Grappling Hook v2 (owner directive 2026-12-02 + input correction): tap Q to fire a visible three-pronged
+	-- hook; it extends, attaches and reels you in automatically; WASD + camera steer / swing; tap Q again to detach
+	-- (momentum kept) or to cancel an extending shot. States: Idle -> Extending -> Attached -> Retracting.
+	Grapple = {
+		Range = 200, -- studs (~57 m), owner-selected
+		-- Cooldown matches a real THE FINALS match (official 12.00 notes, 2026-10-20: variable, depends on how long the
+		-- grapple was active, min 4 s, max 7.5 s, one charge; the exact curve is not published). Here: starts at DETACH,
+		-- 4 s + 3.5 s x (attached time / MaxSeconds). (The owner clip's 1-2 s re-throws were a practice / event arena.)
+		CooldownMin = 4.0,
+		CooldownMax = 7.5,
+		MissCooldown = 0.4, -- a miss / cancel / invalid surface only blocks re-firing this long
+		MaxSeconds = 4.0, -- maximum attached time, then automatic detachment
+		-- extension / retraction
+		ExtendSpeed = 420, -- hook travel speed (200 studs in ~0.48 s)
+		RetractSpeed = 320, -- hook return speed after detach / miss / cancel (visual only)
+		-- reel-in pull (cable tension model; the player is NOT driven to a coordinate)
+		PullSpeed = 62, -- maximum reel-in speed along the cable
+		PullAccel = 320, -- reel-in acceleration along the cable (strong initial pull; above gravity so it lifts)
+		GravityScale = 0.3, -- fraction of gravity felt while attached (measured: 0.55 sagged a 74-stud roof-to-roof pull
+		-- below the next roof edge; 0.3 keeps the line, swings still come from steering)
+		-- control
+		SteerAccel = 60, -- WASD + camera steering acceleration across the cable (swing / approach angle)
+		SwingDamp = 0.35, -- per-second damping of the speed across the cable (no violent oscillation)
+		MaxSpeed = 72, -- hard cap on total speed while attached and at release
+		-- near the anchor: the reel-in eases off so you are never slammed into the surface; no auto-detach
+		NearDistance = 7,
+		HoldDistance = 2.8, -- reel-in stops at this distance from the anchor
+		StuckSeconds = 0.5, -- attached and not moving (blocked by geometry) this long -> automatic detach
+		-- release
+		ReleaseUpCap = 70, -- release vertical speed cap
+		AssistDistance = 9, -- detaching this close to a top surface / ledge lip ...
+		AssistUp = 14, -- ... raises upward speed to at least this (small landing assist, not a launch)
+		JumpOffUp = 18, -- jump while attached: detach + this upward speed (a deliberate hop)
+		UndersideNormalY = -0.35, -- surfaces facing down more than this count as UNDERSIDES (ceilings, overhang soffits)
+		AllowUndersides = 1, -- owner 2026-12-02 (reference footage): undersides can be grappled - you hang / swing under
+		-- them and, where the overhang has a reachable rim, are swung up over it (no launch: speed into the ceiling removed)
+		AllowLooseParts = 1, -- owner 2026-12-02: unanchored props (e.g. a cube on a rope) can be grappled; the anchor follows
+		-- the part (never another character)
+		RimSearch = 14, -- how far past an underside anchor the overhang rim is searched for
+		-- v2.2 arrival (measured ~9 studs past an over-the-rim goal with no input): braking + settle near the goal
+		GoalBrake = 220, -- final goal stage: reel speed <= sqrt(2 x this x distance left) (studs/s^2)
+		GoalSettleDistance = 10, -- within this of the goal, with NO steering input ...
+		GoalSettleDamp = 6, -- ... the speed across the cable is damped this much per second (steering: SwingDamp)
+		-- v2.3 ground pulls / pull direction (owner footage 33-36 s: fire at the ground, dive, skim along it at speed)
+		GroundAnchorRise = 2, -- a top surface at most this far above your feet is a GROUND anchor (pulled through it)
+		GroundThroughDistance = 5, -- the cable lets go this close to a ground anchor (or once moving past it); speed kept
+		GroundSteerAccel = 140, -- steering across the cable on a ground pull (air / wall pulls keep SteerAccel)
+		DownPullSlope = 0.5, -- reduced gravity fades to full gravity as the cable slopes down to this (0.5 = 30 deg)
+		-- v2.4 exit-momentum variants: 0 = A baseline (v2.3: release speed clamped to the shared carry cap
+		-- Slide.MaxSpeed), 1 = B, 2 = C (release speed eased down to that cap over ExitCarryB / C s).
+		-- Owner decision 2026-12-02: B is the default ("B (recommended)"); A / C stay switchable for comparison.
+		ExitCarry = 1,
+		ExitCarryB = 0.7,
+		ExitCarryC = 1.0,
+		ExitCarryTurnRate = 3.0, -- rad/s the carried direction turns toward the held direction (gradual steering)
+		ExitCarryCancelDeg = 120, -- holding further than this from the carry direction (reversing) ends the carry
+		LosEvery = 0.1, -- cable line-of-sight re-check interval (cut cable -> detach)
+		-- server validation
+		ServerRangeSlack = 2, -- attach point may be this much beyond Range from the recorded fire origin
+		ServerPointTolerance = 2.0, -- attach point must lie this close to the fired line / the server's own ray hit
+		OriginTolerance = 8, -- fire origin must be this close to the server's root (+ speed x latency)
+		ServerTravelSlack = 0.15, -- attach may arrive this much (+ 2 x latency) sooner than the hook could travel
+		-- v2.2 security bounds (not gameplay tuning)
+		LooseMaxSpeed = 60, -- a moving prop's speed counted in the attach slack is capped here (studs/s)
+		ServerLeashSlack = 20, -- the server ends an attachment if the root is farther than Range + this from the anchor
+	},
+	FCam = {
+		FirstPerson = 0, -- 0 = third person (default), 1 = first person (dev toggle V)
+		ThirdPersonZoom = 9, -- owner 2026-12-02: closer camera reads faster (was 11)
 	},
 	-- Optional wall-run (copied from PR #22 Rev 15s values; owner-reviewed there). Not needed for any objective.
 	WallRun = {
@@ -297,10 +427,42 @@ CoreConfig.Tuning = {
 	},
 }
 
+-- Movement Foundation v1: values that differ ONLY in the movement yard (CoreConfig.Foundation()); the Core Round yard
+-- keeps the Tuning values above. Owner 2026-12-02: slide speeds scaled to the FINALS-matched sprint. There is no
+-- official FINALS slide number, so the Core Round slide was scaled by the same factor as sprint (23 / 36 = 0.64):
+-- entry = sprint + 10 (Light ~33 studs/s, about 1.44 x sprint as before), friction / slope scaled so a slide lasts
+-- about as long as before; slides start only above every class's run speed (19.5 > 17.8).
+CoreConfig.FoundationOverrides = {
+	-- Owner 2026-12-02: camera and speed effects tuned for the FINALS-matched speeds (yard only)
+	Move = {
+		FovBase = 74, -- Roblox FieldOfView is vertical: 70 -> 74 (a slightly wider view, more ground rushing past)
+	},
+	SpeedFx = {
+		MinSpeed = 19, -- streaks start just below the slowest sprint (Heavy 20.9; was 40, never reached at FINALS speeds)
+		FullSpeed = 34, -- full at slide speed (was 75)
+		StreakAlpha = 0.4, -- a little fainter, as they now show during every sprint (was 0.55)
+	},
+	Slide = {
+		MinStartSpeed = 19.5,
+		EntryBoost = 10,
+		MaxEntrySpeed = 37,
+		MaxSpeed = 37,
+		Friction = 8.3,
+		SlopeAccel = 48,
+		MinSpeed = 9.6,
+		PowerJumpFrom = 23,
+		PowerJumpMinForward = 14,
+	},
+}
+
 function CoreConfig.Tune(group: string, key: string): number
 	local v = workspace:GetAttribute("CoreTune_" .. group .. "_" .. key)
 	if typeof(v) == "number" and v == v and v >= 0 and v < 10000 then
 		return v
+	end
+	local fo = (CoreConfig.FoundationOverrides :: any)[group]
+	if fo and fo[key] ~= nil and workspace:GetAttribute(CoreConfig.FoundationAttribute) == true then
+		return fo[key]
 	end
 	local g = (CoreConfig.Tuning :: any)[group]
 	local d = g and g[key]

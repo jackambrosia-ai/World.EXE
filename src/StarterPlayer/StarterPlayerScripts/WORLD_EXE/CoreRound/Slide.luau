@@ -55,6 +55,10 @@ local deps = {
 	teamColor = function(): Color3
 		return CoreConfig.NeutralColor
 	end,
+	-- Movement Foundation v1: the class run speed (Core Round: Move.RunSpeed)
+	runSpeed = function(): number
+		return CoreConfig.Tune("Move", "RunSpeed")
+	end,
 }
 
 Slide.Log = {} :: { { [string]: any } }
@@ -177,7 +181,7 @@ local function tryStart(): string
 		return "slow"
 	end
 	local dir = CoreGeom.Flat(v) or Vector3.new(0, 0, -1)
-	local speed = math.max(hs, CoreConfig.Tune("Move", "RunSpeed"))
+	local speed = math.max(hs, deps.runSpeed())
 	local boosted = false
 	if t - lastBoost >= tune("BoostCooldown") then
 		speed += tune("EntryBoost")
@@ -259,8 +263,12 @@ function Slide.OnReject()
 	end
 end
 
-function Slide.Start(d: typeof(deps))
+function Slide.Start(d: any)
+	local defaultRun = deps.runSpeed
 	deps = d
+	if deps.runSpeed == nil then
+		deps.runSpeed = defaultRun -- the Core Round client does not pass it
+	end
 	local params = RaycastParams.new()
 	params.FilterType = Enum.RaycastFilterType.Exclude
 	UserInputService.JumpRequest:Connect(function()
@@ -402,6 +410,24 @@ function Slide.Start(d: typeof(deps))
 			cur.speed *= tangent.Magnitude
 		end
 		cur.lv.PlaneVelocity = Vector2.new(cur.dir.X, cur.dir.Z) * cur.speed
+		-- Movement test (owner 2026-11-24): the body follows the slide direction. Before, the root kept the yaw it had
+		-- when the slide began (the aim lock stops turning it while a move state owns the velocity), so a steered or
+		-- sideways slide showed the slide pose pointing the old way. Yaw only; the velocity is world-relative.
+		local faceRate = tune("FaceRate")
+		if faceRate > 0 then
+			local face = CoreGeom.Flat(hrp.CFrame.LookVector)
+			if face then
+				local ang = math.acos(math.clamp(face:Dot(cur.dir), -1, 1))
+				if ang > 1e-3 then
+					local k = math.min(1, faceRate * dt / ang)
+					-- near-opposite: Lerp passes through zero, so start the turn via the side instead
+					local nd = if ang > math.rad(170) then CoreGeom.Flat(face + Vector3.new(-face.Z, 0, face.X) * 0.2) else CoreGeom.Flat(face:Lerp(cur.dir, k))
+					if nd then
+						hrp.CFrame = CFrame.lookAt(hrp.Position, hrp.Position + nd)
+					end
+				end
+			end
+		end
 		if scrape then
 			scrape.PlaybackSpeed = 0.45 + cur.speed / 120
 		end

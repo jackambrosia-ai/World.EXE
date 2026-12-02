@@ -9,8 +9,8 @@ local RunService = game:GetService("RunService")
 
 local CoreRound = ReplicatedStorage:WaitForChild("WORLD_EXE"):WaitForChild("CoreRound")
 local CoreConfig = require(CoreRound:WaitForChild("CoreConfig"))
-if not CoreConfig.Enabled() then
-	return
+if not CoreConfig.Enabled() or CoreConfig.Foundation() then
+	return -- (Movement Foundation v1: the movement yard runs MoveFoundationClient instead)
 end
 local CoreNet = require(CoreRound:WaitForChild("CoreNet"))
 

@@ -288,7 +288,10 @@ local function tryStart(c: Model, hum: Humanoid, hrp: BasePart)
 					n = n,
 					t = tdir,
 					speed = speed,
-					vy = math.min(v.Y, tune("RiseKeep")),
+					-- Movement test (owner 2026-11-24): a wall-run first carries you UP. EntryRise is a minimum upward speed
+					-- on entry (even when you arrive falling); wall gravity then turns it into an arc (rise ~ EntryRise^2 /
+					-- (2 * Gravity)). 0 = the old rule (only your own jump's rise, capped by RiseKeep).
+					vy = math.max(math.min(v.Y, tune("RiseKeep")), tune("EntryRise")),
 					wall = h1.Instance,
 					att = att,
 					lv = lv,

@@ -53,6 +53,26 @@ local teamColor: () -> Color3 = function()
 	return CoreConfig.NeutralColor
 end
 local onDash: (kind: string, dir: Vector3) -> () = function(_kind, _dir) end
+-- Movement Foundation v1: the run / sprint / walk / crouch / climb speed comes from the locomotion layer (class profile,
+-- acceleration ramp). The Core Round client keeps the default (Move.RunSpeed). Movement stays the ONLY WalkSpeed writer.
+local baseFn: () -> number = function()
+	return tune("RunSpeed")
+end
+-- Movement Foundation v1: the second press only becomes a Super Dash when that ability is equipped
+local superAllowed: () -> boolean = function()
+	return true
+end
+-- Movement Foundation v1 (owner 2026-12-02): extra FOV degrees from the locomotion layer (speed above the class run)
+local fovExtra: () -> number = function()
+	return 0
+end
+function Movement.SetProviders(base: () -> number, super: () -> boolean, fov: (() -> number)?)
+	baseFn = base
+	superAllowed = super
+	if fov then
+		fovExtra = fov
+	end
+end
 
 -- diagnostics (test kit / HUD)
 Movement.Log = {} :: { { [string]: any } }
@@ -217,7 +237,7 @@ function Movement.Press(): string
 		return "disabled"
 	end
 	-- Super Dash: a second press within SuperWindow of the dash press, once per dash
-	if tune("SuperEnabled") >= 0.5 and not superUsed and t - firstPressT <= tune("SuperWindow") and (burst == nil or burst.kind == "dash") then
+	if tune("SuperEnabled") >= 0.5 and superAllowed() and not superUsed and t - firstPressT <= tune("SuperWindow") and (burst == nil or burst.kind == "dash") then
 		if charges < 1 then
 			Fx.Sound("deny")
 			note({ kind = "deny", why = "no_charge_super" })
@@ -268,6 +288,41 @@ function Movement.SetBoost(v: number)
 	end
 end
 
+-- Grapple v2.4 exit carry (grapple-ONLY): the horizontal release velocity is kept above the shared carry cap
+-- (Slide.MaxSpeed) for `seconds`, easing linearly down to that cap, then the normal boost rules take over. It only
+-- raises Movement's WalkSpeed target (no extra velocity writer), never above what you released with (<= grapple
+-- MaxSpeed), follows your held direction at a limited turn rate, and is cleared by: no input on the ground, reversing,
+-- another movement owner (slide / vault / wall-run / dash), stun, respawn, class change. seconds <= 0 = variant A.
+local gc = { v = 0, rate = 0, floor = 0, dir = Vector3.zero, t0 = 0 }
+
+function Movement.ClearGrappleCarry(why: string?)
+	if gc.v > 0 then
+		note({ kind = "grapple_carry_end", why = why or "clear", left = gc.v, secs = os.clock() - gc.t0 })
+	end
+	gc.v = 0
+end
+
+function Movement.SetGrappleCarry(vel: Vector3, seconds: number)
+	local h = Vector3.new(vel.X, 0, vel.Z)
+	local cap = CoreConfig.Tune("Slide", "MaxSpeed")
+	local speed = math.min(h.Magnitude, CoreConfig.Tune("Grapple", "MaxSpeed"))
+	Movement.SetBoost(speed) -- the shared path (clamped to the shared cap), as before
+	if seconds <= 0 or speed <= cap + 0.5 then
+		Movement.ClearGrappleCarry("none")
+		return
+	end
+	gc.v = speed
+	gc.floor = cap
+	gc.rate = (speed - cap) / seconds
+	gc.dir = h.Unit
+	gc.t0 = os.clock()
+	note({ kind = "grapple_carry", v = speed, secs = seconds })
+end
+
+function Movement.GrappleCarry(): number
+	return gc.v
+end
+
 -- wall-run hand-off (WallRun deps)
 function Movement.OnWallRunEnd(how: string)
 	local s = Movement.HorizontalSpeed()
@@ -284,7 +339,7 @@ function Movement.Start(deps: { send: (string, { [string]: any }) -> (), stunned
 	teamColor = deps.teamColor
 	onDash = deps.onDash
 	charges = math.floor(tune("Charges"))
-	boost = tune("RunSpeed")
+	boost = baseFn()
 
 	-- resync predicted charges from the server's (authoritative) attributes when we have not pressed recently
 	local function sync()
@@ -313,7 +368,8 @@ function Movement.Start(deps: { send: (string, { [string]: any }) -> (), stunned
 		MoveState.Release("dash")
 		MoveState.Release("super")
 		trail = nil
-		boost = tune("RunSpeed")
+		boost = baseFn()
+		Movement.ClearGrappleCarry("respawn")
 	end)
 
 	-- Step 1E bug fix: obstacle guard, run BEFORE physics each frame while a burst drives the root. A box the width of
@@ -347,14 +403,27 @@ function Movement.Start(deps: { send: (string, { [string]: any }) -> (), stunned
 		local along = b.dir - n * b.dir:Dot(n)
 		local keep = along.Magnitude
 		note({ kind = b.kind .. "_obstacle", keep = keep, hit = res.Instance.Name })
-		if keep < 0.4 then
+		if b.kind == "super" and tune("SuperKeepOnObstacle") >= 0.5 then
+			-- Movement test (owner 2026-11-24): a Super Dash is not cancelled by an obstacle. For THIS physics step only
+			-- the speed into the surface is removed (still no push into the wall, so no launch); the burst, its timer
+			-- and its speed stay, so you slide along the face or steer / reverse away and carry on at full speed.
+			if keep >= 0.4 then
+				b.dir = along.Unit
+			end
+			b.lv.PlaneVelocity = Vector2.new(along.X, along.Z) * tune("SuperSpeed")
+			local v = hrp.AssemblyLinearVelocity
+			local into = Vector3.new(v.X, 0, v.Z):Dot(n)
+			if into < 0 then
+				hrp.AssemblyLinearVelocity = v - n * into
+			end
+		elseif keep < 0.4 then
 			endBurst("blocked", false)
 			local v = hrp.AssemblyLinearVelocity
 			local into = Vector3.new(v.X, 0, v.Z):Dot(n)
 			if into < 0 then
 				hrp.AssemblyLinearVelocity = v - n * into
 			end
-			boost = tune("RunSpeed")
+			boost = baseFn()
 		else
 			b.dir = along.Unit
 			b.keep = math.min(b.keep, keep)
@@ -370,7 +439,7 @@ function Movement.Start(deps: { send: (string, { [string]: any }) -> (), stunned
 		end
 		local t = os.clock()
 		regen()
-		local base = tune("RunSpeed")
+		local base = baseFn()
 		local stunned = stunnedFn()
 
 		-- burst control
@@ -392,7 +461,15 @@ function Movement.Start(deps: { send: (string, { [string]: any }) -> (), stunned
 				local cur = b.dir
 				local ang = math.acos(math.clamp(cur:Dot(want), -1, 1))
 				local maxTurn = tune("SuperTurnRate") * dt
-				if ang > 1e-3 then
+				-- Movement test (owner 2026-11-24): holding a movement key more than SuperReverseDegrees away from the
+				-- burst heading reverses it at once (before, a turn of ~180 degrees did nothing: the blend passes
+				-- through zero, and at SuperTurnRate a reversal would use over half the burst). 0 = off.
+				local revDeg = tune("SuperReverseDegrees")
+				if revDeg > 0 and hum.MoveDirection.Magnitude > 0.1 and ang > math.rad(revDeg) then
+					b.dir = want
+					onDash("super", want)
+					note({ kind = "super_reverse", deg = math.deg(ang) })
+				elseif ang > 1e-3 then
 					local k = math.min(1, maxTurn / ang)
 					local nd = CoreGeom.Flat(cur:Lerp(want, k)) or cur
 					b.dir = nd
@@ -426,6 +503,43 @@ function Movement.Start(deps: { send: (string, { [string]: any }) -> (), stunned
 		end
 		boost = math.max(boost, base)
 		local walk = boost
+		-- Grapple v2.4 exit carry (see SetGrappleCarry): frame-rate independent linear ease from the release speed down to
+		-- the shared cap; scaled by how well the held direction matches the carry direction (no free reversal)
+		if gc.v > 0 then
+			local owner = MoveState.Owner()
+			local md = Vector3.new(hum.MoveDirection.X, 0, hum.MoveDirection.Z)
+			if stunned or hum.Health <= 0 then
+				Movement.ClearGrappleCarry("stunned")
+			elseif owner ~= nil then
+				Movement.ClearGrappleCarry("owner_" .. owner) -- slide / vault / wall-run / dash take over with their own rules
+			elseif md.Magnitude < 0.1 and grounded then
+				Movement.ClearGrappleCarry("no_input") -- natural braking (the boost rule above does the same)
+			else
+				if md.Magnitude >= 0.1 then
+					local want = md.Unit
+					local ang = math.acos(math.clamp(gc.dir:Dot(want), -1, 1))
+					if ang > math.rad(CoreConfig.Tune("Grapple", "ExitCarryCancelDeg")) then
+						Movement.ClearGrappleCarry("reverse")
+					elseif ang > 1e-3 then
+						-- the carry turns toward the held direction at a limited rate (gradual steering)
+						local k = math.min(1, CoreConfig.Tune("Grapple", "ExitCarryTurnRate") * dt / ang)
+						gc.dir = (CoreGeom.Flat(gc.dir:Lerp(want, k)) or want)
+					end
+				end
+				if gc.v > 0 then
+					gc.v -= gc.rate * dt
+					if gc.v <= gc.floor then
+						boost = math.max(boost, gc.floor)
+						Movement.ClearGrappleCarry("done")
+					else
+						-- the shared boost waits at the cap while the carry runs (no drop at the hand-off)
+						boost = math.max(boost, gc.floor)
+						local align = if md.Magnitude >= 0.1 then math.max(0, gc.dir:Dot(md.Unit)) else 1
+						walk = math.max(walk, boost + (gc.v - boost) * align)
+					end
+				end
+			end
+		end
 		if shieldSlow then
 			walk = base * CoreConfig.Tune("Shield", "SpeedScale")
 			boost = base
@@ -469,7 +583,7 @@ function Movement.Start(deps: { send: (string, { [string]: any }) -> (), stunned
 		-- Step 1B: a gentle speed-based FOV (slides, wall-runs, carried momentum) on top of the burst kick; eased, no shake
 		local hsNow = Vector3.new(hrp.AssemblyLinearVelocity.X, 0, hrp.AssemblyLinearVelocity.Z).Magnitude
 		local speedFov = math.clamp((hsNow - base) * tune("SpeedFovPerStud"), 0, tune("SpeedFovMax"))
-		local target = tune("FovBase") + ((if burst and burst.kind == "super" then tune("FovSuper") elseif burst then tune("FovDash") else 0) + speedFov) * k
+		local target = tune("FovBase") + ((if burst and burst.kind == "super" then tune("FovSuper") elseif burst then tune("FovDash") else 0) + speedFov + fovExtra()) * k
 		fov += (target - fov) * math.min(1, dt * 10)
 		cam.FieldOfView = fov
 	end)
@@ -481,7 +595,7 @@ function Movement.Reset()
 	end
 	charges = math.floor(tune("Charges"))
 	regenAt = 0
-	boost = tune("RunSpeed")
+	boost = baseFn()
 end
 
 return Movement
