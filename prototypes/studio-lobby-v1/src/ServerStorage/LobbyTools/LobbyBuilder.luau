@@ -12,6 +12,10 @@ local M = {}
 M.URL = "http://127.0.0.1:8794"
 M.S = 3.4896 -- studs per metre (owner scale basis)
 M.CAM_POS = Vector3.new(2.2682, 5.4089, -0.8724) -- v5e CAM_01 (Roblox space)
+-- R13 (owner 2026-12-02): "backdrop" = the 3D city is replaced by a v5e city-only render on a far card (same look, a
+-- fraction of the cost); "3d" = the earlier part city (kept for comparison)
+M.CITY_MODE = "backdrop"
+M.BACKDROP = {yawDeg = 16.9, hfovDeg = 90, distance = 400} -- must match tools/render_city_backdrop.py
 M.DECAL_MIRROR = false
 M.DECAL_KEEP_U = false
 
@@ -23,6 +27,7 @@ local IDS = {
 	metal_teal = "rbxassetid://103831101377507", atlas = "rbxassetid://121709455976671",
 	facade = "rbxassetid://90790172005978", skyline = "rbxassetid://99031691415889",
 	rain = "rbxassetid://111799712586974", facade_dense = "rbxassetid://80351622606630",
+	backdrop_L = "rbxassetid://79936649195113", backdrop_R = "rbxassetid://115833552211790",
 }
 M.IDS = IDS
 -- decal atlas rects (tools/prepare_textures.ps1 -> lobby_atlas_decals.json), pixels in the 1024 atlas
@@ -151,6 +156,7 @@ function M.chunk(i)
 	local n = 0
 	local made = {}
 	for _, r in ipairs(recs) do
+		if M.CITY_MODE == "backdrop" and r.g == "ExteriorCity" then continue end
 		local p
 		if r.c == "WedgePart" then p = Instance.new("WedgePart") else p = Instance.new("Part") end
 		if r.shape == "Cylinder" then p.Shape = Enum.PartType.Cylinder end
@@ -190,6 +196,7 @@ function M.decals()
 	local n = 0
 	local cam = M.CAM_POS
 	for _, d in ipairs(recs) do
+		if M.CITY_MODE == "backdrop" and d.g == "ExteriorCity" then continue end
 		local src = DECAL_SRC[d.m]
 		if src then
 			local nrm = Vector3.new(d.nrm[1], d.nrm[2], d.nrm[3])
@@ -245,6 +252,7 @@ end
 
 -- city facades: lit-window SurfaceGuis on the faces that look toward the lobby camera (R7)
 function M.city(camPos)
+	if M.CITY_MODE == "backdrop" then return M.backdrop() end
 	camPos = camPos or Vector3.new(2.27, 5.41, -0.87)
 	local n = 0
 	for _, p in ipairs(workspace.Lobby.Env.ExteriorCity:GetChildren()) do
@@ -283,6 +291,39 @@ M.ATMOS = {
 	AtmoDensity = 0.27, AtmoOffset = 0.05, AtmoColor = Color3.fromRGB(42, 70, 86), AtmoDecay = Color3.fromRGB(14, 22, 30), AtmoHaze = 0.9, -- light haze; 0.30/1.4 washed the facades out (play test)
 	Bloom = {0.75, 26, 1.15}, CC = {0.0, 0.12, -0.08, Color3.fromRGB(228, 246, 246)},
 }
+-- R13 backdrop card: two 1024 px tiles side by side, perpendicular to the render direction, at distance L from the
+-- lobby camera position; size from the render FOV (2:1 frame), so from the camera it lines up with the old 3D city.
+function M.backdrop()
+	local env = workspace.Lobby.Env
+	local old = env:FindFirstChild("CityBackdrop"); if old then old:Destroy() end
+	local b = M.BACKDROP
+	local yaw = math.rad(b.yawDeg)
+	local dir = Vector3.new(math.cos(yaw), 0, -math.sin(yaw)) -- Blender (cos, sin, 0) -> Roblox (x, z, -y)
+	local L = b.distance
+	local width = 2 * L * math.tan(math.rad(b.hfovDeg / 2))
+	local height = width / 2
+	local up = Vector3.yAxis
+	local right = dir:Cross(up) -- the viewer's right when looking along dir
+	local centre = M.CAM_POS + dir * L
+	local model = Instance.new("Model"); model.Name = "CityBackdrop"
+	model:SetAttribute("Source", "v5e city-only render from CAM_01, yaw " .. b.yawDeg .. ", hfov " .. b.hfovDeg .. ", graded gamma 1.8")
+	for i, t in ipairs({{"L", -1}, {"R", 1}}) do
+		local p = Instance.new("Part")
+		p.Name = "Backdrop_" .. t[1]; p.Anchored = true; p.CanCollide = false; p.CanQuery = false; p.CanTouch = false; p.CastShadow = false
+		p.Transparency = 1; p.Size = Vector3.new(width / 2, height, 1)
+		local c = centre + right * (t[2] * width / 4)
+		local Z = dir; local X = up:Cross(Z) -- same convention as the R5 decals (front face toward the camera)
+		p.CFrame = CFrame.fromMatrix(c, X, up, Z)
+		local sg = Instance.new("SurfaceGui"); sg.Face = Enum.NormalId.Front; sg.LightInfluence = 0; sg.Brightness = 1
+		sg.SizingMode = Enum.SurfaceGuiSizingMode.FixedSize; sg.CanvasSize = Vector2.new(1024, 1024); sg.MaxDistance = 6000
+		local img = Instance.new("ImageLabel"); img.Size = UDim2.fromScale(1, 1); img.BackgroundTransparency = 1
+		img.Image = IDS["backdrop_" .. t[1]]; img.Parent = sg
+		sg.Parent = p; p.Parent = model
+	end
+	model.Parent = env
+	return ("backdrop: 2 tiles, card %.0f x %.0f studs at %d studs"):format(width, height, L)
+end
+
 function M.atmos()
 	local a = M.ATMOS
 	Lighting.Ambient = a.Ambient; Lighting.OutdoorAmbient = a.OutdoorAmbient; Lighting.Brightness = a.Brightness
@@ -292,6 +333,7 @@ function M.atmos()
 	local sky = Instance.new("Sky"); sky.Name = "Lobby_Sky"; sky.CelestialBodiesShown = false; sky.StarCount = 0; sky.Parent = Lighting
 	local at = Instance.new("Atmosphere"); at.Name = "Lobby_Atmosphere"
 	at.Density = a.AtmoDensity; at.Offset = a.AtmoOffset; at.Color = a.AtmoColor; at.Decay = a.AtmoDecay; at.Glare = 0; at.Haze = a.AtmoHaze
+	if M.CITY_MODE == "backdrop" then at.Density = 0; at.Haze = 0 end -- haze is baked into the backdrop picture
 	at.Parent = Lighting
 	local bl = Instance.new("BloomEffect"); bl.Name = "Lobby_Bloom"; bl.Intensity = a.Bloom[1]; bl.Size = a.Bloom[2]; bl.Threshold = a.Bloom[3]; bl.Parent = Lighting
 	local cc = Instance.new("ColorCorrectionEffect"); cc.Name = "Lobby_Grade"

@@ -229,3 +229,37 @@ Owner request: "could you remove the wall between the bed and the desk".
 - The desk underglow and the full monitor bank show, as in v5e (C04, S23, S25).
 - **Place:** SHA-256 `9572350f5b3e9a9a1f3c49d68049495e90a69a0b5723f787dfe1716a8ad8541a`. **Backup:** `04_open_foot`.
 - Export deterministic on two runs. Protected places 9/9 OK. v5e unchanged.
+
+## 14. Change after review: city backdrop image (owner idea, 2026-12-02)
+Owner: "replace the outside city view with a better looking png that would be less demanding on performance".
+
+**Render.** `tools/render_city_backdrop.py` renders the v5e **ExteriorCity collection alone** from CAM_01's position. The frame is level, aimed at the window centre (yaw 16.9°), 90° horizontal, 2:1, 2048×1024, Eevee 128 samples, with the v5e world and compositor. The .blend is read-only and unchanged (`835433fa`).
+
+**Grade and upload.** `tools/make_backdrop_tiles.ps1` applies gamma 1.8, which darkens the sky and facades to the through-the-window look while lit windows and signs stay bright. It splits the image into two 1024² tiles, uploaded privately:
+- `city_backdrop_L` = rbxassetid://79936649195113
+- `city_backdrop_R` = rbxassetid://115833552211790
+
+**Builder rule R13** (`M.CITY_MODE = "backdrop"`; "3d" restores the part city):
+- The ExteriorCity parts, city decals and facade SurfaceGuis are skipped.
+- A card of two unlit SurfaceGui tiles, 800 × 400 studs, sits 400 studs from the camera position, perpendicular to the render direction. From the camera it lines up with the old city: the signs and panels land in the same places.
+- Atmosphere density is 0, because the haze is baked into the picture.
+
+**Moved-camera check.** With the marker moved 1.5 studs and turned 12°, the window was still fully covered and looked natural (S27). The card covers ±45° × ±26.6° around the window direction.
+
+**Performance** (same Studio play setup):
+| Measure | 3D city | Backdrop |
+|---|---|---|
+| Draw calls | 263 | **51** |
+| Render CPU | ~5.9 ms | **~2.6 ms** |
+| Parts | 888 | 569 (+1,000 wedges in the room) |
+| Lobby SurfaceGuis | 238 | 11 |
+| Texture memory | 47.8 MB | 58.8 MB (+2 × 1024² images; this session also still held the old city textures) |
+| GUI memory | — | ~36.6 MB (mostly the two 1024² canvases) |
+
+**Look.** The finer windows and the v5e signage now come straight from the Blender render (C05, C06).
+
+**Limits:**
+- The city has no real parallax for large camera moves. Re-render if the window direction changes a lot: the yaw and FOV are parameters.
+- The window glass and rain layer still sit in front.
+
+- **Place:** SHA-256 `08271455746e39845647a94a808865588bdcc04182c8100a7d78c5dd1a5b1063`. **Backup:** `05_city_backdrop`.

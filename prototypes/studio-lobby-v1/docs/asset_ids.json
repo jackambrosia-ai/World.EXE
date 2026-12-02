@@ -14,5 +14,8 @@
  "city_facade_lit": "rbxassetid://90790172005978 (v5e sparse facade; superseded in Studio by city_facade_dense - averages to black at distance; unused)",
  "city_skyline_lit": "rbxassetid://99031691415889",
  "glass_rain": "rbxassetid://111799712586974",
- "city_facade_dense": "rbxassetid://80351622606630"
+ "city_facade_dense": "rbxassetid://80351622606630",
+ "city_backdrop_L": "rbxassetid://79936649195113",
+ "city_backdrop_R": "rbxassetid://115833552211790",
+ "_backdrop_note": "2026-12-02 owner idea: the 3D city is replaced by a v5e city-only render (tools/render_city_backdrop.py, graded by make_backdrop_tiles.ps1 gamma 1.8) on a far card. city_facade_dense / city_skyline_lit / atlas sign slices for the city are no longer used."
 }
