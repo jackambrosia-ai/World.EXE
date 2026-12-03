@@ -425,3 +425,18 @@ Status: **STOPPED for owner + ChatGPT review.** Draft PR #27 stays draft. Nothin
 | Protected-files check | 9 / 9 OK |
 
 Grapple, slide, dash, damage, HP, RPM, magazines, recoil tables, cooldowns and all ability tuning were not changed.
+
+### 9.5 Multiplayer verification (local Studio Server + 2 Clients, VIDEO_06)
+
+The owner started the session. Teams (P1 Blue, P2 Red), a teleport helper and a server-truth overlay existed in that Play session only; nothing was saved and no code changed. Both clients ran at about 15 fps (server + 2 clients + edit Studio + OBS on one PC), so smoothness is LIMITED; results come from the server log and position trackers on the server and both clients.
+
+| Test | Result | Evidence |
+|---|---|---|
+| PvP hits, body vs head | PASSED | AR at 25.4 studs: body 25, head 37.5 |
+| Death + equipment cleanup | PASSED | Jump Pad removed on death; ADS / trigger / proxy cleared; clean respawn |
+| Shockwave knockback replication | PASSED | 10 dmg; P2 displaced 12.22 studs on server, P2 client and P1 client |
+| Stun Gun disrupt + immunity | PASSED | 6 hits logged IMMUNE, damage from +1.93 s; P2 Shockwave refused "disrupted", accepted at +2.11 s |
+| Rampage vs player, 0.6 s pass-through vs wall | PASSED | One hit per target; P1 pinned at the wall: no passage (< 0.1 stud contact overlap); server and clients agree within 0.01 stud |
+| Tracking Grenade team visibility | PASSED | Thrower 3-4 outlines; enemy 0 outlines + SCANNED warning; teammate 3 outlines |
+| Grapple with two clients | PASSED | Same final position on the other client |
+| Slam on a real player | NOT TESTED | Charge only |
