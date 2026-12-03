@@ -440,3 +440,57 @@ The owner started the session. Teams (P1 Blue, P2 Red), a teleport helper and a 
 | Tracking Grenade team visibility | PASSED | Thrower 3-4 outlines; enemy 0 outlines + SCANNED warning; teammate 3 outlines |
 | Grapple with two clients | PASSED | Same final position on the other client |
 | Slam on a real player | NOT TESTED | Charge only |
+
+## 10. v1.2a: focused safety, presentation and real-player slam closeout (2026-12-03)
+
+Scope: owner-approved v1.2a directive. Code commit `b7fe6d3` (from `db321d8`). No damage, recoil, RPM, magazine, falloff, health, movement, cooldown, Stun Gun, Jump Pad, Mine or Shockwave values were changed. SlamMinHeight is unchanged (4).
+
+### 10.1 Changes (`CCKit.luau`, `CCClient.luau`, `CCViewModel.luau`)
+
+1. **Server-owned slam re-check.** The client's `payload.grace` is no longer read. A slam request refused only because the server does not yet see the player airborne starts a server-owned re-check (`a.k.slamRetry`): at most 4 checks, 0.05 s apart, inside a 0.25 s window. Each check re-validates: same kit session, still alive, not disrupted, still Rampage, not busy, off cooldown, airborne and high enough. It is cancelled (and the client gets a `slam_cancelled_<why>` refusal) by death, respawn, class change (`K.Cleanup`), disruption (`K.OnDisrupted`) or any newer ability / gadget request (`K.Handle`, "superseded"). Only one re-check can exist per player; no unbounded callbacks.
+2. **Stun Gun first-person flare.** The `stun_beam` event now names its target. For the shooter in first person the beam starts at the proxy barrel tip (width 0.06) and the end burst is smaller (1.5). On the target's own screen the beam stops 3 studs short and no burst is drawn. Third-person observers are unchanged. Mechanics (2 s disrupt, 2 s immunity) unchanged.
+3. **Proxy sights.** Thinner, wider sight frames; body / barrel / magazine moved lower; the LMG front post's tip sits just below the aim point. Sight centre, ADS pose and recoil motion unchanged (sight centre offset measured 0.0, 0.0 px for all three).
+
+### 10.2 Solo validation (Studio Play)
+
+| Test | Result | Label |
+|---|---|---|
+| Grounded slam requests with grace −1000, 1e9, "abc", a table, −0.5 + fake tries/expires | each: exactly 4 server checks, then `too_low` (24 scheduled / 24 ran); client fields ignored | PASSED |
+| 50 requests in one burst | rate limiter dropped 30; of 20 reaching the slam code, 19 cancelled "superseded" (each refused); one pending re-check at a time; 4 checks ran; nothing pending after 1 s | PASSED |
+| Class change during the window | cancelled after 2 checks, refusal sent | PASSED |
+| Death during the window | cancelled after 1 check, no further checks ran | PASSED |
+| Early ledge departure from the 16-stud platform: press at 0.03 / 0.1 / 0.2 s | accepted after 3 / 1 / 1 server checks; landed; hit 2 dummies each | PASSED |
+| Press at 0.3 s (≈4 studs up) | refused by the client's own min-height check (SlamMinHeight unchanged) | PASSED (expected) |
+| Sight obstruction, ADS, share of a 120 px box around the aim point covered | SMG 47 → 0 %, AR 36 → 10 %, LMG 57 → 33 % (aim point uncovered) | PASSED |
+| Stun Gun shooter's first-person view | no large pink flare; small burst at the target | PASSED |
+
+### 10.3 Real-player tests (local Studio Server + 2 Clients, VIDEO_08)
+
+P1 Heavy slams from ~16 studs to a landing point 6 studs from P2 (Light, 175 HP). Expected damage at 6 studs: 20 + 40 × (1 − 6/13) = 41.5. Raised positions use a 4×4 test pad (not saved). Positions are root positions (root rests 3.4 above the feet).
+
+| Test | P2 feet above landing | Server damage | Knockback (server log) | P2 start → final (server) | Client replication | Label |
+|---|---|---|---|---|---|---|
+| A same ground | 0 | 41.5 | out 35.4, up 40 | 936,3.4 → 942.8,3.4 (6.8) | P1 view and P2 own view: same final position, HP 133 | PASSED |
+| B 6-stud ledge | 6.0 | none | out 35.4, up 40 | 936,9.4 → 943.1,3.4 — **knocked off the ledge** | both clients agree | PASSED (current rule) |
+| C 4 studs up (inside 4.5) | 4.0 | 41.5 (2 of 2 runs) | out 35.4, up 40 | 936,7.4 → 943.1,3.4 | both agree | PASSED |
+| D 5 studs up (just above 4.5) | 5.0 | 41.5 in run 1; none in runs 2 and 3 | out 35.4, up 40 | 936,8.4 → ~943,3.4 | see note 2 | LIMITED |
+| E P2 walking across | 0 (moving, ~18 studs/s) | 33.2 at ~7.6 studs | out 30.6, up 40 | pushed out and up, then kept walking | both agree | PASSED |
+| Slam re-check cancelled by Stun Gun | P1 sends a grounded slam; P2 stuns P1 0.1 s later | — | — | — | server: `slam_retry_cancelled why=disrupted tries=2`, refusal `slam_cancelled_disrupted` | PASSED |
+| Stun Gun, target's view (P1's screen) | — | — | — | — | DISRUPTED on HUD, no flare over the view | PASSED |
+| Stun Gun, shooter's view (P2's screen) | — | — | — | — | beam from the barrel, target tinted, no screen flare | PASSED |
+
+Notes:
+1. **The band edge is not exact.** The server takes the landing height from the slammer's root on the first server frame that reports a floor. Measured landing heights: −0.29, +0.04, −0.13, −0.12 (studs, vs ground 0); run 1 of D must have been ≥ +0.5. So a target 5 studs up is sometimes inside the 4.5 band. The effective edge moves by about 0.8 studs. Not changed (balance-adjacent).
+2. **Server held P2 mid-air once.** After D run 1 the server kept P2 at y 12 for over 3 s while P2's own client showed P2 standing on the ground; it corrected as soon as P2 moved. P2's client was in the background at 15 fps. Likely a test-setup replication effect; LIMITED, not investigated further.
+3. Frame rate: the client in front ran at 60 fps (both P1 and P2 measured when in front); the background client ran at ~15 fps.
+4. Before test A, the server log showed LMG, RPG and mine inputs from P1 that the test script did not send (someone using P1's window). They happened before the recorded tests and did not affect the results (HP was reset before every test).
+
+### 10.4 Recommendation (NOT applied)
+
+Owner's preferred change: **make slam knockback use the same height band as slam damage** (`SlamGroundBand`, 4.5). Today B shows a target on a 6-stud ledge takes no damage but is still knocked off the ledge (out 35.4, up 40). With the change, B would have no damage and no knockback; A, C and E would be unchanged. Implementation would be one line in `CCKit.luau` (move `CC.Knock` inside `if grounded then`). It is a balance change, so it waits for explicit approval. If it is applied, consider measuring the landing height from a ground raycast instead of the root on the landing frame (note 1), so the edge is the same every time.
+
+### 10.5 Place, parity, backups
+
+- Place `WorldEXE_CoreRound_ClassCombat_v1.rbxlx` SHA-256 `eea4179ba45f26a08b63b2fa78f35054217fdcaeb002aefa83ee8f1016856e3f` (was `9094d48a…`), parity 43 / 43, no extra scripts.
+- New backup `ClassCombat_06_v12a_eea4179b_2026-12-03.rbxlx`; backups 00–05 untouched.
+- Multiplayer test helpers (teams, test pads, labels, trackers) lived only in the Play session and were not saved.
