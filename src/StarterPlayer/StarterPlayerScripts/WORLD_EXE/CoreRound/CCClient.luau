@@ -601,9 +601,27 @@ function C.Fx(e)
 			C.Shake(0.8)
 		end
 	elseif k == "stun_beam" then
-		tracer(e.from, e.to, Color3.fromRGB(190, 120, 255), 0.25)
-		if e.hit then
-			Fx.Burst(e.to, Color3.fromRGB(190, 120, 255), 2.5)
+		-- v1.2a presentation fix (mechanics unchanged): the beam starts at the shooter's chest, which in first person
+		-- sits just under the camera, so the 0.25-wide beam drew a large pink flare over the shooter's view; the hit
+		-- burst at the target's chest did the same on the target's own screen.
+		--   shooter (me, first person): start at the proxy barrel tip, thin beam.
+		--   target (me): stop the beam short of my camera and skip the burst (DISRUPTED banner + zap still play).
+		local from, to, width = e.from, e.to, 0.25
+		local mine = e.model ~= nil and e.model == player.Character
+		local fpMuzzle = mine and VM and VM.Muzzle and VM.Muzzle()
+		if fpMuzzle then
+			from, width = fpMuzzle, 0.06
+		end
+		local cam = workspace.CurrentCamera
+		local hitMe = e.hit and e.target ~= nil and e.target == player.Character
+		if hitMe and cam then
+			local d = to - from
+			local stop = math.max(0, d.Magnitude - 3)
+			to = from + (if d.Magnitude > 0 then d.Unit else Vector3.zero) * stop
+		end
+		tracer(from, to, Color3.fromRGB(190, 120, 255), width)
+		if e.hit and not hitMe then
+			Fx.Burst(e.to, Color3.fromRGB(190, 120, 255), if mine and fpMuzzle then 1.5 else 2.5)
 		end
 		Fx.Sound("zap", e.from)
 	elseif k == "pulse" then

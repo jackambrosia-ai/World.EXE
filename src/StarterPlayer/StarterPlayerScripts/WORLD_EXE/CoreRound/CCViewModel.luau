@@ -42,37 +42,40 @@ end
 
 -- each layout: list of { name, size, offset (from the sight centre, camera space: +x right, +y up, -z forward), color, mat }
 local DARK, MID, DOT = Color3.fromRGB(30, 32, 36), Color3.fromRGB(70, 74, 82), Color3.fromRGB(255, 40, 40)
+-- v1.2a: sight obstruction reduced (presentation only; recoil motion, sight centre and ADS pose unchanged): thinner,
+-- wider sight frames; body / barrel / magazine dropped lower so less of the gun sits under the aim point; the LMG front
+-- post's tip sits just below the aim point instead of covering it. Silhouettes kept (ring / holo window / aperture).
 local LAYOUT = {
 	smg = { -- compact body, ring-style scope (square ring of 4 bars)
-		{ "Body", Vector3.new(0.22, 0.26, 1.0), Vector3.new(0, -0.26, 0.3), MID },
-		{ "Barrel", Vector3.new(0.09, 0.09, 0.5), Vector3.new(0, -0.24, -0.25), DARK },
-		{ "Grip", Vector3.new(0.14, 0.4, 0.18), Vector3.new(0, -0.55, 0.5), DARK },
-		{ "RingT", Vector3.new(0.34, 0.05, 0.12), Vector3.new(0, 0.17, 0.2), DARK },
-		{ "RingB", Vector3.new(0.34, 0.05, 0.12), Vector3.new(0, -0.17, 0.2), DARK },
-		{ "RingL", Vector3.new(0.05, 0.34, 0.12), Vector3.new(-0.17, 0, 0.2), DARK },
-		{ "RingR", Vector3.new(0.05, 0.34, 0.12), Vector3.new(0.17, 0, 0.2), DARK },
-		{ "Mount", Vector3.new(0.1, 0.1, 0.2), Vector3.new(0, -0.15, 0.25), DARK },
+		{ "Body", Vector3.new(0.2, 0.24, 1.0), Vector3.new(0, -0.42, 0.3), MID },
+		{ "Barrel", Vector3.new(0.08, 0.08, 0.5), Vector3.new(0, -0.4, -0.25), DARK },
+		{ "Grip", Vector3.new(0.14, 0.4, 0.18), Vector3.new(0, -0.71, 0.5), DARK },
+		{ "RingT", Vector3.new(0.46, 0.03, 0.1), Vector3.new(0, 0.23, 0.2), DARK },
+		{ "RingB", Vector3.new(0.46, 0.03, 0.1), Vector3.new(0, -0.23, 0.2), DARK },
+		{ "RingL", Vector3.new(0.03, 0.46, 0.1), Vector3.new(-0.23, 0, 0.2), DARK },
+		{ "RingR", Vector3.new(0.03, 0.46, 0.1), Vector3.new(0.23, 0, 0.2), DARK },
+		{ "Mount", Vector3.new(0.08, 0.08, 0.2), Vector3.new(0, -0.28, 0.25), DARK },
 		{ "Dot", Vector3.new(0.025, 0.025, 0.01), Vector3.new(0, 0, 0.14), DOT, Enum.Material.Neon },
 	},
 	ar = { -- longer body, rectangular holo window with a dot
-		{ "Body", Vector3.new(0.22, 0.28, 1.3), Vector3.new(0, -0.3, 0.3), MID },
-		{ "Barrel", Vector3.new(0.08, 0.08, 0.7), Vector3.new(0, -0.27, -0.35), DARK },
-		{ "Mag", Vector3.new(0.14, 0.42, 0.22), Vector3.new(0, -0.6, 0.1), DARK },
-		{ "HoloT", Vector3.new(0.4, 0.05, 0.1), Vector3.new(0, 0.14, 0.25), DARK },
-		{ "HoloB", Vector3.new(0.4, 0.07, 0.14), Vector3.new(0, -0.14, 0.25), DARK },
-		{ "HoloL", Vector3.new(0.05, 0.28, 0.1), Vector3.new(-0.2, 0, 0.25), DARK },
-		{ "HoloR", Vector3.new(0.05, 0.28, 0.1), Vector3.new(0.2, 0, 0.25), DARK },
+		{ "Body", Vector3.new(0.2, 0.26, 1.3), Vector3.new(0, -0.44, 0.3), MID },
+		{ "Barrel", Vector3.new(0.07, 0.07, 0.7), Vector3.new(0, -0.41, -0.35), DARK },
+		{ "Mag", Vector3.new(0.14, 0.42, 0.22), Vector3.new(0, -0.74, 0.1), DARK },
+		{ "HoloT", Vector3.new(0.52, 0.035, 0.08), Vector3.new(0, 0.18, 0.25), DARK },
+		{ "HoloB", Vector3.new(0.52, 0.05, 0.12), Vector3.new(0, -0.18, 0.25), DARK },
+		{ "HoloL", Vector3.new(0.035, 0.36, 0.08), Vector3.new(-0.26, 0, 0.25), DARK },
+		{ "HoloR", Vector3.new(0.035, 0.36, 0.08), Vector3.new(0.26, 0, 0.25), DARK },
 		{ "Dot", Vector3.new(0.03, 0.03, 0.01), Vector3.new(0, 0, 0.2), DOT, Enum.Material.Neon },
 	},
 	lmg = { -- big body, tall rear aperture + front post
-		{ "Body", Vector3.new(0.3, 0.34, 1.7), Vector3.new(0, -0.36, 0.45), MID },
-		{ "Barrel", Vector3.new(0.11, 0.11, 1.0), Vector3.new(0, -0.3, -0.5), DARK },
-		{ "Box", Vector3.new(0.3, 0.32, 0.36), Vector3.new(0.18, -0.62, 0.3), DARK },
-		{ "RearL", Vector3.new(0.06, 0.34, 0.06), Vector3.new(-0.12, -0.03, 0.4), DARK },
-		{ "RearR", Vector3.new(0.06, 0.34, 0.06), Vector3.new(0.12, -0.03, 0.4), DARK },
-		{ "RearT", Vector3.new(0.3, 0.05, 0.06), Vector3.new(0, 0.1, 0.4), DARK },
-		{ "RearB", Vector3.new(0.3, 0.07, 0.06), Vector3.new(0, -0.1, 0.4), DARK },
-		{ "Front", Vector3.new(0.03, 0.12, 0.03), Vector3.new(0, -0.05, -0.75), DARK },
+		{ "Body", Vector3.new(0.28, 0.32, 1.7), Vector3.new(0, -0.52, 0.45), MID },
+		{ "Barrel", Vector3.new(0.1, 0.1, 1.0), Vector3.new(0, -0.44, -0.5), DARK },
+		{ "Box", Vector3.new(0.3, 0.32, 0.36), Vector3.new(0.2, -0.78, 0.3), DARK },
+		{ "RearL", Vector3.new(0.04, 0.36, 0.06), Vector3.new(-0.17, -0.01, 0.4), DARK },
+		{ "RearR", Vector3.new(0.04, 0.36, 0.06), Vector3.new(0.17, -0.01, 0.4), DARK },
+		{ "RearT", Vector3.new(0.38, 0.035, 0.06), Vector3.new(0, 0.17, 0.4), DARK },
+		{ "RearB", Vector3.new(0.38, 0.05, 0.06), Vector3.new(0, -0.17, 0.4), DARK },
+		{ "Front", Vector3.new(0.025, 0.1, 0.03), Vector3.new(0, -0.055, -0.75), DARK },
 	},
 }
 
@@ -193,11 +196,13 @@ function VM.State()
 	local sight
 	if model and model.Parent then
 		local cam = workspace.CurrentCamera
-		for p, off in parts do
-			if p.Name == "Dot" or p.Name == "RearT" then
-				local v = cam:WorldToViewportPoint(p.Position)
-				sight = { x = v.X - cam.ViewportSize.X / 2, y = v.Y - cam.ViewportSize.Y / 2 }
-			end
+		-- sight centre = the layout origin (SMG / AR dot, LMG aperture centre); v1.2a: computed directly instead of
+		-- from the LMG RearT bar, which is not at the aperture centre
+		local any = next(parts)
+		if any then
+			local origin = any.CFrame * CFrame.new(-parts[any])
+			local v = cam:WorldToViewportPoint(origin.Position)
+			sight = { x = v.X - cam.ViewportSize.X / 2, y = v.Y - cam.ViewportSize.Y / 2 }
 		end
 	end
 	return { z = s.z, x = s.x, p = s.p, r = s.r, sight = sight, weapon = current }

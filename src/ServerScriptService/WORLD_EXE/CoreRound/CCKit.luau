@@ -136,6 +136,20 @@ local function removeObj(o, why: string)
 	end
 end
 
+-- v1.2a: cancel a pending server-owned airborne-slam re-check (the client gets a refusal for that slam request)
+local SLAM_STATS = { scheduled = 0, cancelled = 0, ran = 0 }
+local function cancelSlamRetry(a, why: string)
+	local r = a.k and a.k.slamRetry
+	if r then
+		a.k.slamRetry = nil
+		SLAM_STATS.cancelled += 1
+		if a.player then
+			CC.Refuse(a.player, "cc_spec", r.n, "slam_cancelled_" .. tostring(why))
+		end
+		ctx.log({ kind = "slam_retry_cancelled", player = a.name, why = why, tries = r.tries })
+	end
+end
+
 function K.Cleanup(a, why: string)
 	for _, o in objs do
 		if o.owner == a.model then
@@ -143,6 +157,7 @@ function K.Cleanup(a, why: string)
 		end
 	end
 	if a.k then
+		cancelSlamRetry(a, why)
 		if a.k.rp then
 			a.k.rp = nil
 			if a.player then
@@ -396,7 +411,12 @@ local function endRampage(a, why: string, cooldownScale: number?)
 	ctx.log({ kind = "rampage_end", player = a.name, mode = rp.mode, why = why, hits = rp.hits, structs = rp.structs, secs = now() - rp.t0 })
 end
 
-local function rampage(a, payload)
+-- airborne-slam server re-check (v1.2 fix, made server-owned in v1.2a): 4 checks, 0.05 s apart, within 0.25 s
+local SLAM_RETRY_MAX = 4
+local SLAM_RETRY_STEP = 0.05
+local SLAM_RETRY_WINDOW = 0.25
+
+local function rampage(a, payload, retry)
 	local R = ClassKit.Rampage
 	local t = now()
 	local root = CC.Root(a)
@@ -414,6 +434,9 @@ local function rampage(a, payload)
 		ctx.log({ kind = "slam_start", player = a.name, from = "charge" })
 		return
 	end
+	if retry and a.k.slamRetry == retry and (rp or t < a.k.specReady) then
+		a.k.slamRetry = nil -- a re-check that finds the ability busy / on cooldown ends here (refused below)
+	end
 	if rp then
 		return CC.Refuse(a.player, "cc_spec", payload.n, "active")
 	end
@@ -427,16 +450,41 @@ local function rampage(a, payload)
 		if not airborne or (h ~= nil and h < hip + R.SlamMinHeight * 0.5) then
 			-- v1.2 fix: the client checks "airborne" on its own (current) position, the server on the replicated one,
 			-- which lags. A slam pressed ~0.1 s after stepping off a ledge was accepted and driven down on the client
-			-- but refused here (no damage). Re-check a few times over ~0.2 s before refusing (server-side grace only;
-			-- the same airborne + height rule still decides).
-			local tries = if type(payload.grace) == "number" then payload.grace else 0
-			if tries < 4 then
-				task.delay(0.05, function()
-					rampage(a, { mode = "slam", n = payload.n, grace = tries + 1 })
+			-- but refused here (no damage). Re-check a few times over ~0.2 s before refusing; the same airborne + height
+			-- rule still decides.
+			-- v1.2a: the retry state is SERVER-OWNED. It lives in a.k.slamRetry and is passed only as rampage()'s third
+			-- argument, which no client request can supply (K.Handle calls rampage(a, payload)); nothing in the payload
+			-- is read for it. One pending retry per actor; at most SLAM_RETRY_MAX checks before SLAM_RETRY_WINDOW ends.
+			-- Any newer ability / gadget request, disruption, death, respawn or class change clears a.k.slamRetry (or
+			-- replaces a.k), and a scheduled check that no longer owns the slot does nothing.
+			local r = retry
+			if r == nil then
+				r = { n = payload.n, tries = 0, expires = t + SLAM_RETRY_WINDOW }
+				a.k.slamRetry = r
+			end
+			if a.k.slamRetry == r and r.tries < SLAM_RETRY_MAX and t < r.expires then
+				r.tries += 1
+				local k = a.k
+				SLAM_STATS.scheduled += 1
+				task.delay(SLAM_RETRY_STEP, function()
+					local kit = CC.Kit(a)
+					if a.k ~= k or k.slamRetry ~= r or not CC.Alive(a) or CC.Disrupted(a) or not kit or kit.spec ~= "rampage" then
+						return -- cancelled: superseded, disrupted, dead, respawned or class changed
+					end
+					SLAM_STATS.ran += 1
+					rampage(a, { mode = "slam", n = r.n }, r)
 				end)
 				return
 			end
+			if a.k.slamRetry == r then
+				a.k.slamRetry = nil
+			end
+			ctx.log({ kind = "slam_refused", player = a.name, why = "too_low", tries = r.tries })
 			return CC.Refuse(a.player, "cc_spec", payload.n, "too_low")
+		end
+		a.k.slamRetry = nil
+		if retry then
+			ctx.log({ kind = "slam_retry_ok", player = a.name, tries = retry.tries })
 		end
 		a.k.rp = { mode = "slam", n = payload.n, t0 = t, hits = 0, structs = 0, hit = {} }
 		a.k.specReady = t + 600
@@ -572,7 +620,7 @@ local function stunGun(a, g, payload)
 			ctx.fireTo(a.player, "cc_hit", { target = best.model, dmg = 0, stun = true, applied = applied })
 		end
 	end
-	ctx.fireAll("cc_fx", { kind = "stun_beam", model = a.model, from = chestOf(a), to = endPos, hit = best ~= nil })
+	ctx.fireAll("cc_fx", { kind = "stun_beam", model = a.model, from = chestOf(a), to = endPos, hit = best ~= nil, target = best and best.model })
 	ctx.log({ kind = "stun_gun", player = a.name, target = best and best.name, applied = applied })
 	K.Publish(a)
 end
@@ -764,6 +812,9 @@ function K.Handle(a, op: string, payload)
 	if not kit then
 		return CC.Refuse(a.player, op, payload.n, "no_kit")
 	end
+	if a.k then
+		cancelSlamRetry(a, "superseded") -- v1.2a: any newer kit request supersedes a pending airborne-slam re-check
+	end
 	if op == "cc_pad_use" then
 		return padUse(a, payload)
 	end
@@ -810,6 +861,9 @@ function K.Handle(a, op: string, payload)
 end
 
 function K.OnDisrupted(a)
+	if a.k then
+		cancelSlamRetry(a, "disrupted")
+	end
 	if a.k and a.k.rp and a.k.rp.mode == "charge" then
 		endRampage(a, "disrupted")
 	end
@@ -980,6 +1034,11 @@ function K.Test(op: string, _a: any, _b: any)
 			table.insert(out, { id = o.id, kind = o.kind, hp = o.hp, armed = now() >= (o.armAt or 0), flying = o.flying == true, pos = o.part and o.part.Position, owner = o.owner and o.owner.Name, pulses = o.pulses })
 		end
 		return out
+	elseif op == "SlamRetry" then -- v1.2a validation: the pending server-owned slam re-check of actor _a (by name)
+		local p = game:GetService("Players"):FindFirstChild(tostring(_a))
+		local a = p and p:IsA("Player") and CC.ByPlayer(p)
+		local r = a and a.k and a.k.slamRetry
+		return { pending = r and { n = r.n, tries = r.tries, left = r.expires - now() } or false, stats = table.clone(SLAM_STATS) }
 	end
 	return "unknown"
 end
