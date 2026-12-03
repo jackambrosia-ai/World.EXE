@@ -425,6 +425,17 @@ local function rampage(a, payload)
 	local airborne = hum.FloorMaterial == Enum.Material.Air and (h == nil or h > hip + 1.5)
 	if mode == "slam" then
 		if not airborne or (h ~= nil and h < hip + R.SlamMinHeight * 0.5) then
+			-- v1.2 fix: the client checks "airborne" on its own (current) position, the server on the replicated one,
+			-- which lags. A slam pressed ~0.1 s after stepping off a ledge was accepted and driven down on the client
+			-- but refused here (no damage). Re-check a few times over ~0.2 s before refusing (server-side grace only;
+			-- the same airborne + height rule still decides).
+			local tries = if type(payload.grace) == "number" then payload.grace else 0
+			if tries < 4 then
+				task.delay(0.05, function()
+					rampage(a, { mode = "slam", n = payload.n, grace = tries + 1 })
+				end)
+				return
+			end
 			return CC.Refuse(a.player, "cc_spec", payload.n, "too_low")
 		end
 		a.k.rp = { mode = "slam", n = payload.n, t0 = t, hits = 0, structs = 0, hit = {} }

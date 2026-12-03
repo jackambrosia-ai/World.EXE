@@ -130,7 +130,9 @@ function VM.Start(deps)
 	d = deps
 	RunService:BindToRenderStep("CC_ViewModel", Enum.RenderPriority.Camera.Value + 4, function(dt)
 		local def = d.weaponDef()
-		if player.CameraMode ~= Enum.CameraMode.LockFirstPerson or not def or not d.kit() or not def.recoil.model then
+		local hum = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
+		-- v1.2: no proxy while dead (it stayed on screen for the whole respawn wait)
+		if player.CameraMode ~= Enum.CameraMode.LockFirstPerson or not def or not d.kit() or not def.recoil.model or not hum or hum.Health <= 0 then
 			hide()
 			return
 		end
@@ -171,6 +173,19 @@ function VM.Start(deps)
 			p.LocalTransparencyModifier = 0
 		end
 	end)
+end
+
+-- v1.2: world position of the proxy's barrel tip while the proxy is shown (first person), else nil
+function VM.Muzzle(): Vector3?
+	if not model or not model.Parent then
+		return nil
+	end
+	for p in parts do
+		if p.Name == "Barrel" and p.LocalTransparencyModifier < 1 then
+			return (p.CFrame * CFrame.new(0, 0, -p.Size.Z / 2)).Position
+		end
+	end
+	return nil
 end
 
 -- Studio test readout: the proxy's current kick state (degrees / studs) and its sight centre in screen space

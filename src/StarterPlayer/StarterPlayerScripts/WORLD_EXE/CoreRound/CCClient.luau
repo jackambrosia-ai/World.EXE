@@ -292,10 +292,14 @@ local function tryFire()
 	tracerParams.FilterDescendantsInstances = { c, Fx.Folder() }
 	local hit = workspace:Raycast(origin, dir * def.range, tracerParams)
 	local to = if hit then hit.Position else origin + dir * def.range
-	local m = muzzle()
+	-- v1.2 fix: in first person the character's gun sits at the camera, so a flash there filled half the screen.
+	-- Use the first-person proxy's barrel tip instead, with a flash and tracer scaled to the proxy (presentation only).
+	local fpMuzzle = VM and VM.Muzzle and VM.Muzzle()
+	local m = fpMuzzle or muzzle()
 	if m then
-		tracer(m, to, def.fx.tracer, 0.12)
-		Fx.Play(Enum.PartType.Ball, CFrame.new(m), Color3.fromRGB(255, 230, 160), Vector3.one * 0.6 * def.fx.flash, Vector3.one * 1.2 * def.fx.flash, 0.05, 0.1, 1)
+		local k = if fpMuzzle then 0.18 else 1
+		tracer(m, to, def.fx.tracer, if fpMuzzle then 0.05 else 0.12)
+		Fx.Play(Enum.PartType.Ball, CFrame.new(m), Color3.fromRGB(255, 230, 160), Vector3.one * 0.6 * def.fx.flash * k, Vector3.one * 1.2 * def.fx.flash * k, 0.05, 0.1, 1)
 	end
 	Fx.Sound("throw", nil, def.fx.sound / 1.7)
 end
@@ -875,10 +879,26 @@ function C.Start(deps)
 		trigger = false
 		setAds(false)
 	end)
-	player.CharacterAdded:Connect(function()
+	-- v1.2 fix (leftover test): dying while ADS kept the ADS zoom, the held trigger and the first-person proxy on
+	-- screen for the whole respawn wait. Death now ends them at once, like a class switch does.
+	local function onDeath(c: Model)
+		local h = c:WaitForChild("Humanoid", 5)
+		if h and h:IsA("Humanoid") then
+			h.Died:Connect(function()
+				trigger = false
+				setAds(false)
+				recoilClear()
+			end)
+		end
+	end
+	if player.Character then
+		task.spawn(onDeath, player.Character)
+	end
+	player.CharacterAdded:Connect(function(c)
 		trigger = false
 		ads = false
 		recoilClear()
+		task.spawn(onDeath, c)
 	end)
 	-- v1.1: a class / weapon switch ends the spray: no carried climb, kick or proxy jolt into the new weapon
 	player:GetAttributeChangedSignal("CC_Weapon"):Connect(function()

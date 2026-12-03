@@ -375,3 +375,53 @@ The on-screen label did not appear in the capture.
 - **CCKit:** slam grounded band (feet vs feet).
 
 Grapple, slide, dash, damage, HP, RPM, magazines, stun 2 s / immunity, Glitch off, Jump Pad height, Mine 125 and explosive caps were not changed.
+
+## 9. v1.2: comprehensive gameplay testing and recorded visual review (2026-12-02)
+
+Status: **STOPPED for owner + ChatGPT review.** Draft PR #27 stays draft. Nothing merged.
+
+### 9.1 What was done
+
+- **Recordings.** All three classes were recorded in Studio Play (solo):
+  - weapons, specializations, gadgets, recoil and movement interactions;
+  - five H.264 videos: VIDEO_01 Light, 02 Medium, 03 Heavy, 04 Recoil comparison, 05 Ability interactions.
+- **Multiplayer.** VIDEO_06 is deferred to the end on owner instruction. See the evidence package.
+- **Evidence package.** `WORLD_EXE_ClassCombat_v12_VisualReview/` (outside the repo):
+  - README_FIRST.md, TEST_RESULTS.md, RECOIL_COMPARISON.md;
+  - the videos and SHA256SUMS.txt.
+
+### 9.2 Defects fixed (presentation / timing only; no balance values touched)
+
+| # | Defect (reproduced, recorded before + after) | Fix | File |
+|---|---|---|---|
+| 1 | First-person muzzle flash spawned at the third-person gun (at the camera), covering about half the screen each shot | Flash and tracer start at the FP proxy's barrel tip, scaled to the proxy | `CCClient.luau`, `CCViewModel.luau` (`VM.Muzzle`) |
+| 2 | Airborne slam pressed about 0.1 s after stepping off a ledge was refused by the server (`too_low`: the replicated position still read grounded) | The server re-checks up to 4 × 0.05 s before refusing; the same airborne + height rule decides | `CCKit.luau` (`rampage`, slam branch) |
+| 3 | Dying while ADS + firing kept the ADS zoom, the held trigger and the FP proxy on screen for the whole respawn wait | On `Humanoid.Died`: trigger off, ADS off, recoil cleared; the proxy is hidden while dead | `CCClient.luau`, `CCViewModel.luau` |
+
+### 9.3 Known issues 1–9: outcome
+
+| # | Issue | Outcome |
+|---|---|---|
+| 1 | Shockwave pushes crates equally | Confirmed as written. A fixed +60 st/s change: a 6-stud crate (mass 76) and a 1.5-stud crate (mass 1) both moved about 22.5 studs. Owner decision; not changed. |
+| 2 | Slam knockback across elevations | Damage band works: the ledge dummy took no damage. Knockback still has no height band (8c). Owner decision; not changed. |
+| 3 | Stun damage-immunity communication | Works as designed: IMMUNE markers during the 2 s window, then damage lands. Owner decision. |
+| 4 | Jump Pad ~22-stud rise | Confirmed: peak root y 25.0. The 20-stud ledge is reachable; 35 and 50 are not. Tuning; not changed. |
+| 5 | SMG horizontal wander | About 1.25° slow deterministic wander in a 1.8 s ADS spray (v1: 0.15°). Owner decision. |
+| 6 | LMG first-shot kick | 5-shot ADS burst climbs 1.52°; a 3 s spray climbs 3.56° (v1: 4.41°). Owner decision. |
+| 7 | Proxy gun obscuring targets | Visible in VIDEO_04. Temporary proxy; noted for the final models. |
+| 8 | Manual sprint dip | Not reproduced with real key events (W + LeftShift through Studio input): 22.0 st/s held for 241 frames, minimum 21.6. The v1.1 dip was a scripted-input artefact. |
+| 9 | Leftovers after switch / reload / death / respawn | Switch and reload: clean. Death: defect 3 above, fixed. Respawn: clean. |
+
+### 9.4 Place, parity, backups
+
+| Item | Value |
+|---|---|
+| Place | `C:\WORLD.EXE-Art\CoreRound\ClassCombat\place\WorldEXE_CoreRound_ClassCombat_v1.rbxlx` |
+| SHA-256 | `9094d48a64e1df4e39a12e0db5026c1fc43352293cfd280d34f9c624bf6f1a03`, 5,244,580 bytes |
+| Script parity (`cr_40_verify_saved.js`) | **43 / 43 OK**, no extra scripts |
+| v1.1 checkpoint (kept) | `backup\ClassCombat_04_v11_final_f2406054_2026-12-02.rbxlx` |
+| New v1.2 checkpoint | `backup\ClassCombat_05_v12_visualreview_9094d48a_2026-12-02.rbxlx` |
+| Test fixtures / `CoreTune_*` attributes in the saved file | none (recording helpers lived only in the Play session) |
+| Protected-files check | 9 / 9 OK |
+
+Grapple, slide, dash, damage, HP, RPM, magazines, recoil tables, cooldowns and all ability tuning were not changed.
