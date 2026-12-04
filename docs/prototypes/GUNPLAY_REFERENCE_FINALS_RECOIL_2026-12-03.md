@@ -52,6 +52,8 @@ These are camera-aim numbers. Spread and bullet holes were not measured. The FIN
 
 ## Preset D "reference" (built 2026-12-03 on owner request; Gunplay Lab only, shipped values unchanged)
 
+**Saved checkpoint (code `c8c790b`):** place SHA-256 `d90098b246ace6a7fde848ebbc40c894979d039aa075c728c87a65483e758a0a`, script parity 44/44 PASSED, HttpEnabled false. Backup `ClassCombat_09_v13_presetD_d90098b2_2026-12-03.rbxlx` (same hash).
+
 Preset D is on the G panel as **D ref**. Presets A, B and C are unchanged; A still measures 3.28 / 6.71 / 5.68° up as in Phase A.
 
 What D sets:
