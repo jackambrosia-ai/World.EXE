@@ -94,7 +94,8 @@ function MoveFoundation.Get(p: Player): S
 	if not s then
 		s = {
 			class = MoveKits.DefaultClass,
-			preset = MoveKits.DefaultPreset,
+			-- Three-Class Combat Prototype v1: the class combat yard starts everyone on the owner-selected base kit
+			preset = if CoreConfig.ClassCombat() then "K" else MoveKits.DefaultPreset,
 			readyAt = 0,
 			missUntil = 0,
 			lastN = 0,

@@ -11,7 +11,19 @@ local CoreCombat = require(script.Parent:WaitForChild("CoreCombat"))
 
 local CoreDummies = {}
 
-type D = { model: Model, root: BasePart, a: Vector3?, b: Vector3?, speed: number, phase: number, label: TextLabel? }
+type D = {
+	model: Model,
+	root: BasePart,
+	a: Vector3?,
+	b: Vector3?,
+	speed: number,
+	phase: number,
+	label: TextLabel?,
+	t: number?,
+	dir: number?,
+	flipAt: number?,
+	k: number?,
+}
 local list: { D } = {}
 
 function CoreDummies.Init()
@@ -51,7 +63,57 @@ function CoreDummies.Update(dt: number)
 				d.speed = live -- live-tunable (latency test: running-speed target)
 			end
 			local span = (d.b - d.a).Magnitude
-			if span > 0.1 then
+			local pattern = d.model:GetAttribute("CR_MovePattern")
+			if typeof(pattern) == "string" and span > 0.1 then
+				-- v1.3 gunplay lab movers (test fixtures only; lab dummies carry CR_MovePattern):
+				--   "strafe": A-B with deterministic direction changes every 0.35-1.25 s (ADAD-like)
+				--   "hop":    A-B patrol plus a hop of CR_HopHeight (default 6) every CR_HopEvery s (default 1.3)
+				--   "circle": circles A at radius |B - A|
+				local tt = (d.t or 0) + dt
+				d.t = tt
+				local a, b = d.a :: Vector3, d.b :: Vector3
+				local pos: Vector3, look: Vector3
+				if pattern == "circle" then
+					local ang = tt * d.speed / span
+					pos = a + Vector3.new(math.cos(ang), 0, math.sin(ang)) * span
+					look = (a - pos) * Vector3.new(1, 0, 1)
+				else
+					if pattern == "strafe" then
+						local dir = d.dir or 1
+						if tt >= (d.flipAt or 0.8) then
+							local k = (d.k or 0) + 1
+							d.k = k
+							dir = -dir
+							d.flipAt = tt + 0.35 + 0.9 * ((math.sin(k * 12.9898) * 43758.5453) % 1)
+						end
+						d.phase = math.clamp(d.phase + dir * d.speed * dt / span, 0, 1)
+						if d.phase <= 0 then
+							dir = 1
+						elseif d.phase >= 1 then
+							dir = -1
+						end
+						d.dir = dir
+						pos = a:Lerp(b, d.phase)
+					else
+						d.phase = (d.phase + d.speed * dt / span) % 2
+						pos = a:Lerp(b, if d.phase <= 1 then d.phase else 2 - d.phase)
+					end
+					if pattern == "hop" then
+						local every = (d.model:GetAttribute("CR_HopEvery") :: number?) or 1.3
+						local hgt = (d.model:GetAttribute("CR_HopHeight") :: number?) or 6
+						local u = (tt % every) / every
+						if u < 0.6 then
+							local x = u / 0.6
+							pos += Vector3.new(0, hgt * 4 * x * (1 - x), 0)
+						end
+					end
+					local ab = (b - a).Unit
+					look = Vector3.new(ab.Z, 0, -ab.X)
+				end
+				if look.Magnitude > 1e-3 then
+					d.model:PivotTo(CFrame.lookAt(pos, pos + look.Unit))
+				end
+			elseif span > 0.1 then
 				d.phase = (d.phase + d.speed * dt / span) % 2
 				local f = if d.phase <= 1 then d.phase else 2 - d.phase
 				local pos = d.a:Lerp(d.b, f)

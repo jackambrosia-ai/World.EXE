@@ -36,7 +36,7 @@ type Handlers = {
 	crouch: (boolean) -> (),
 	crouchToggle: () -> (),
 	ability: () -> (),
-	gadget: (number) -> (),
+	gadget: (number, boolean?) -> (), -- (slot, down); release events added for Remote Detonator hold (Class Combat v1)
 	camera: () -> (),
 	panel: () -> (),
 }
@@ -86,14 +86,18 @@ function MoveInput.Start(h: Handlers)
 
 	ContextActionService:BindActionAtPriority("MF_Gadget1", function(_, state)
 		if state == Enum.UserInputState.Begin then
-			h.gadget(1)
+			h.gadget(1, true)
+		elseif state == Enum.UserInputState.End then
+			h.gadget(1, false)
 		end
 		return Enum.ContextActionResult.Sink
 	end, true, PRIORITY, Enum.KeyCode.E, Enum.KeyCode.ButtonL1)
 
 	ContextActionService:BindActionAtPriority("MF_Gadget2", function(_, state)
 		if state == Enum.UserInputState.Begin then
-			h.gadget(2)
+			h.gadget(2, true)
+		elseif state == Enum.UserInputState.End then
+			h.gadget(2, false)
 		end
 		return Enum.ContextActionResult.Sink
 	end, true, PRIORITY, Enum.KeyCode.F, Enum.KeyCode.ButtonR1)

@@ -124,7 +124,21 @@ local SOUNDS = {
 	land_hard = { "rbxasset://sounds/action_jump_land.mp3", 0.9, 0.55 },
 	-- Step 1D: Power Slide Jump launch (deeper, louder jump)
 	power_jump = { "rbxasset://sounds/action_jump.mp3", 0.72, 0.75 },
+	-- Three-Class Combat Prototype v1 (built-in placeholders only; no uploads)
+	rampage = { "rbxasset://sounds/action_jump.mp3", 0.55, 0.8 },
+	boom = { "rbxasset://sounds/impact_explosion_03.mp3", 0.9, 0.9 },
+	boom_small = { "rbxasset://sounds/impact_explosion_03.mp3", 1.25, 0.6 },
+	shockwave = { "rbxasset://sounds/impact_explosion_03.mp3", 0.6, 0.7 },
+	reload = { "rbxasset://sounds/switch.wav", 1.0, 0.5 },
+	empty = { "rbxasset://sounds/switch.wav", 1.8, 0.4 },
+	beep = { "rbxasset://sounds/electronicpingshort.wav", 1.4, 0.6 },
+	pulse = { "rbxasset://sounds/electronicpingshort.wav", 0.8, 0.5 },
+	pad = { "rbxasset://sounds/action_jump.mp3", 1.6, 0.7 },
+	zap = { "rbxasset://sounds/electronicpingshort.wav", 2.4, 0.7 },
+	place = { "rbxasset://sounds/action_jump_land.mp3", 1.6, 0.5 },
+	kill = { "rbxasset://sounds/volume_slider.ogg", 0.9, 1.0 },
 }
+Fx.Play = play -- Three-Class Combat: the same pooled animated parts for its effects
 
 -- pitch: optional multiplier on the sound's base playback speed (charge ticks rise in pitch)
 function Fx.Sound(name: string, at: Vector3?, pitch: number?)

@@ -36,6 +36,18 @@ MoveKits.Items = {
 	jump_pad = { id = "jump_pad", name = "Jump Pad (placeholder)", kind = "gadget", classes = { "Medium" }, placeholder = true },
 	barrier = { id = "barrier", name = "Barrier (placeholder)", kind = "gadget", classes = { "Heavy" }, placeholder = true },
 	breach = { id = "breach", name = "Breach Charge (placeholder)", kind = "gadget", classes = { "Heavy" }, placeholder = true },
+	-- Three-Class Combat Prototype v1 (2026-12-02): the owner-selected base kits (preset "K"; behaviour in ClassCombat /
+	-- CCKit, tuning in ClassKit). Used only where Workspace.WORLD_EXE_ClassCombat is set.
+	smg = { id = "smg", name = "SMG", kind = "weapon", classes = { "Light" }, placeholder = false },
+	ar = { id = "ar", name = "AR", kind = "weapon", classes = { "Medium" }, placeholder = false },
+	lmg = { id = "lmg", name = "LMG", kind = "weapon", classes = { "Heavy" }, placeholder = false },
+	shockwave = { id = "shockwave", name = "Shockwave", kind = "ability", classes = { "Medium" }, placeholder = false },
+	rampage = { id = "rampage", name = "Rampage", kind = "ability", classes = { "Heavy" }, placeholder = false },
+	stun_gun = { id = "stun_gun", name = "Stun Gun", kind = "gadget", classes = { "Light" }, placeholder = false },
+	remote_det = { id = "remote_det", name = "Remote Detonators", kind = "gadget", classes = { "Light" }, placeholder = false },
+	tracking_grenade = { id = "tracking_grenade", name = "Tracking Grenade", kind = "gadget", classes = { "Medium" }, placeholder = false },
+	explosive_mine = { id = "explosive_mine", name = "Explosive Mine", kind = "gadget", classes = { "Heavy" }, placeholder = false },
+	rpg = { id = "rpg", name = "RPG", kind = "gadget", classes = { "Heavy" }, placeholder = false },
 } :: { [string]: Item }
 
 export type Preset = { id: string, class: string, weapon: string, ability: string, gadgets: { string } }
@@ -55,6 +67,12 @@ MoveKits.Presets = {
 		B = { id = "B", class = "Heavy", weapon = "heavy_hammer", ability = "dash", gadgets = { "breach", "barrier" } },
 	},
 } :: { [string]: { [string]: Preset } }
+
+-- Three-Class Combat Prototype v1: the owner-selected base kit of each class (preset "K"). The jump pad keeps the
+-- existing id (now a real gadget there); Medium K has no Dash (one specialization per kit).
+MoveKits.Presets.Light.K = { id = "K", class = "Light", weapon = "smg", ability = "grapple", gadgets = { "stun_gun", "remote_det" } }
+MoveKits.Presets.Medium.K = { id = "K", class = "Medium", weapon = "ar", ability = "shockwave", gadgets = { "jump_pad", "tracking_grenade" } }
+MoveKits.Presets.Heavy.K = { id = "K", class = "Heavy", weapon = "lmg", ability = "rampage", gadgets = { "explosive_mine", "rpg" } }
 
 MoveKits.DefaultClass = "Light"
 MoveKits.DefaultPreset = "A"

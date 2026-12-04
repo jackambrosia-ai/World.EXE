@@ -34,6 +34,8 @@ local CoreDummies = require(script.Parent:WaitForChild("CoreDummies"))
 -- grapple speed caps apply (the Core Round test yard is unchanged)
 local FOUNDATION = CoreConfig.Foundation()
 local MoveFoundation = require(script.Parent:WaitForChild("MoveFoundation"))
+-- Three-Class Combat Prototype v1: weapons, specializations, gadgets, health, destruction (class combat yard only)
+local ClassCombat = require(script.Parent:WaitForChild("ClassCombat"))
 
 local Request = CoreNet.Request()
 local Event = CoreNet.Event()
@@ -136,10 +138,12 @@ local function onCharacter(p: Player, c: Model)
 	CoreMove.Get(p)
 	if FOUNDATION then
 		MoveFoundation.OnCharacter(p, c)
+		ClassCombat.OnCharacter(p, c)
 	end
 	hum.Died:Connect(function()
 		if FOUNDATION then
 			MoveFoundation.OnDied(p)
+			ClassCombat.OnDied(p)
 		end
 		CoreDisc.Clear(c)
 		CoreCombat.Unregister(c)
@@ -162,6 +166,7 @@ end
 local function onPlayer(p: Player)
 	if FOUNDATION then
 		MoveFoundation.OnPlayerAdded(p) -- Studio test host = the first player (dev switches)
+		ClassCombat.OnPlayerAdded(p)
 	end
 	if not p.Team then
 		assignTeam(p)
@@ -188,6 +193,7 @@ Players.PlayerRemoving:Connect(function(p)
 	net[p] = nil
 	if FOUNDATION then
 		MoveFoundation.OnLeave(p)
+		ClassCombat.OnLeave(p)
 	end
 	logEvent({ kind = "left", player = p.Name })
 end)
@@ -215,7 +221,20 @@ if FOUNDATION then
 		latency = oneWay,
 		stunned = function(p: Player): boolean
 			local c = p.Character
-			return c ~= nil and CoreCombat.IsStunned(c)
+			-- Three-Class Combat: a disrupted player (Stun Gun / Shockwave Glitch) cannot use the grapple either
+			return c ~= nil and (CoreCombat.IsStunned(c) or ClassCombat.DisruptedPlayer(p))
+		end,
+	})
+	ClassCombat.Init({
+		log = logEvent,
+		latency = function(p: Player): number
+			return (rewindLatency(p))
+		end,
+		fireAll = function(kind: string, data: any)
+			Event:FireAllClients(kind, data)
+		end,
+		fireTo = function(p: Player, kind: string, data: any)
+			Event:FireClient(p, kind, data)
 		end,
 	})
 	if RunService:IsStudio() then
@@ -230,6 +249,14 @@ if FOUNDATION then
 			return "unknown"
 		end
 		bf.Parent = ServerStorage
+		if ClassCombat.Enabled() then
+			local cbf = Instance.new("BindableFunction")
+			cbf.Name = "ClassCombatTest"
+			cbf.OnInvoke = function(op: string, a1: any, a2: any, a3: any)
+				return ClassCombat.Test(op, a1, a2, a3)
+			end
+			cbf.Parent = ServerStorage
+		end
 	end
 end
 
@@ -248,6 +275,11 @@ Request.OnServerEvent:Connect(function(p: Player, op: any, payload: any)
 			n.samples += 1
 			p:SetAttribute("CR_RTT", math.floor(n.rtt * 1000 + 0.5))
 		end
+		return
+	end
+	-- Three-Class Combat: cc_* requests have their own rate limits (weapon cadence would drain the generic bucket)
+	if FOUNDATION and string.sub(op, 1, 3) == "cc_" then
+		ClassCombat.Handle(p, op, payload)
 		return
 	end
 	if not allow(p) then
@@ -474,6 +506,16 @@ local function monitorMovement(dt: number)
 				cap = math.max(cap, CoreConfig.Tune("Net", "SpeedCapGrapple"))
 				vcap = math.max(vcap, CoreConfig.Tune("Net", "VerticalCapGrapple"))
 			end
+			-- Three-Class Combat: server-opened windows (jump pad launch, knockback, Rampage charge / slam)
+			if FOUNDATION then
+				local hc, vc = ClassCombat.SpeedWindow(p)
+				if hc then
+					cap = math.max(cap, hc)
+				end
+				if vc then
+					vcap = math.max(vcap, vc)
+				end
+			end
 			if v.Y > vcap and t - (m.vflagged or 0) > 1 then
 				m.vflagged = t
 				logEvent({ kind = "vertical_violation", player = p.Name, vy = v.Y, cap = vcap, state = e.moveState })
@@ -522,6 +564,7 @@ RunService.Heartbeat:Connect(function(dt)
 	CoreMove.Update()
 	if FOUNDATION then
 		MoveFoundation.Update()
+		ClassCombat.Update(dt)
 	end
 	CoreCombat.Update(dt)
 	CoreDisc.Step(dt)

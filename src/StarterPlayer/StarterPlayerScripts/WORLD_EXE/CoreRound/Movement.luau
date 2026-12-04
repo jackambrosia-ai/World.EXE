@@ -74,6 +74,24 @@ function Movement.SetProviders(base: () -> number, super: () -> boolean, fov: ((
 	end
 end
 
+-- Three-Class Combat Prototype v1 hooks (defaults keep the movement yard unchanged):
+--   adsFov: an absolute FOV while aiming down sights (nil = not aiming); Movement stays the only FOV writer
+--   burstEnd: told when an EXTERNAL burst (Rampage) ends, with its reason and request number
+--   breakable: is this part an intact authored breakable (Rampage drives through it instead of stopping)
+local adsFov: () -> number? = function()
+	return nil
+end
+local burstEnd: (kind: string, reason: string, n: number) -> () = function(_k, _r, _n) end
+local isBreakable: (inst: Instance) -> boolean = function(_i)
+	return false
+end
+function Movement.SetCombatHooks(h: { adsFov: () -> number?, burstEnd: (string, string, number) -> (), breakable: (Instance) -> boolean })
+	adsFov = h.adsFov
+	burstEnd = h.burstEnd
+	isBreakable = h.breakable
+end
+local EXTERNAL = { rampage = true }
+
 -- diagnostics (test kit / HUD)
 Movement.Log = {} :: { { [string]: any } }
 local function note(entry: { [string]: any })
@@ -166,6 +184,9 @@ local function endBurst(reason: string, slip: boolean)
 	b.lv:Destroy()
 	b.att:Destroy()
 	MoveState.Release(b.kind)
+	if EXTERNAL[b.kind] then
+		burstEnd(b.kind, reason, b.n)
+	end
 	if hrp then
 		local endPos = hrp.Position
 		note({ kind = b.kind .. "_end", reason = reason, dist = (Vector3.new(endPos.X, 0, endPos.Z) - Vector3.new(b.startPos.X, 0, b.startPos.Z)).Magnitude, secs = os.clock() - b.t0 })
@@ -268,6 +289,29 @@ function Movement.Press(): string
 	return "dash"
 end
 
+-- Three-Class Combat: an EXTERNAL burst (Rampage charge) driven by the same writer as the dash (same obstacle guard,
+-- trip guard and MoveState ownership). Steers toward the move input at turnRate; drives through intact authored
+-- breakables (the SERVER breaks them); any other wall ends it like a blocked dash. No charge is spent here.
+local extTurn = 0
+function Movement.ExternalBurst(kind: string, dir: Vector3, speed: number, seconds: number, turnRate: number, n: number): boolean
+	local hum, hrp = parts()
+	if not hum or not hrp or hum.Health <= 0 or not EXTERNAL[kind] then
+		return false
+	end
+	if burst and not EXTERNAL[burst.kind] then
+		endBurst("external", false)
+	end
+	extTurn = turnRate
+	startBurst(kind, dir, speed, seconds, n)
+	return burst ~= nil and burst.kind == kind
+end
+
+function Movement.EndExternal(kind: string, reason: string)
+	if burst and burst.kind == kind then
+		endBurst(reason, false)
+	end
+end
+
 -- the server refused a burst: stop it now and trust the server's charge count
 function Movement.OnReject(op: string, why: string?)
 	note({ kind = "reject", op = op, why = why })
@@ -321,6 +365,33 @@ end
 
 function Movement.GrappleCarry(): number
 	return gc.v
+end
+
+-- Three-Class Combat: a one-off velocity change commanded by the server (knockback, jump pad launch, slam drive).
+-- Written once (like the dash slip); horizontal speed above the run speed is then carried by the same eased carry as
+-- the grapple exit (cleared by input reversal, landing without input, another owner, stun or respawn).
+function Movement.Impulse(vel: Vector3, carrySeconds: number, why: string)
+	local hum, hrp = parts()
+	if not hum or not hrp or hum.Health <= 0 then
+		return
+	end
+	if burst and not EXTERNAL[burst.kind] then
+		endBurst("impulse", false)
+	end
+	if vel.Y > 1 then
+		hum:ChangeState(Enum.HumanoidStateType.Freefall) -- leave the ground state so the lift is not cancelled
+	end
+	hrp.AssemblyLinearVelocity = vel
+	local h = Vector3.new(vel.X, 0, vel.Z)
+	local base = baseFn()
+	if h.Magnitude > base + 0.5 and carrySeconds > 0 then
+		gc.v = h.Magnitude
+		gc.floor = base
+		gc.rate = (gc.v - base) / carrySeconds
+		gc.dir = h.Unit
+		gc.t0 = os.clock()
+	end
+	note({ kind = "impulse", why = why, h = h.Magnitude, up = vel.Y })
 end
 
 -- wall-run hand-off (WallRun deps)
@@ -403,7 +474,15 @@ function Movement.Start(deps: { send: (string, { [string]: any }) -> (), stunned
 		local along = b.dir - n * b.dir:Dot(n)
 		local keep = along.Magnitude
 		note({ kind = b.kind .. "_obstacle", keep = keep, hit = res.Instance.Name })
-		if b.kind == "super" and tune("SuperKeepOnObstacle") >= 0.5 then
+		if EXTERNAL[b.kind] and isBreakable(res.Instance) then
+			-- Rampage into an intact authored breakable: keep heading and speed; only this step's speed into the face is
+			-- removed (no launch). The server breaks it (CCKit rampageStep) and its collision turns off.
+			local v = hrp.AssemblyLinearVelocity
+			local into = Vector3.new(v.X, 0, v.Z):Dot(n)
+			if into < 0 then
+				hrp.AssemblyLinearVelocity = v - n * into * 0.5
+			end
+		elseif b.kind == "super" and tune("SuperKeepOnObstacle") >= 0.5 then
 			-- Movement test (owner 2026-11-24): a Super Dash is not cancelled by an obstacle. For THIS physics step only
 			-- the speed into the surface is removed (still no push into the wall, so no launch); the burst, its timer
 			-- and its speed stay, so you slide along the face or steer / reverse away and carry on at full speed.
@@ -452,10 +531,22 @@ function Movement.Start(deps: { send: (string, { [string]: any }) -> (), stunned
 				b.att:Destroy()
 				setTrip(true)
 				note({ kind = b.kind .. "_end", reason = "handover", secs = t - b.t0 })
+				if EXTERNAL[b.kind] then
+					burstEnd(b.kind, "handover", b.n)
+				end
 			elseif stunned or hum.Health <= 0 then
 				endBurst("stunned", false)
 			elseif t >= b.until_ then
 				endBurst("time", true)
+			elseif EXTERNAL[b.kind] then
+				-- Rampage steering: toward the move input at a limited turn rate (no instant reversal)
+				local want = wantDir(hum)
+				local ang = math.acos(math.clamp(b.dir:Dot(want), -1, 1))
+				if ang > 1e-3 and hum.MoveDirection.Magnitude > 0.1 then
+					local k = math.min(1, extTurn * dt / ang)
+					b.dir = CoreGeom.Flat(b.dir:Lerp(want, k)) or b.dir
+				end
+				b.lv.PlaneVelocity = Vector2.new(b.dir.X, b.dir.Z) * b.speed * b.keep
 			elseif b.kind == "super" then
 				local want = wantDir(hum)
 				local cur = b.dir
@@ -584,6 +675,11 @@ function Movement.Start(deps: { send: (string, { [string]: any }) -> (), stunned
 		local hsNow = Vector3.new(hrp.AssemblyLinearVelocity.X, 0, hrp.AssemblyLinearVelocity.Z).Magnitude
 		local speedFov = math.clamp((hsNow - base) * tune("SpeedFovPerStud"), 0, tune("SpeedFovMax"))
 		local target = tune("FovBase") + ((if burst and burst.kind == "super" then tune("FovSuper") elseif burst then tune("FovDash") else 0) + speedFov + fovExtra()) * k
+		local ads = adsFov()
+		if ads then
+			target = ads -- Three-Class Combat: aiming down sights sets the view (eased faster)
+			fov += (target - fov) * math.min(1, dt * 18)
+		end
 		fov += (target - fov) * math.min(1, dt * 10)
 		cam.FieldOfView = fov
 	end)
