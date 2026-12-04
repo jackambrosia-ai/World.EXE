@@ -59,6 +59,12 @@ end
 -- stays in the aim and recovers part-way after a pause)
 local offP, velP, offY, velY = 0, 0, 0, 0
 local pendP, pendY, owedP = 0, 0, 0
+-- v1.3 (Gunplay Lab preset D, opt-in per weapon through recoil flags; shipped tables leave both off so behaviour is
+-- unchanged): owedY = sideways climb to give back on release (rc.recoverYaw); rc.compensate = the player's own counter
+-- mouse movement cancels owed recoil, so recovery returns only what the player did NOT pull back (no drop below target
+-- after a controlled spray). lastP / lastY = camera pitch / yaw at the end of the previous recoil pre-step.
+local owedY = 0
+local lastP, lastY = nil, nil
 local applied = CFrame.new()
 local lastShotT, lastRecT = -10, nil
 local patIndex, patLastT, patDef = 0, -10, nil
@@ -98,6 +104,10 @@ local function recoilShot(def)
 	pendP += step[1] * k
 	pendY += -step[2] * k
 	owedP = math.min(owedP + step[1] * k * (rc.recover or 0.75), rc.owedCap or 6)
+	if rc.recoverYaw then
+		local cap = rc.owedCap or 6
+		owedY = math.clamp(owedY - step[2] * k * (rc.recover or 0.75), -cap, cap)
+	end
 	lastShotT = t
 	if VM then
 		VM.Shot(def)
@@ -139,6 +149,7 @@ end
 local function recoilClear()
 	offP, velP, offY, velY = 0, 0, 0, 0
 	pendP, pendY, owedP = 0, 0, 0
+	owedY, lastP, lastY = 0, nil, nil
 	local cam = workspace.CurrentCamera
 	cam.CFrame = cam.CFrame * applied:Inverse() -- take the current kick out once instead of leaving it baked in
 	applied = CFrame.new()
@@ -945,20 +956,43 @@ function C.Start(deps)
 		local cam = workspace.CurrentCamera
 		cam.CFrame = cam.CFrame * applied:Inverse()
 		applied = CFrame.new()
+		-- v1.3 compensation: camera movement since the end of the last pre-step is the player's (mouse / camera module);
+		-- movement against the owed direction cancels that much owed recoil
+		if rc.compensate and lastP and (owedP > 0 or owedY ~= 0) then
+			local p, y = cam.CFrame:ToOrientation()
+			local dp = math.deg(p - lastP)
+			local dy = math.deg((y - lastY + math.pi) % (2 * math.pi) - math.pi)
+			if dp < 0 and owedP > 0 then
+				owedP = math.max(0, owedP + dp)
+			end
+			if owedY > 0 and dy < 0 then
+				owedY = math.max(0, owedY + dy)
+			elseif owedY < 0 and dy > 0 then
+				owedY = math.min(0, owedY + dy)
+			end
+		end
 		if pendP ~= 0 or pendY ~= 0 then
 			cam.CFrame = cam.CFrame * CFrame.Angles(math.rad(pendP), 0, 0)
 			cam.CFrame = CFrame.Angles(0, math.rad(pendY), 0) * (cam.CFrame - cam.CFrame.Position) + cam.CFrame.Position
 			pendP, pendY = 0, 0
 		end
 		local t = os.clock()
-		if owedP > 0 and t - lastShotT > rc.recoverDelay then
-			local step = math.min(owedP, rc.recoverRate * (t - (lastRecT or t)))
-			owedP -= step
-			if step > 0 then
-				cam.CFrame = cam.CFrame * CFrame.Angles(math.rad(-step), 0, 0)
+		if (owedP > 0 or owedY ~= 0) and t - lastShotT > rc.recoverDelay then
+			-- one step along the owed (pitch, yaw) vector; with owedY = 0 this is the original pitch-only recovery
+			local mag = math.sqrt(owedP * owedP + owedY * owedY)
+			local len = math.min(mag, rc.recoverRate * (t - (lastRecT or t)))
+			if len > 0 and mag > 0 then
+				local sp, sy = owedP * len / mag, owedY * len / mag
+				owedP -= sp
+				owedY -= sy
+				cam.CFrame = cam.CFrame * CFrame.Angles(math.rad(-sp), 0, 0)
+				if sy ~= 0 then
+					cam.CFrame = CFrame.Angles(0, math.rad(-sy), 0) * (cam.CFrame - cam.CFrame.Position) + cam.CFrame.Position
+				end
 			end
 		end
 		lastRecT = t
+		lastP, lastY = cam.CFrame:ToOrientation()
 	end)
 	RunService:BindToRenderStep("CC_Recoil", Enum.RenderPriority.Camera.Value + 2, function(dt)
 		local w = math.max(1, rc.returnRate)
@@ -1019,7 +1053,7 @@ end
 -- v1.3 gunplay lab (CCGunLab): read-only state + an optional event hook ("shot" / "hit"); no outcome is decided here
 C.LabHook = nil :: ((string, any) -> ())?
 function C.LabState()
-	return { def = weaponDef(), ads = ads, adsW = adsW, trigger = trigger, vm = VM, owed = owedP, patIndex = patIndex }
+	return { def = weaponDef(), ads = ads, adsW = adsW, trigger = trigger, vm = VM, owed = owedP, owedY = owedY, patIndex = patIndex }
 end
 C.RecoilClear = function()
 	recoilClear()

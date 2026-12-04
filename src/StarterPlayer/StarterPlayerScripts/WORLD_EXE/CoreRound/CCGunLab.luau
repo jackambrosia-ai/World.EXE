@@ -51,8 +51,60 @@ local function defaults(id)
 		recover = b.recoil.recover or 0.75, recoverRate = b.recoil.recoverRate, recoverDelay = b.recoil.recoverDelay,
 		returnRate = b.recoil.returnRate, adsScale = b.recoil.adsScale, hipScale = b.recoil.hipScale,
 		adsSeconds = b.adsSeconds, adsFov = b.adsFov,
+		owedCap = b.recoil.owedCap or 6, compensate = false, recoverYaw = false, pattern = nil,
 	}
 end
+
+-- (recoverDelay must exceed the shot interval, SMG 0.067 s / AR 0.12 s, or recovery eats the climb between shots)
+-- preset D "reference": patterns rebuilt from the owner's uncontrolled-spray clip of THE FINALS (2026-12-03, docs/
+-- prototypes/GUNPLAY_REFERENCE_FINALS_RECOIL_2026-12-03.md). Points are (round, cumulative ADS degrees) read off the
+-- measured camera curves (round = time x rounds per second, about one round earlier than the clip timing, which matched the
+-- measured Studio curves best); the per-shot steps are the differences of a linear
+-- interpolation. Up = climb, right = yaw to the right.
+local function curve(points, n)
+	local function at(x)
+		for i = 2, #points do
+			local a, b = points[i - 1], points[i]
+			if x <= b[1] then
+				return a[2] + (b[2] - a[2]) * (x - a[1]) / (b[1] - a[1])
+			end
+		end
+		return points[#points][2]
+	end
+	local out = {}
+	for i = 1, n do
+		out[i] = at(i) - at(i - 1)
+	end
+	return out
+end
+local function refPattern(up, right, n)
+	local u, r = curve(up, n), curve(right, n)
+	local p = {}
+	for i = 1, n do
+		p[i] = { u[i], r[i] }
+	end
+	return p
+end
+local REF = {
+	-- XP-54 (15 rounds/s): steep to ~round 22, then flat; ~5 deg right by round 22
+	smg = {
+		pattern = refPattern({ { 0, 0 }, { 3, 2.8 }, { 7.5, 6.3 }, { 12, 8.6 }, { 16.5, 9.8 }, { 21, 10.6 }, { 34, 10.8 } },
+			{ { 0, 0 }, { 3, 0.25 }, { 7.5, 1.5 }, { 12, 3.1 }, { 16.5, 4.4 }, { 21, 5.2 }, { 34, 5.4 } }, 34),
+		recover = 1, recoverRate = 24, recoverDelay = 0.10, owedCap = 14, compensate = true, recoverYaw = true,
+	},
+	-- FCAR (8.3 rounds/s): steep to ~round 13, slow after; ~3 deg right
+	ar = {
+		pattern = refPattern({ { 0, 0 }, { 2, 2.4 }, { 4.5, 5.1 }, { 7, 7.6 }, { 9.5, 8.85 }, { 12, 9.7 }, { 14.5, 9.85 }, { 17, 10.5 }, { 20, 10.6 } },
+			{ { 0, 0 }, { 2, 0 }, { 4.5, 1.1 }, { 7, 2.55 }, { 9.5, 2.75 }, { 12, 2.8 }, { 14.5, 3.05 }, { 17, 3.35 }, { 20, 3.4 } }, 20),
+		recover = 1, recoverRate = 24, recoverDelay = 0.16, owedCap = 14, compensate = true, recoverYaw = true,
+	},
+	-- M60 (10 rounds/s): ~5 deg in the first ~10 rounds, slow creep to ~10 deg; early ~2.5 deg jump right; NO return
+	lmg = {
+		pattern = refPattern({ { 0, 0 }, { 2, 1.5 }, { 5, 4.0 }, { 8, 5.1 }, { 11, 5.7 }, { 14, 7.0 }, { 17, 7.7 }, { 23, 8.2 }, { 32, 8.9 }, { 44, 9.4 }, { 70, 10.2 } },
+			{ { 0, 0 }, { 2, 2.4 }, { 5, 2.8 }, { 11, 3.4 }, { 70, 4.0 } }, 70),
+		recover = 0, compensate = true, recoverYaw = false,
+	},
+}
 
 -- comparison presets (STARTING POINTS for the owner's A/B, not recommendations; A = the shipped v1.2a values)
 --   B "learnable": less automatic recovery and a lighter random jolt, so the fixed pattern is what moves the aim and the
@@ -74,6 +126,13 @@ local PRESETS = {
 		s.kick, s.recover, s.recoverRate, s.recoverDelay = 1.1, 0.95, s.recoverRate * 1.6, math.max(0.06, s.recoverDelay * 0.7)
 		return s, false
 	end,
+	D = function(id)
+		local s = defaults(id)
+		for k, v in REF[id] do
+			s[k] = v
+		end
+		return s, false
+	end,
 }
 local presetName = {}
 
@@ -89,8 +148,11 @@ local function apply(id)
 	r.returnRate = s.returnRate
 	r.adsScale = s.adsScale
 	r.hipScale = s.hipScale
+	r.owedCap = s.owedCap
+	r.compensate = s.compensate or nil
+	r.recoverYaw = s.recoverYaw or nil
 	local pat = {}
-	for i, step in b.recoil.pattern do
+	for i, step in s.pattern or b.recoil.pattern do
 		pat[i] = { step[1] * s.climb, step[2] * s.horiz }
 	end
 	r.pattern = pat
@@ -203,7 +265,7 @@ local function onLab(kind: string, e)
 end
 
 ---------------------------------------------------------------------------------------------------------- panel
-local gui, valueLabels, readout, presetButtons, sensB, dotsB, printBox
+local gui, valueLabels, readout, presetButtons, sensB, dotsB, printBox, flagButtons
 local ROWS = {
 	{ "CAMERA RECOIL" },
 	{ "climb", "Climb (vertical pattern) x", 0.1, 0, 3 },
@@ -213,6 +275,7 @@ local ROWS = {
 	{ "recover", "Auto-recovery (0 = none)", 0.05, 0, 1 },
 	{ "recoverRate", "Recovery speed deg/s", 0.5, 0.5, 40 },
 	{ "recoverDelay", "Recovery delay s", 0.02, 0, 1 },
+	{ "owedCap", "Recovery cap deg", 1, 0, 20 },
 	{ "returnRate", "Kick return speed", 2, 4, 60 },
 	{ "adsScale", "ADS recoil x", 0.05, 0, 2 },
 	{ "hipScale", "Hip recoil x", 0.05, 0, 3 },
@@ -287,6 +350,7 @@ local function printValues(id)
 		end
 	end
 	table.insert(lines, "adsSens = " .. (if adsSensMatched then "fov-matched" else "1:1"))
+	table.insert(lines, string.format("pattern = %s  pullDownCancels = %s  sidewaysReturns = %s", if s.pattern then "reference (D)" else "shipped", tostring(s.compensate == true), tostring(s.recoverYaw == true)))
 	table.insert(lines, string.format("-- shipped: recover %.2f rate %.1f delay %.2f return %d ads %.2fs fov %d", b.recoil.recover or 0.75, b.recoil.recoverRate, b.recoil.recoverDelay, b.recoil.returnRate, b.adsSeconds, b.adsFov))
 	local text = table.concat(lines, "\n")
 	print(text)
@@ -305,15 +369,16 @@ local function buildPanel()
 	mk("TextLabel", { BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 13), LayoutOrder = 0, Font = Enum.Font.Gotham, TextSize = 11, TextColor3 = Color3.fromRGB(255, 220, 140), TextXAlignment = Enum.TextXAlignment.Left, Text = "Left Alt frees the mouse to click. Changes are live and only for this test." }, frame)
 	local pr = hrow(frame, 1)
 	presetButtons = {}
-	for i, n in { "A", "B", "C" } do
-		presetButtons[n] = btn(pr, n .. (if n == "A" then " shipped" elseif n == "B" then " learnable" else " snappy"), 86, i, function()
+	local PLABEL = { A = "A shipped", B = "B learn", C = "C snappy", D = "D ref" }
+	for i, n in { "A", "B", "C", "D" } do
+		presetButtons[n] = btn(pr, PLABEL[n], 64, i, function()
 			local id = curId()
 			if id then
 				setPreset(id, n)
 			end
 		end)
 	end
-	btn(pr, "Print", 50, 9, function()
+	btn(pr, "Print", 46, 9, function()
 		local id = curId()
 		if id then
 			printValues(id)
@@ -360,6 +425,22 @@ local function buildPanel()
 		table.clear(firstHit)
 		spray.done = nil
 	end)
+	local tr2 = hrow(frame, 61)
+	local function flagBtn(key, label, order)
+		local b
+		b = btn(tr2, label, 158, order, function()
+			local id = curId()
+			if id then
+				mult[id][key] = not mult[id][key]
+				presetName[id] = "custom"
+				apply(id)
+			end
+		end)
+		flagButtons[key] = { b, label }
+	end
+	flagButtons = {}
+	flagBtn("compensate", "Pull-down cancels", 1)
+	flagBtn("recoverYaw", "Sideways returns", 2)
 	readout = mk("TextLabel", { BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 58), LayoutOrder = 70, Font = Enum.Font.Code, TextSize = 12, TextColor3 = Color3.fromRGB(230, 240, 255), TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Top, Text = "" }, frame)
 	printBox = mk("TextBox", { Visible = false, ClearTextOnFocus = false, TextEditable = false, MultiLine = true, TextWrapped = true, BackgroundColor3 = Color3.fromRGB(8, 10, 14), BorderSizePixel = 0, Size = UDim2.new(1, 0, 0, 110), LayoutOrder = 80, Font = Enum.Font.Code, TextSize = 10, TextColor3 = Color3.fromRGB(200, 230, 200), TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Top, Text = "" }, frame)
 	return title
@@ -429,6 +510,11 @@ function Lab.Start(deps)
 			b.BackgroundColor3 = if id and presetName[id] == n then Color3.fromRGB(30, 120, 150) else Color3.fromRGB(40, 48, 64)
 		end
 		sensB.Text = if adsSensMatched then "ADS sens FOV" else "ADS sens 1:1"
+		for key, fb in flagButtons do
+			local on = id and mult[id][key]
+			fb[1].Text = fb[2] .. (if on then ": on" else ": off")
+			fb[1].BackgroundColor3 = if on then Color3.fromRGB(30, 120, 150) else Color3.fromRGB(40, 48, 64)
+		end
 		dotsB.Text = if dotsOn then "Dots on" else "Dots off"
 		local accPct = if stats.shots > 0 then 100 * stats.hits / stats.shots else 0
 		local sp = spray.done
@@ -559,6 +645,9 @@ function Lab.Test(op: string, a, b)
 			end
 		end
 		out.adsSens = adsSensMatched
+		out.compensate = mult[id].compensate
+		out.recoverYaw = mult[id].recoverYaw
+		out.refPattern = mult[id].pattern ~= nil
 		out.preset = presetName[id]
 		return out
 	elseif op == "Stats" then

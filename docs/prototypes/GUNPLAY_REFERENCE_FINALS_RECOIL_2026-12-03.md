@@ -50,7 +50,58 @@ These are camera-aim numbers. Spread and bullet holes were not measured. The FIN
 - Hip-fire sprays were not measured; the hip segments include deliberate turns.
 - This is one session from one player. The game's recoil may vary by version.
 
-## Possible changes (NOT applied, owner decision)
+## Preset D "reference" (built 2026-12-03 on owner request; Gunplay Lab only, shipped values unchanged)
+
+Preset D is on the G panel as **D ref**. Presets A, B and C are unchanged; A still measures 3.28 / 6.71 / 5.68° up as in Phase A.
+
+What D sets:
+
+| | SMG | AR | LMG |
+|---|---|---|---|
+| Pattern | reference curve: 10.8° up / 5.4° right over 34 rounds, front-loaded | 10.6° up / 3.4° right over 20 rounds | 10.2° up / 4.0° right over 70 rounds, about 2.4° right in the first 2 rounds |
+| Recovery on release | 100 %, 24°/s, after 0.10 s, cap 14°, pitch **and** yaw | 100 %, 24°/s, after 0.16 s, cap 14°, pitch and yaw | none |
+| Pull-down cancels owed recoil | on | on | on (nothing is owed) |
+
+There are two new client recoil flags. Both are off in ClassKit, so shipped behaviour is unchanged, and the panel can toggle them:
+- `compensate`: the player's own counter-movement cancels owed recoil, so recovery gives back only what was not pulled down.
+- `recoverYaw`: sideways climb is also given back on release.
+
+The panel also gains a recovery cap row.
+
+The recovery delay must be longer than the shot interval (SMG 0.067 s, AR 0.12 s); otherwise recovery eats the climb between shots. A first try at 0.05 s cancelled the SMG climb entirely.
+
+### Measured in Studio (solo Play, scripted ADS sprays at the spray wall, 60 fps window)
+
+Uncontrolled spray, camera up / right in degrees (preset D values, reference in brackets):
+
+| Time | SMG | AR | LMG |
+|---|---|---|---|
+| 0.2 s | 2.8 / 0.2 (2.6–2.9) | 2.4 / 0.0 (2.2–2.6) | 1.7 / 2.4 (1.5 / 2.4) |
+| 0.5 s | 6.6 / 1.7 (6.0–6.7) | 4.6 / 0.9 (4.8–5.5) | 4.1 / 2.8 (4.3) |
+| 0.8 s | 8.6 / 3.1 (8.4–8.8) | 7.7 / 2.5 (7.5–7.8) | 5.3 / 3.1 (5.1) |
+| 1.1 s | 9.9 / 4.5 (9.7–10.1) | 8.6 / 2.7 (8.8–8.9) | 5.8 / 3.4 (5.7) |
+| 1.4 s | 10.6 / 5.2 (10.5–10.7) | 9.8 / 2.8 (9.6–9.8) | 7.2 / 3.4 (7.0) |
+| end of magazine | 10.8 / 5.4 (10.5–11 / 5–6) | 10.6 / 3.4 (10.4–10.6 / 3.0–3.4) | 10.3 / 4.0 (9.6–9.9 at 45 rounds) |
+| 1 s after release | **0.0 / 0.0** | **0.0 / 0.0** | 10.2 / 4.0 (stays) |
+
+Result: PASSED. Every checkpoint is within about 0.6° of the reference.
+
+Controlled spray (modelled pull-down aim, not a human): how far the aim ends **below** the target after release.
+
+| | SMG | AR | LMG |
+|---|---|---|---|
+| Preset A | 1.50° | 3.51° | 2.27° |
+| Preset D | **0.23°** | **0.56°** | **0.10°** |
+
+Result: PASSED. The Phase A drop below the target is mostly gone with `compensate`; what remains is the modelled aim's reaction lag. The modelled aim's error while firing is larger with D (mean SMG 1.15 / AR 0.93 / LMG 0.45° vs A 0.49 / 0.65 / 0.17°), as expected with about 2–3× more climb.
+
+Notes on these measurements:
+- The final curve values were measured by swapping the identical tables in through the existing `Recoil` test hook. The running session had the first-draft curve (one round later), and the D code path itself was measured with that draft: SMG 10.8 / 5.3, AR 10.6 / 3.4, LMG 10.3 / 4.0, with the same flags.
+- Feel is NOT TESTED; it needs the owner.
+- Hip fire is NOT TUNED: D keeps the shipped hip multipliers, so hip climb is ×1.25–1.4 of the ADS climb.
+- Spread, damage, fire rate and the gun-model kick are unchanged.
+
+## Possible changes (owner decision; items 1–3 are now available as preset D, not shipped)
 
 1. Scale the vertical pattern: SMG climb about 3×, AR about 1.5×, LMG about 1.7×. Front-load the climb so it plateaus after about 60 % of the magazine (SMG/AR), or after the first second (LMG).
 2. Add horizontal drift to the SMG pattern, about 5° right by round 20.
