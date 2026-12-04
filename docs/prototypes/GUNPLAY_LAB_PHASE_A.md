@@ -6,6 +6,8 @@
 
 **Baseline:** the SMG, AR and LMG values from v1.2a (commit `5a2aa06`). Saved place `eea4179b…`, script parity 43/43, verified before any change.
 
+**Saved checkpoint (code `89de9d0`):** place `WorldEXE_CoreRound_ClassCombat_v1.rbxlx` SHA-256 `1c28713623877818141909bb84643bd6f15fd3341ff8fe1b812bdf340fff5953`, script parity 44/44 PASSED, HttpEnabled false. Backup `ClassCombat_08_v13_phaseA_1c287136_2026-12-03.rbxlx` (same hash). Backup 07 is the untouched v1.3 start copy of `eea4179b…`.
+
 ## 1. What changed
 
 All changes are Studio test tools. No damage, fire rate, magazine, reload, spread, falloff, ability or movement value changed.
