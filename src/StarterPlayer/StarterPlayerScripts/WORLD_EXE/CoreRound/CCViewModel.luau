@@ -21,6 +21,8 @@ local shotSide = 1
 local shotN = 0
 -- part scale (layouts authored at 1.0; the sight stays at vmSightDistance, so 0.42 makes the AR holo window ~8 deg wide)
 local SCALE = 0.42
+-- v1.3 gunplay lab A/B (cosmetic only; never touches camera recoil or aim): proxy size, hip pose, kick / roll multipliers
+VM.Tune = { scale = 0.42, hipX = 0.32, hipY = -0.26, hipZ = 0.1, kick = 1, roll = 1 }
 
 local function piece(name, size, color, mat, shape)
 	local p = Instance.new("Part")
@@ -113,10 +115,10 @@ function VM.Shot(def)
 	shotSide = -shotSide
 	local e = math.exp(1)
 	local ads = d.adsW() > 0.5
-	local k = if ads then (m.adsScale or 0.8) else 1
+	local k = (if ads then (m.adsScale or 0.8) else 1) * VM.Tune.kick
 	s.vz += m.back * k * rate * e
 	s.vp += m.up * k * rate * e
-	s.vr += shotSide * (m.roll or 0) * k * rate * e
+	s.vr += shotSide * (m.roll or 0) * k * VM.Tune.roll * rate * e
 	-- sideways: alternating with a slow deterministic drift (no RNG: the same every spray)
 	local side = (m.side or 0) * (shotSide * 0.6 + math.sin(shotN * 0.9) * 0.4)
 	s.vx += side * k * rate * e
@@ -138,6 +140,11 @@ function VM.Start(deps)
 		if player.CameraMode ~= Enum.CameraMode.LockFirstPerson or not def or not d.kit() or not def.recoil.model or not hum or hum.Health <= 0 then
 			hide()
 			return
+		end
+		if VM.Tune.scale ~= SCALE then
+			SCALE = math.clamp(VM.Tune.scale, 0.2, 0.8)
+			VM.Tune.scale = SCALE
+			current = nil -- rebuild at the new size
 		end
 		if current ~= def.id or not model or not model.Parent then
 			build(def.id)
@@ -163,7 +170,7 @@ function VM.Start(deps)
 		local a = d.adsW()
 		local e = a * a * (3 - 2 * a)
 		local dist = def.vmSightDistance or 1.15
-		local hip = Vector3.new(0.32, -0.26, -dist - 0.1)
+		local hip = Vector3.new(VM.Tune.hipX, VM.Tune.hipY, -dist - VM.Tune.hipZ)
 		local adsPos = Vector3.new(0, 0, -dist)
 		local base = hip:Lerp(adsPos, e)
 		local cam = workspace.CurrentCamera.CFrame
@@ -189,6 +196,73 @@ function VM.Muzzle(): Vector3?
 		end
 	end
 	return nil
+end
+
+-- v1.3 objective measure: fraction of the screen covered by the proxy (analytic ray / box test on an nx x ny grid of
+-- pixel centres) and the fraction of a central box (half-width `centre` of the screen height, default 0.1) around the
+-- aim point. Uses the parts' current CFrames, so call it while the proxy is shown.
+function VM.Coverage(nx: number?, ny: number?, centre: number?)
+	nx, ny, centre = nx or 128, ny or 72, centre or 0.1
+	if not model or not model.Parent then
+		return nil
+	end
+	local list = {}
+	for p in parts do
+		if p.LocalTransparencyModifier < 1 then
+			table.insert(list, { inv = p.CFrame:Inverse(), half = p.Size / 2 })
+		end
+	end
+	local cam = workspace.CurrentCamera
+	local vs = cam.ViewportSize
+	local all, hit, cAll, cHit = 0, 0, 0, 0
+	local cw = centre * vs.Y
+	for iy = 0, ny - 1 do
+		for ix = 0, nx - 1 do
+			local px, py = (ix + 0.5) / nx * vs.X, (iy + 0.5) / ny * vs.Y
+			local ray = cam:ViewportPointToRay(px, py)
+			local covered = false
+			for _, b in list do
+				local o = b.inv * ray.Origin
+				local dvec = b.inv:VectorToWorldSpace(ray.Direction)
+				local t0, t1 = 0, 50
+				local ok = true
+				for _, ax in { "X", "Y", "Z" } do
+					local oo, dd, h = o[ax], dvec[ax], b.half[ax]
+					if math.abs(dd) < 1e-9 then
+						if math.abs(oo) > h then
+							ok = false
+							break
+						end
+					else
+						local a1, a2 = (-h - oo) / dd, (h - oo) / dd
+						if a1 > a2 then
+							a1, a2 = a2, a1
+						end
+						t0, t1 = math.max(t0, a1), math.min(t1, a2)
+						if t0 > t1 then
+							ok = false
+							break
+						end
+					end
+				end
+				if ok then
+					covered = true
+					break
+				end
+			end
+			all += 1
+			if covered then
+				hit += 1
+			end
+			if math.abs(px - vs.X / 2) <= cw and math.abs(py - vs.Y / 2) <= cw then
+				cAll += 1
+				if covered then
+					cHit += 1
+				end
+			end
+		end
+	end
+	return { screen = hit / all, centre = if cAll > 0 then cHit / cAll else 0, viewport = vs }
 end
 
 -- Studio test readout: the proxy's current kick state (degrees / studs) and its sight centre in screen space

@@ -292,6 +292,9 @@ local function tryFire()
 	tracerParams.FilterDescendantsInstances = { c, Fx.Folder() }
 	local hit = workspace:Raycast(origin, dir * def.range, tracerParams)
 	local to = if hit then hit.Position else origin + dir * def.range
+	if C.LabHook then
+		C.LabHook("shot", { def = def, hit = hit, to = to, origin = origin, first = patIndex == 1 })
+	end
 	-- v1.2 fix: in first person the character's gun sits at the camera, so a flash there filled half the screen.
 	-- Use the first-person proxy's barrel tip instead, with a flash and tracer scaled to the proxy (presentation only).
 	local fpMuzzle = VM and VM.Muzzle and VM.Muzzle()
@@ -491,6 +494,9 @@ local function onEvent(kind: string, e)
 			Fx.Play(Enum.PartType.Ball, CFrame.new(e.to), Color3.fromRGB(255, 240, 200), Vector3.one * 0.3, Vector3.one * 0.8, 0.12, 0.2, 1)
 		end
 	elseif kind == "cc_hit" then
+		if C.LabHook then
+			C.LabHook("hit", e)
+		end
 		if e.stun then
 			showHit(if e.applied then "DISRUPTED" else "RESISTED", Color3.fromRGB(190, 120, 255))
 			Fx.Sound("zap")
@@ -981,7 +987,7 @@ function C.Start(deps)
 		cam.CFrame = cam.CFrame * applied
 		local def = weaponDef()
 		local want = if ads then 1 else 0
-		local secs = def and def.ads.seconds or 0.12
+		local secs = def and ClassKit.AdsSeconds(def) or 0.12
 		adsW += math.clamp(want - adsW, -dt / math.max(0.04, secs * 0.65), dt / math.max(0.05, secs))
 	end)
 	RunService.Heartbeat:Connect(function(dt)
@@ -1008,6 +1014,15 @@ function C.OnEvent(kind: string, e)
 		return true
 	end
 	return false
+end
+
+-- v1.3 gunplay lab (CCGunLab): read-only state + an optional event hook ("shot" / "hit"); no outcome is decided here
+C.LabHook = nil :: ((string, any) -> ())?
+function C.LabState()
+	return { def = weaponDef(), ads = ads, adsW = adsW, trigger = trigger, vm = VM, owed = owedP, patIndex = patIndex }
+end
+C.RecoilClear = function()
+	recoilClear()
 end
 
 -- Studio-only scripted tests

@@ -587,6 +587,15 @@ function CC.Handle(p: Player, op: string, payload: { [string]: any }): boolean
 		elseif payload.op == "heal" and a then
 			a.hp = a.max
 			publishHp(a)
+		elseif payload.op == "tune_ads" then
+			-- v1.3 gunplay lab A/B: ADS transition time per weapon (nil / out of range clears the override)
+			local w = typeof(payload.weapon) == "string" and ClassKit.Weapons[payload.weapon]
+			local s = payload.seconds
+			if w then
+				local ok = typeof(s) == "number" and s == s and s >= 0.05 and s <= 0.5
+				workspace:SetAttribute("CC_TuneAds_" .. w.id, if ok then math.floor(s * 1000 + 0.5) / 1000 else nil)
+				ctx.log({ kind = "tune_ads", player = p.Name, weapon = w.id, seconds = if ok then s else "default" })
+			end
 		end
 		return true
 	end

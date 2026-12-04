@@ -169,7 +169,7 @@ local function shoot(a, payload)
 	local hs = Vector3.new(v.X, 0, v.Z).Magnitude
 	local hum = a.model:FindFirstChildOfClass("Humanoid")
 	local airborne = hum ~= nil and hum.FloorMaterial == Enum.Material.Air
-	local adsOn = w.ads and t - w.adsSince >= def.ads.seconds * 0.6
+	local adsOn = w.ads and t - w.adsSince >= ClassKit.AdsSeconds(def) * 0.6
 	local cone = ClassKit.Spread(def, adsOn, hs, airborne, w.bloom)
 	w.bloom = math.clamp(w.bloom + sp.bloom, sp.bloomMin or 0, sp.bloomMax)
 	w.bloomT = t

@@ -149,6 +149,16 @@ K.Weapon = {
 function K.Interval(def)
 	return 60 / def.rpm
 end
+-- v1.3 gunplay lab: ADS transition time, with a Studio A/B override (Workspace attribute CC_TuneAds_<id>, set only by the
+-- Studio test host through cc_dev "tune_ads"). Server (ADS accuracy timing) and client (zoom / proxy) both read it here,
+-- so the two never disagree. No attribute = the table value.
+function K.AdsSeconds(def)
+	local v = workspace:GetAttribute("CC_TuneAds_" .. def.id)
+	if typeof(v) == "number" and v >= 0.05 and v <= 0.5 then
+		return v
+	end
+	return def.ads.seconds
+end
 function K.Falloff(def, dist)
 	local f = def.falloff
 	if dist <= f.full then

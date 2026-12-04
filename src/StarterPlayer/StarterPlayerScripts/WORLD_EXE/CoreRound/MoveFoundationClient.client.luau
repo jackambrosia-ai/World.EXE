@@ -178,6 +178,11 @@ CameraMode.Start(Aim)
 if CCClient then
 	CCClient.Start({ send = send, aimRay = Aim.Ray, movement = Movement, fx = Fx, toast = function(s) DevPanel.Toast(s) end, firstPerson = CameraMode.FirstPerson })
 end
+-- v1.3 gunplay lab panel (G): Studio test tool only
+local CCGunLab = if CCClient and RunService:IsStudio() then require(here:WaitForChild("CCGunLab")) else nil
+if CCGunLab then
+	CCGunLab.Start({ cc = CCClient, send = send })
+end
 -- v2.4: a class / preset change clears any grapple exit carry
 player:GetAttributeChangedSignal("MF_Class"):Connect(function()
 	Movement.ClearGrappleCarry("class")
@@ -382,6 +387,8 @@ if RunService:IsStudio() then
 			return Fx.Reduced
 		elseif op == "CC" then -- Three-Class Combat client hooks: CC <op> <a> (b packed in a table)
 			return if CCClient then CCClient.Test(a, b and b[1], b and b[2]) else "off"
+		elseif op == "Lab" then -- v1.3 gunplay lab hooks: Lab <op> {a, b}
+			return if CCGunLab then CCGunLab.Test(a, b and b[1], b and b[2]) else "off"
 		elseif op == "AimLock" then
 			Aim.LockEnabled = a == true
 			return Aim.LockEnabled
