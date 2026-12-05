@@ -1,6 +1,6 @@
 # Movement Foundation v3 — THE FINALS-style jump and slide revision
 
-Date: 2026-12-04. Branch `proto/movement-v3` (on top of `proto/class-combat-v1`). Status: **draft, stopped for owner and ChatGPT review.**
+Date: 2026-12-04. Branch `proto/movement-v3` (on top of `proto/class-combat-v1`). Status: **milestone closed 2026-12-04. Owner play-tested and is satisfied with the first-person feel for now; settings frozen (section 12). Stopped at the weapon-integration approval gate (section 13).**
 
 Scale used throughout: 3.4896 studs per metre. Workspace gravity is unchanged (196.2).
 
@@ -175,3 +175,44 @@ Open the MoveV3 place, press Play, take the pad to the movement course. The Dev 
 8. Grapple, wall-run, wall-jump, dash, Jump Pad, Shockwave, Rampage: anything that feels different from before.
 9. Camera in first person during jump, landing and slide.
 10. Two-client check when convenient (Server + 2 Clients).
+
+## 12. Milestone close (2026-12-04)
+
+- **Owner play-test:** done. The owner is satisfied with the first-person feel for now. Further mechanical tuning waits for integrated combat play-testing. No further movement tuning pass is planned or started.
+- **Settings frozen** at the values in commit c06765f: `Jump3` (height 4.1 for Light / Medium / Heavy, airtime 0.85), `Slide3` (start 85 % of sprint, boost 15 %, cap 115 %, boost delay 1.5 s, friction 12, slope 45, max 160 %, jump carry decay 0), default `Found.MoveModel = 3`. The owner's acceptance is of the feel; the numbers remain estimates against THE FINALS, not measurements.
+- **Power Slide Jump:** confirmed out of active gameplay. A source search for the Power Jump names finds them only in: `SlideLegacy.luau` (old model A and the older Core Round yard), the legacy `Slide` config group, the legacy-only server allowance (used when the model is not 3), the model-A hook in `MoveFoundationClient`, and the tuck pose that the vault reuses. With the default model 3 none of them runs. Model A can be selected only by the Studio host from the Dev panel.
+- **Per-class specification:** section 3 (results for Light, Medium, Heavy), section 9 (traversal numbers for maps). Shared with Session 2 (Environments) and Session 4 (Architecture) through the shared notes file `movement-v3-map-handoff.md`.
+- **Place and backups re-verified at close:** place SHA-256 `51e81c99…0672`, backup `MoveV3_01` identical, start copy `MoveV3_00` = Class Combat place `d90098b2…`, script parity 47 / 47, no extra scripts, HttpEnabled false.
+
+Remaining limitations (carried forward, not blocking):
+
+| Item | State |
+|---|---|
+| Jump and slide numbers versus THE FINALS | Estimates; a calibration clip would allow measurement |
+| Two-client check | NOT TESTED |
+| 30 fps and below | NOT TESTED |
+| Dash, Super Dash, wall-run, wall-jump, Jump Pad, Shockwave, Rampage with the new jump | NOT TESTED by script (code untouched) |
+| Grapple exit carry B horizontal speed | NOT re-measured (code untouched) |
+| Standing player at a 5.2-stud opening | LIMITED: squeezes under; keep openings out of the 4.8–5.9 band |
+| Mantle reach above 6 studs | LIMITED: inconsistent at 7 |
+| Landing slide after walking off a deck while holding slide | LIMITED: did not start in the scripted run |
+| Slide into an angled wall | LIMITED: not captured cleanly |
+| Ability arcs use full gravity, ordinary jump uses the lighter one | Open design decision |
+| Crouch / slide third-person pose versus the 4.4-stud low collider | Not reviewed |
+| Vault pose reuses the old Power Jump tuck | Open art item |
+
+## 13. Next: weapon integration (approval gate, nothing started)
+
+Planned order after approval: integrate Kestrel (Light), Sextant (Medium) and Bastion (Heavy), then first-person animations, gunplay refinement, ability tuning.
+
+What is ready on the movement side:
+- `MoveEvents` gives weapon and first-person animation code one place to read movement state (`grounded`, `airborne`, `sliding`, `crouching`, `sprinting`, `speed`, `vy`, `slideSpeed`, `airTime`, `low`) and events (`jump`, `land`, `slide_start`, `slide_end`, `crouch`, `impulse`).
+- First-person eye height: standing 4.87 studs, crouch / slide 3.77.
+- The three weapon slots already exist in `ClassKit.Weapons` with first-person proxy models; the finished models replace the proxies.
+
+What integration needs and this session has not done:
+- The weapon handoff (`C:\WORLD.EXE-Art\Weapons\ForgeGUI_v1\handoff_final_v2_2026-12-04`) is **not imported and not uploaded**. Bringing the meshes and textures into Studio is an asset upload and needs the owner's explicit approval.
+- Points to settle at integration: the files are in the file frame (muzzle +Z, a 180° turn about Y from the weapon frame); origin is GripR; 1 unit = 1 stud; the hierarchy is flat with ten `ATT_*` points per gun; the example assembly script in the handoff is untested.
+- Integration should land on a new branch on top of `proto/movement-v3`, in a new backed-up copy of the MoveV3 place.
+
+**Stopped here.** No uploads, no merges, no imports.
