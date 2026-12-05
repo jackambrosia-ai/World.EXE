@@ -950,6 +950,15 @@ function C.Start(deps)
 		firing = function()
 			return trigger and os.clock() - lastShotT < 0.2
 		end,
+		-- Weapon Integration v1: reload progress 0..1 (nil when not reloading), from the server's CC_ReloadUntil
+		reload = function()
+			local def = weaponDef()
+			local ru = player:GetAttribute("CC_ReloadUntil") or 0
+			if not def or now() >= ru then
+				return nil
+			end
+			return math.clamp(1 - (ru - now()) / def.reload, 0, 1)
+		end,
 	})
 	-- recoil overlay (Combat Lab order: undo last frame's kick, apply the climb before the camera, kick after it)
 	RunService:BindToRenderStep("CC_RecoilPre", Enum.RenderPriority.Camera.Value - 1, function()
@@ -1106,6 +1115,16 @@ function C.Test(op: string, a, b)
 		w.recoil = if type(b) == "table" then b else recoilOriginal[a]
 		recoilClear()
 		return w.recoil == recoilOriginal[a] and "v1.1" or "swapped"
+	elseif op == "VMSet" then -- Weapon Integration v1 test hook: set a first-person presentation number, e.g. "Pose.smg.hip"
+		local t = VM.Real
+		local keys = string.split(a, ".")
+		for i = 1, #keys - 1 do
+			t = t[keys[i]]
+		end
+		t[keys[#keys]] = b
+		return true
+	elseif op == "VMCoverage" then
+		return VM.Coverage(a, b)
 	elseif op == "Hud" then
 		return { hp = hpText.Text, ammo = ammoText.Text, spec = specBox.sub.Text, g1 = gBoxes[1].sub.Text, g2 = gBoxes[2].sub.Text, status = status.Text, hit = hitMark.Text, reveals = (function()
 			local n = 0
