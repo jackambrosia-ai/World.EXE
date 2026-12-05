@@ -21,10 +21,39 @@ local CoreConfig = require(CoreRound:WaitForChild("CoreConfig"))
 local CoreGeom = require(CoreRound:WaitForChild("CoreGeom"))
 local MoveKits = require(CoreRound:WaitForChild("MoveKits"))
 local MoveState = require(script.Parent:WaitForChild("MoveState"))
+local MoveEvents = require(script.Parent:WaitForChild("MoveEvents"))
+local Low = require(script.Parent:WaitForChild("Low"))
 
 local Locomotion = {}
 
 local player = Players.LocalPlayer
+
+-- Movement Foundation v3 (2026-12-04): 3 = revised jump + slide; 1 = previous behaviour (Studio comparison only)
+function Locomotion.V3(): boolean
+	return CoreConfig.Tune("Found", "MoveModel") >= 2
+end
+
+-- v3 ordinary jump: apex height per class and the effective gravity that gives Jump3.Airtime on level ground
+function Locomotion.JumpApex(): number
+	local c = player:GetAttribute("MF_Class")
+	if CoreConfig.Tune("Found", "EqualSpeed") < 0.5 then
+		if c == "Light" then
+			return CoreConfig.Tune("Jump3", "HeightLight")
+		elseif c == "Heavy" then
+			return CoreConfig.Tune("Jump3", "HeightHeavy")
+		end
+	end
+	return CoreConfig.Tune("Jump3", "Height")
+end
+
+function Locomotion.JumpGravity(): number
+	local t = math.max(0.2, CoreConfig.Tune("Jump3", "Airtime"))
+	return math.min(workspace.Gravity, 8 * Locomotion.JumpApex() / (t * t))
+end
+
+function Locomotion.JumpLaunch(): number
+	return math.sqrt(2 * Locomotion.JumpGravity() * Locomotion.JumpApex())
+end
 
 local sprintHeld = false
 local sprintToggled = false
@@ -101,7 +130,32 @@ function Locomotion.Sprinting(): boolean
 end
 
 function Locomotion.Crouching(): boolean
-	return crouchHeld and not slideActive()
+	-- v3: also while held low because there is no room to stand (Low.Forced)
+	return (crouchHeld or (Locomotion.V3() and Low.Forced())) and not slideActive()
+end
+
+-- v3: a slide ended. Below sprint speed the sprint comes back over a short ramp (no instant snap to full speed).
+local recoverUntil = 0
+function Locomotion.OnSlideEnd(how: string, speed: number)
+	if not Locomotion.V3() or how == "jump" or how == "air" or how == "handover" then
+		return
+	end
+	if speed < cur then
+		cur = math.max(0, speed)
+		recoverUntil = os.clock() + CoreConfig.Tune("Jump3", "RecoverSeconds")
+	end
+end
+
+-- v3 jump gravity (see Start): an ability / external launch keeps full gravity until the next landing
+local lastCrouchWant = false
+local tainted = false
+local taintT = -10
+function Locomotion.External()
+	tainted = true
+	taintT = os.clock()
+end
+Locomotion.GravityAssist = function(): boolean
+	return false
 end
 
 function Locomotion.SetSprint(down: boolean)
@@ -128,7 +182,9 @@ local function targetSpeed(hum: Humanoid): number
 		return Locomotion.Prof("Climb") / 0.7
 	end
 	local walk = Locomotion.Prof("Walk")
-	if crouchHeld and not slideActive() then
+	-- v3: holding slide in the air does not slow you (it is the landing-slide buffer); crouch speed applies on the ground
+	local crouchNow = Locomotion.Crouching() and not (Locomotion.V3() and hum.FloorMaterial == Enum.Material.Air)
+	if crouchNow then
 		sprinting = false
 		return walk * CoreConfig.Tune("Found", "CrouchScale")
 	end
@@ -161,7 +217,8 @@ function Locomotion.BaseSpeed(): number
 	if not moving then
 		cur = 0 -- standing: the next start accelerates from rest
 	elseif cur < target then
-		cur = math.min(target, cur + Locomotion.Prof("Accel") * dt)
+		local accel = if t < recoverUntil then CoreConfig.Tune("Jump3", "RecoverAccel") else Locomotion.Prof("Accel")
+		cur = math.min(target, cur + accel * dt)
 	else
 		cur = math.max(target, cur - CoreConfig.Tune("Found", "Decel") * dt)
 	end
@@ -184,9 +241,84 @@ function Locomotion.Start(deps: { vault: (string) -> boolean, slideActive: () ->
 	tryVault = deps.vault
 	slideActive = deps.slideActive
 
+	-- ---------- v3 ordinary jump: launch speed + per-character jump gravity ----------
+	-- Workspace.Gravity stays as it is. While the character is in an ORDINARY jump or fall (no movement state owns the
+	-- velocity and nothing external launched it since the last landing) an upward force cancels the part of gravity
+	-- above Locomotion.JumpGravity(). The Humanoid's own jump is kept (JumpHeight is written so that its launch speed
+	-- equals JumpLaunch()); the launch speed is also written once when the Jumping state begins, so the take-off does not
+	-- depend on the frame rate or on which frame the force switches on.
+	local gForce: VectorForce? = nil
+	local gAtt: Attachment? = nil
+	local airT0 = 0
+	local wasAir = false
+	local lastVy = 0
+	local jumpKind: string? = nil -- set by the coyote / buffer / slide paths just before the state change
+	local function setGravityAssist(hrp: BasePart, on: boolean)
+		if on then
+			if not gForce or gForce.Parent ~= hrp then
+				local a = Instance.new("Attachment")
+				a.Name = "MFJumpGravityAttachment"
+				a.Parent = hrp
+				local f = Instance.new("VectorForce")
+				f.Name = "MFJumpGravity"
+				f.Attachment0 = a
+				f.ApplyAtCenterOfMass = true
+				f.RelativeTo = Enum.ActuatorRelativeTo.World
+				f.Parent = hrp
+				gAtt, gForce = a, f
+			end
+			local f = gForce :: VectorForce
+			f.Force = Vector3.new(0, hrp.AssemblyMass * (workspace.Gravity - Locomotion.JumpGravity()), 0)
+			f.Enabled = true
+		elseif gForce then
+			gForce.Enabled = false
+		end
+	end
+	Locomotion.GravityAssist = function(): boolean
+		return gForce ~= nil and gForce.Enabled
+	end
+	local function ordinary(owner: string?): boolean
+		return Locomotion.V3() and owner == nil and not tainted
+	end
+	local function hookCharacter(c: Model)
+		local hum = c:WaitForChild("Humanoid", 5) :: Humanoid?
+		if not hum then
+			return
+		end
+		hum.StateChanged:Connect(function(_old, new)
+			if new ~= Enum.HumanoidStateType.Jumping or not Locomotion.V3() then
+				return
+			end
+			local hrp = c:FindFirstChild("HumanoidRootPart") :: BasePart?
+			local owner = MoveState.Owner()
+			if not hrp or tainted or (owner ~= nil and owner ~= "slide") then
+				return
+			end
+			local v = hrp.AssemblyLinearVelocity
+			local up = Locomotion.JumpLaunch()
+			hrp.AssemblyLinearVelocity = Vector3.new(v.X, up, v.Z)
+			setGravityAssist(hrp, true)
+			MoveEvents.Fire("jump", { kind = jumpKind or (if owner == "slide" or slideActive() then "slide" else "ground"), speed = Vector3.new(v.X, 0, v.Z).Magnitude, up = up })
+			jumpKind = nil
+		end)
+	end
+	if player.Character then
+		task.spawn(hookCharacter, player.Character)
+	end
+	player.CharacterAdded:Connect(hookCharacter)
+	MoveEvents.Connect(function(name, d)
+		if name == "slide_end" and d.how == "jump" then
+			jumpKind = "slide"
+		elseif name == "impulse" then
+			Locomotion.External()
+		end
+	end)
+
 	player.CharacterAdded:Connect(function()
 		cur, prevH, bufferUntil, sprintToggled, crouchHeld = 0, nil, 0, false, false
 		jumpedSinceGround = false
+		tainted, wasAir, gForce, gAtt = false, false, nil, nil
+		Low.Want("crouch", false)
 	end)
 
 	UserInputService.JumpRequest:Connect(function()
@@ -202,7 +334,7 @@ function Locomotion.Start(deps: { vault: (string) -> boolean, slideActive: () ->
 		end
 		local owner = MoveState.Owner()
 		if owner ~= nil and owner ~= "dash" and owner ~= "super" then
-			return -- slide (Power Slide Jump), wall-run, grapple and vault handle their own jump
+			return -- slide (ends into the ordinary jump), wall-run, grapple and vault handle their own jump
 		end
 		-- vault / mantle has priority over a plain jump when a ledge is in front
 		if tryVault("jump") then
@@ -213,6 +345,7 @@ function Locomotion.Start(deps: { vault: (string) -> boolean, slideActive: () ->
 				-- coyote jump: walked off a ledge a moment ago
 				local v = hrp.AssemblyLinearVelocity
 				hrp.AssemblyLinearVelocity = Vector3.new(v.X, jumpVelocity(hum), v.Z)
+				jumpKind = "coyote"
 				hum:ChangeState(Enum.HumanoidStateType.Jumping)
 				jumpedSinceGround = true
 				Locomotion.Stats.coyote += 1
@@ -240,6 +373,32 @@ function Locomotion.Start(deps: { vault: (string) -> boolean, slideActive: () ->
 		local h = Vector3.new(v.X, 0, v.Z)
 		local st = hum:GetState()
 		local air = hum.FloorMaterial == Enum.Material.Air and (st == Enum.HumanoidStateType.Freefall or st == Enum.HumanoidStateType.Jumping)
+		-- v3 jump gravity: anything but the slide owning the velocity makes this airtime "external" (full gravity) until
+		-- the next landing
+		local inAir = st == Enum.HumanoidStateType.Freefall or st == Enum.HumanoidStateType.Jumping
+		if owner ~= nil and owner ~= "slide" then
+			tainted = true
+			taintT = os.clock()
+		elseif not inAir and owner == nil and os.clock() - taintT > 0.15 then
+			tainted = false
+		end
+		setGravityAssist(hrp, inAir and hum.Health > 0 and ordinary(owner))
+		-- take-off / landing events + the shared state snapshot
+		local S = MoveEvents.State
+		if inAir and not wasAir then
+			airT0 = os.clock()
+		elseif wasAir and not inAir then
+			MoveEvents.Fire("land", { fallSpeed = math.max(0, -lastVy), airTime = os.clock() - airT0 })
+		end
+		wasAir = inAir
+		lastVy = v.Y
+		S.grounded, S.airborne = not inAir, inAir
+		S.sliding, S.crouching, S.sprinting = slideActive(), Locomotion.Crouching(), sprinting
+		S.speed, S.vy = h.Magnitude, v.Y
+		S.airTime = if inAir then os.clock() - airT0 else 0
+		S.model = if Locomotion.V3() then 3 else 1
+		local lowWant = if Low.Active() or (not Locomotion.V3() and (slideActive() or crouchHeld)) then 1 else 0
+		S.low += (lowWant - S.low) * math.min(1, dt * 12)
 		if CoreConfig.Tune("Found", "AirControl") < 0.5 or owner ~= nil or wasOwner ~= nil or not air or prevH == nil then
 			prevH = h
 			return
@@ -274,8 +433,16 @@ function Locomotion.Start(deps: { vault: (string) -> boolean, slideActive: () ->
 			return
 		end
 		local t = os.clock()
-		-- jump height per class (only written when it changes)
-		local jh = Locomotion.Prof("Jump")
+		-- jump height per class (only written when it changes). v3: the launch speed of the Humanoid, sqrt(2 x Workspace
+		-- gravity x JumpHeight), must equal JumpLaunch(), so JumpHeight = apex x (jump gravity / Workspace gravity)
+		local jh = if Locomotion.V3() then Locomotion.JumpApex() * Locomotion.JumpGravity() / workspace.Gravity else Locomotion.Prof("Jump")
+		-- v3: crouch lowers the collider too (and is held while there is no room to stand)
+		local wantCrouch = Locomotion.V3() and crouchHeld and not slideActive()
+		if wantCrouch ~= lastCrouchWant then
+			lastCrouchWant = wantCrouch
+			Low.Want("crouch", wantCrouch)
+			MoveEvents.Fire("crouch", { on = wantCrouch })
+		end
 		if hum.UseJumpPower then
 			hum.UseJumpPower = false
 		end
@@ -287,6 +454,7 @@ function Locomotion.Start(deps: { vault: (string) -> boolean, slideActive: () ->
 			jumpedSinceGround = false
 			if bufferUntil > t and MoveState.Owner() == nil and hum.Health > 0 then
 				bufferUntil = 0
+				jumpKind = "buffer"
 				hum:ChangeState(Enum.HumanoidStateType.Jumping)
 				jumpedSinceGround = true
 				Locomotion.Stats.buffered += 1

@@ -96,7 +96,9 @@ local SWITCHES = {
 	{ key = "Found_AutoSprint", name = "Auto-sprint", group = "Found", k = "AutoSprint", on = 1, off = 0 },
 	{ key = "Found_AirControl", name = "Air control", group = "Found", k = "AirControl", on = 1, off = 0 },
 	{ key = "WallRun2_Mode", name = "Wall-run", group = "WallRun2", k = "Mode", on = 2, off = 0 },
-	{ key = "Slide_PowerJump", name = "Power slide jump", group = "Slide", k = "PowerJump", on = 1, off = 0 },
+	-- Movement Foundation v3: OFF = B, the revised jump + slide (default). ON = A, the previous movement (old slide burst
+	-- + Power Slide Jump + old jump heights), for comparison only
+	{ key = "Found_MoveModel", name = "A: old movement (compare)", group = "Found", k = "MoveModel", on = 1, off = 3 },
 	{ key = "Vault_AutoMantle", name = "Auto-mantle", group = "Vault", k = "AutoMantle", on = 1, off = 0 },
 }
 

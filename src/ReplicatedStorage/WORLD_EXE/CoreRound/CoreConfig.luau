@@ -270,8 +270,14 @@ CoreConfig.Tuning = {
 		SpeedCapWall = 86, -- wall-run (Step 1D: max 60; a wall-jump exit is up to (60 + 4) along + 48 out = 80 horizontal)
 		CarrySeconds = 1.0, -- Step 1D: after a slide / wall-run ends, its cap still applies this long (carried speed)
 		VerticalCapNormal = 58, -- Step 1D: upward speed above this is logged ... (normal jump 50.5, wall jump 48)
-		VerticalCapPower = 96, -- ... except within PowerJumpWindow after a server-validated slide ended (max launch 90)
-		PowerJumpWindow = 0.5,
+		VerticalCapPower = 96, -- LEGACY (Core Round yard / Found.MoveModel = 1 comparison only): within PowerJumpWindow
+		PowerJumpWindow = 0.5, -- after a server-validated slide ended (max launch 90). Never applies under MoveModel 3.
+		-- Movement Foundation v3 envelopes (Found.MoveModel = 3)
+		VerticalCapJump3 = 26, -- ordinary jump launch is 19.3 studs/s
+		SpeedCapSlide3 = 40, -- slide hard cap 1.6 x Light sprint = 36.8, + margin
+		SpeedCapRun3 = 42, -- run / air carry: the shared carry cap (Slide.MaxSpeed 37 in the yard) + margin
+		VerticalCapVault3 = 58, -- during a reported vault / mantle (a scripted climb), VaultWindowSeconds long
+		VaultWindowSeconds = 1.2,
 		SpeedCapBurst = 125, -- dash / Super Dash windows (dash 104)
 		SpeedGraceSeconds = 0.35,
 		TeleportStuds = 30, -- a single-frame position jump larger than this (not explained by speed) is logged
@@ -306,6 +312,49 @@ CoreConfig.Tuning = {
 		-- (horizontal speed - class run speed) x SpeedFovPerStud, capped, eased by Movement (sprint ~ +4, slide ~ +9 deg).
 		SpeedFovPerStud = 0.6,
 		SpeedFovMax = 10,
+		-- Movement Foundation v3 (owner directive 2026-12-04, "THE FINALS Jumping & Sliding Revision"):
+		-- 3 = revised jump + slide (Jump3 / Slide3 below; the intended gameplay configuration)
+		-- 1 = the previous behaviour (SlideLegacy + class Jump heights), kept for in-Play comparison ONLY. It can be
+		--     selected only through the dev switch of the Studio test host (mf_dev, never in a live server).
+		MoveModel = 3,
+	},
+	-- ===== Movement Foundation v3: ordinary jump. No published THE FINALS numbers exist for jump height or airtime and
+	-- no calibrated footage was available on 2026-12-04, so Height / Airtime are ESTIMATES (see
+	-- docs/prototypes/MOVEMENT_V3.md); they are the two numbers to replace when a measurement arrives.
+	-- Workspace.Gravity is NOT changed: during an ordinary jump / fall the owning client applies a per-character upward
+	-- force so the character feels an effective gravity of 8 * Height / Airtime^2. Ability arcs (grapple exit, wall
+	-- jump, jump pad, knockback, vault exit, dash) keep full gravity until the next landing.
+	Jump3 = {
+		Height = 4.1, -- apex above the standing position, studs (1.18 m). Medium
+		HeightLight = 4.1, -- no evidence of a class difference was found, so all three are equal
+		HeightHeavy = 4.1,
+		Airtime = 0.85, -- seconds from take-off to landing on level ground
+		LandDipMinSpeed = 12, -- camera: a landing faster than this dips the view ...
+		LandDipPerSpeed = 0.012, -- ... by this many studs per stud/s of fall speed ...
+		LandDipMax = 0.5, -- ... capped
+		RecoverSeconds = 0.6, -- after a slide ends below sprint speed, sprint returns at RecoverAccel for this long
+		RecoverAccel = 40,
+	},
+	-- ===== Movement Foundation v3: slide. Qualitative reference only (official 10.3.0 notes: the speed needed to start
+	-- a slide was "slightly decreased"; community: a delay between slides, slopes keep a slide going, a jump out of a
+	-- slide keeps its speed). Numbers are ESTIMATES scaled to the official sprint speeds; nothing adds speed beyond
+	-- the small entry boost, and that is capped and on a cooldown.
+	Slide3 = {
+		MinStartFrac = 0.85, -- needs this fraction of the class sprint speed (so: sprinting). Slower = crouch
+		EntryBoostFrac = 0.15, -- entry adds this fraction of the class sprint speed ...
+		EntryCapFrac = 1.15, -- ... but never to more than this x sprint (a faster arrival keeps its own speed)
+		BoostCooldown = 1.5, -- ... and only once per this many seconds (chained slides get no second boost)
+		Friction = 12, -- studs/s^2 on level ground
+		SlopeAccel = 45, -- x sin(slope): downhill adds, uphill removes (the effective gravity of the v3 jump)
+		MaxFrac = 1.6, -- hard cap = this x class sprint (downhill)
+		MinSpeed = 10, -- slower than this the slide ends (into a crouch if still held, else standing)
+		SteerRate = 1.7, -- rad/s toward the move input
+		FaceRate = 12,
+		MaxSeconds = 6, -- safety cap (a long downhill)
+		ReentryDelay = 0.3,
+		CoyoteSeconds = 0.12,
+		JumpCarryDecay = 0, -- studs/s per s lost in the air after a slide-jump (0 = the slide's speed is carried to the landing)
+		StandHeight = 5.9, -- headroom above the feet needed to stand up (standing body 5.7, low collider top ~4.4)
 	},
 	-- vault / mantle (heights are measured from the feet; R15 test avatar ~5.2 studs tall)
 	Vault = {

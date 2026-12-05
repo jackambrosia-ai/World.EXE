@@ -123,7 +123,14 @@ local function desiredOffset(hum: Humanoid, hrp: BasePart, shoulder: boolean, dt
 	end
 	-- landing dip
 	local vy = hrp.AssemblyLinearVelocity.Y
-	if hum.FloorMaterial ~= Enum.Material.Air and lastVy < -tune("Move", "LandingDipFallSpeed") and not extra.reduced() then
+	local v3 = workspace:GetAttribute("WORLD_EXE_MoveFoundation") == true and tune("Found", "MoveModel") >= 2
+	if v3 then
+		-- Movement Foundation v3: the dip scales with the landing speed (an ordinary jump lands at ~19 studs/s: a small,
+		-- quick dip; a long fall dips more). No shake, no roll, the aim direction is not touched.
+		if hum.FloorMaterial ~= Enum.Material.Air and lastVy < -tune("Jump3", "LandDipMinSpeed") and not extra.reduced() then
+			dip = math.max(dip, math.min(tune("Jump3", "LandDipMax"), -lastVy * tune("Jump3", "LandDipPerSpeed")))
+		end
+	elseif hum.FloorMaterial ~= Enum.Material.Air and lastVy < -tune("Move", "LandingDipFallSpeed") and not extra.reduced() then
 		dip = tune("Move", "LandingDipStuds") * math.clamp(-lastVy / 90, 0.5, 1)
 	end
 	lastVy = vy
