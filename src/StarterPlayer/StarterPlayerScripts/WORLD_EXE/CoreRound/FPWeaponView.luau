@@ -59,6 +59,7 @@ V.Arm = { upper = Vector3.new(0.36, 1.15, 0.36), lower = Vector3.new(0.31, 1.05,
 -- its length and its distance from the eye stay true (width / depth x Lens == the same weapon seen through a lens
 -- with tan(fov / 2) / Lens). 1 = true size. First person only; world and third-person models are never scaled.
 V.Lens = 1.35
+V.DotSize = 0.009 -- studs (about 0.4 deg at the ADS eye distance)
 local lensBuilt = 0
 local function lens(v: Vector3): Vector3
 	return Vector3.new(v.X * V.Lens, v.Y * V.Lens, v.Z)
@@ -115,6 +116,11 @@ local function build(id: string): boolean
 	for _, p in model:GetDescendants() do
 		if p:IsA("BasePart") then
 			p.Size = lens(p.Size)
+			if p.Name == "SightDot" then
+				-- the Sextant reticle: the supplied 0.024-stud dot covers a head at 25 studs once lens-scaled and bloomed;
+				-- the first-person copy is drawn at V.DotSize instead (centre unchanged, so the alignment is unchanged)
+				p.Size = Vector3.new(V.DotSize, V.DotSize, p.Size.Z)
+			end
 			p.CanCollide = false
 			p.CanQuery = false
 			p.CanTouch = false

@@ -162,7 +162,7 @@ function H.VerifyMove(pos: Vector3, dir: Vector3)
 	T("Sprint", true)
 	task.wait(1.3)
 	out.sprint = { shown = vm().shown, speed = mv().speed, sprintPose = vm().sprint }
-	T("Jump")
+	plr.Character.Humanoid:ChangeState(Enum.HumanoidStateType.Jumping) -- (the MoveFoundation "Jump" hook holds a stale Humanoid after a class change)
 	local air, shownAir = 0, true
 	local t0 = os.clock()
 	while os.clock() - t0 < 1.3 do
@@ -270,6 +270,56 @@ function H.VerifyReload(maxSecs: number)
 	out.magLowestY = low
 	T("CC", "Aim", {})
 	return out
+end
+
+
+-- scripted demonstration for the review recordings (two parts so each call stays short)
+function H.DemoFire(reloadSecs: number)
+	local _, d = dummyHp("CC_Lane25_Medium")
+	local p = d:GetPivot().Position
+	H.Tp(Vector3.new(p.X, 4.5, p.Z + 25), Vector3.new(0, 0, -1))
+	local cam = workspace.CurrentCamera
+	local dir = (p + Vector3.new(0, 1, 0) - cam.CFrame.Position).Unit
+	H.Face(dir)
+	T("CC", "Aim", { dir })
+	task.wait(1)
+	T("CC", "Trigger", { true })
+	task.wait(0.8)
+	T("CC", "Trigger", { false })
+	task.wait(0.8)
+	T("CC", "Ads", { true })
+	task.wait(1)
+	T("CC", "Trigger", { true })
+	task.wait(1)
+	T("CC", "Trigger", { false })
+	task.wait(0.7)
+	T("CC", "Ads", { false })
+	task.wait(0.6)
+	T("Send", "cc_reload", {})
+	task.wait(reloadSecs + 0.6)
+	T("CC", "Aim", {})
+	return plr:GetAttribute("CC_Ammo")
+end
+
+function H.DemoMove()
+	local dir = Vector3.xAxis
+	H.Tp(Vector3.new(-440, 4, 540), dir)
+	H.Move(dir)
+	task.wait(1.2)
+	T("Sprint", true)
+	task.wait(1.4)
+	plr.Character.Humanoid:ChangeState(Enum.HumanoidStateType.Jumping)
+	task.wait(1.5)
+	T("Crouch", true)
+	task.wait(0.45)
+	T("Jump")
+	task.wait(0.3)
+	T("Crouch", false)
+	task.wait(1.3)
+	T("Sprint", false)
+	H.Move(nil)
+	task.wait(0.8)
+	return true
 end
 
 return H
