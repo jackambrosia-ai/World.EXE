@@ -406,6 +406,12 @@ Request.OnServerEvent:Connect(function(p: Player, op: any, payload: any)
 				return Vector3.new(v.X, 0, v.Z).Magnitude
 			end
 			local need = CoreConfig.Tune("Slide", "MinStartSpeed") * 0.5
+			if FOUNDATION and CoreConfig.Tune("Found", "MoveModel") >= 2 then
+				-- Movement Foundation v3: a slide needs Slide3.MinStartFrac x the class sprint speed (same margin as before
+				-- for the server's delayed copy)
+				local cls = MoveFoundation.Get(p).class
+				need = 0.5 * CoreConfig.Tune("Slide3", "MinStartFrac") * CoreConfig.Tune("Class" .. cls, "Sprint")
+			end
 			local hs = hsNow()
 			-- the server's copy lags; allow a generous margin below the client's start speed
 			if stunned then
@@ -476,20 +482,24 @@ local function monitorMovement(dt: number)
 			local hs = Vector3.new(v.X, 0, v.Z).Magnitude
 			local st = CoreMove.Get(p)
 			local t = now()
+			-- Movement Foundation v3 (yard + class combat, Found.MoveModel = 3): the revised slide / jump envelopes. The
+			-- Power Slide Jump allowance below exists only for the Core Round yard and the Studio A/B comparison.
+			local v3 = FOUNDATION and CoreConfig.Tune("Found", "MoveModel") >= 2
+			local slideCap = CoreConfig.Tune("Net", if v3 then "SpeedCapSlide3" else "SpeedCapSlide")
 			local cap
 			if t - st.lastDash < 1.4 then
 				cap = CoreConfig.Tune("Net", "SpeedCapBurst") -- dash 0.25 s, Super Dash 1.0 s + slip
 			elseif e.moveState == "slide" then
-				cap = CoreConfig.Tune("Net", "SpeedCapSlide")
+				cap = slideCap
 			elseif e.moveState == "wallrun" then
 				cap = CoreConfig.Tune("Net", "SpeedCapWall")
 			else
-				cap = CoreConfig.Tune("Net", "SpeedCapRun")
+				cap = CoreConfig.Tune("Net", if v3 then "SpeedCapRun3" else "SpeedCapRun")
 				-- Step 1D: speed carried out of a slide / wall-run (Power Slide Jump, wall jump) keeps that state's cap
 				-- for Net.CarrySeconds; after that the run cap applies again
 				local carry = CoreConfig.Tune("Net", "CarrySeconds")
 				if e.slideEndT and t - e.slideEndT < carry then
-					cap = math.max(cap, CoreConfig.Tune("Net", "SpeedCapSlide"))
+					cap = math.max(cap, slideCap)
 				end
 				if e.wallEndT and t - e.wallEndT < carry then
 					cap = math.max(cap, CoreConfig.Tune("Net", "SpeedCapWall"))
@@ -498,8 +508,17 @@ local function monitorMovement(dt: number)
 			-- Step 1D: upward speed check. Only a Power Slide Jump (within PowerJumpWindow after a server-validated slide
 			-- ended) may launch faster than a normal jump; anything else above VerticalCapNormal is logged
 			local vcap = CoreConfig.Tune("Net", "VerticalCapNormal")
-			if e.slideEndT and t - e.slideEndT < CoreConfig.Tune("Net", "PowerJumpWindow") then
-				vcap = CoreConfig.Tune("Net", "VerticalCapPower")
+			if v3 then
+				-- ordinary jump only; a wall-run and its wall jump (up to 48) keep the old normal cap for the carry window
+				vcap = CoreConfig.Tune("Net", "VerticalCapJump3")
+				if e.moveState == "wallrun" or (e.wallEndT and t - e.wallEndT < CoreConfig.Tune("Net", "CarrySeconds")) then
+					vcap = CoreConfig.Tune("Net", "VerticalCapNormal")
+				end
+				if MoveFoundation.VaultWindow(p) then
+					vcap = math.max(vcap, CoreConfig.Tune("Net", "VerticalCapVault3"))
+				end
+			elseif e.slideEndT and t - e.slideEndT < CoreConfig.Tune("Net", "PowerJumpWindow") then
+				vcap = CoreConfig.Tune("Net", "VerticalCapPower") -- LEGACY: Power Slide Jump
 			end
 			-- Movement Foundation v1: a server-validated grapple (and Net.CarrySeconds after it) uses the grapple caps
 			if FOUNDATION and MoveFoundation.GrappleWindow(p) then
@@ -544,7 +563,8 @@ local function monitorMovement(dt: number)
 				m.last, m.lastT = pos, t
 			end
 			-- slide state safety: a slide cannot outlast its time cap on the server
-			if e.moveState == "slide" and t - e.moveStateT > CoreConfig.Tune("Slide", "MaxSeconds") + 1 then
+			-- (v3: a slide can continue as a crawl under a low obstacle, so the bound is generous there)
+			if e.moveState == "slide" and t - e.moveStateT > (if v3 then 30 else CoreConfig.Tune("Slide", "MaxSeconds") + 1) then
 				CoreCombat.SetMoveState(e, "run")
 			end
 		end

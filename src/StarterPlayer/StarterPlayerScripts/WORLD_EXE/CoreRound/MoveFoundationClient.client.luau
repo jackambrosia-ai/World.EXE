@@ -5,7 +5,9 @@
 -- Systems (one owner each):
 --   MoveInput   the only input map                     Locomotion  class profile, walk/sprint/crouch, air control,
 --   Movement    WalkSpeed writer, Dash / Super Dash                 coyote time, jump buffer, ladders, jump height
---   Slide       slide + Power Slide Jump (Core Round)  WallRun2    wall-run v2 (switchable, Core Round)
+--   Slide       v3 slide (THE FINALS style)             WallRun2    wall-run v2 (switchable, Core Round)
+--   SlideLegacy the previous slide + Power Slide Jump: Studio comparison only (Found.MoveModel = 1)
+--   Low         lowered collider + stand-up clearance   MoveEvents  movement state / events for other systems
 --   Vault       vault / mantle                          Grapple     Light-class grapple + cables
 --   Aim         camera offset / roll / facing           CameraMode  first / third person
 --   Poses       procedural animation (Core Round)       DevPanel    class, switches, readout
@@ -30,6 +32,9 @@ local Aim = require(here:WaitForChild("Aim"))
 local MoveState = require(here:WaitForChild("MoveState"))
 local Movement = require(here:WaitForChild("Movement"))
 local Slide = require(here:WaitForChild("Slide"))
+local SlideLegacy = require(here:WaitForChild("SlideLegacy"))
+local Low = require(here:WaitForChild("Low"))
+local MoveEvents = require(here:WaitForChild("MoveEvents"))
 local WallRun2 = require(here:WaitForChild("WallRun2"))
 local Poses = require(here:WaitForChild("Poses"))
 local SpeedFx = require(here:WaitForChild("SpeedFx"))
@@ -83,7 +88,35 @@ end, function()
 	return math.clamp(over * CoreConfig.Tune("Found", "SpeedFovPerStud"), 0, CoreConfig.Tune("Found", "SpeedFovMax"))
 end)
 
+-- Movement Foundation v3: Slide is the revised slide. SlideLegacy (old burst + Power Slide Jump) only ever starts while
+-- the Studio test host has switched Found.MoveModel to 1 for an A/B comparison.
+local function legacy(): boolean
+	return not Locomotion.V3()
+end
+local function slideActive(): boolean
+	return Slide.Active() or SlideLegacy.Active()
+end
+Low.Start()
 Slide.Start({
+	send = send,
+	stunned = stunned,
+	setBoost = Movement.SetCarry,
+	onStart = function()
+		Fx.Sound("slide_start")
+	end,
+	onEnd = function(how, speed)
+		Locomotion.OnSlideEnd(how, speed)
+		if how == "jump" then
+			Movement.HoldCarryInAir()
+		end
+	end,
+	teamColor = teamColor,
+	sprintSpeed = Locomotion.SprintSpeed,
+	crouchSpeed = function()
+		return Locomotion.Prof("Walk") * CoreConfig.Tune("Found", "CrouchScale")
+	end,
+})
+SlideLegacy.Start({
 	send = send,
 	stunned = stunned,
 	setBoost = Movement.SetBoost,
@@ -109,7 +142,7 @@ WallRun2.Start({
 	end,
 })
 Poses.Start({
-	localSlide = Slide.Active,
+	localSlide = slideActive,
 	localWall = WallRun2.WallNormal,
 	charging = function()
 		return false, 0
@@ -121,7 +154,7 @@ Poses.Start({
 })
 Aim.SetExtra({
 	slideActive = function()
-		return Slide.Active() or Locomotion.Crouching()
+		return slideActive() or Locomotion.Crouching()
 	end,
 	wallBias = WallRun2.CamBias,
 	reduced = reduced,
@@ -139,7 +172,7 @@ SpeedFx.Start({
 	teamColor = teamColor,
 })
 
-Locomotion.Start({ vault = Vault.Try, slideActive = Slide.Active })
+Locomotion.Start({ vault = Vault.Try, slideActive = slideActive })
 Vault.Start({
 	send = send,
 	setBoost = Movement.SetBoost,
@@ -150,6 +183,7 @@ Vault.Start({
 	sprintSpeed = Locomotion.SprintSpeed,
 	cancelSlide = function()
 		Slide.Cancel("vault")
+		SlideLegacy.Cancel("vault")
 	end,
 	onStart = function(kind: string)
 		if kind == "vault" then
@@ -218,7 +252,7 @@ local function readout(): string
 	end
 	local st = MoveState.Owner() or (if hum then hum:GetState().Name else "?")
 	return string.format(
-		"%s %s  %s  [%s]\nspeed %5.1f  vy %6.1f  cap %4.1f  %s%s\nstate %s   %s   fps %d",
+		"%s %s  %s  [%s]\nspeed %5.1f  vy %6.1f  cap %4.1f  %s%s\nstate %s   %s   fps %d   move %s",
 		string.upper(Locomotion.Class()),
 		Locomotion.Preset(),
 		abilityName(ab),
@@ -230,7 +264,8 @@ local function readout(): string
 		if Locomotion.Crouching() then " CROUCH" else "",
 		st,
 		if CameraMode.FirstPerson() then "1P" else "3P",
-		math.floor(fps + 0.5)
+		math.floor(fps + 0.5),
+		if legacy() then "A (old)" elseif Slide.Crawling() then "B crawl" else "B"
 	)
 end
 
@@ -241,6 +276,17 @@ DevPanel.Start({
 	readout = readout,
 	inputMap = MoveInput.Map,
 })
+
+-- crouch / slide input: the active movement model's slide gets the press; a release goes to both (so a model switch
+-- mid-slide cannot leave one stuck)
+local function pressCrouch(down: boolean): string
+	Locomotion.SetCrouch(down)
+	if down then
+		return if legacy() then SlideLegacy.Press(true) else Slide.Press(true)
+	end
+	SlideLegacy.Press(false)
+	return Slide.Press(false)
+end
 
 local function useAbility(): string
 	local ab = Locomotion.Ability()
@@ -259,11 +305,10 @@ MoveInput.Start({
 	sprint = Locomotion.SetSprint,
 	sprintToggle = Locomotion.ToggleSprint,
 	crouch = function(down)
-		Locomotion.SetCrouch(down)
-		Slide.Press(down)
+		pressCrouch(down)
 	end,
 	crouchToggle = function()
-		local r = Slide.Toggle()
+		local r = if legacy() then SlideLegacy.Toggle() else Slide.Toggle()
 		Locomotion.SetCrouch(r ~= "released")
 	end,
 	ability = function()
@@ -301,6 +346,7 @@ Event.OnClientEvent:Connect(function(kind: string, d: { [string]: any })
 			Movement.OnReject(d.op, d.why)
 		elseif d.op == "move" then
 			Slide.OnReject()
+			SlideLegacy.OnReject()
 		elseif d.op == "mf_grapple" or d.op == "mf_grapple_fire" then
 			Grapple.OnReject(d.op, d.why, d.n)
 		end
@@ -343,7 +389,7 @@ if RunService:IsStudio() then
 				fov = workspace.CurrentCamera.FieldOfView,
 			}
 		elseif op == "Logs" then
-			return { loco = Locomotion.Log, vault = Vault.Log, grapple = Grapple.Log, move = Movement.Log, slide = Slide.Log, wall = WallRun2.Log, stats = Locomotion.Stats }
+			return { loco = Locomotion.Log, vault = Vault.Log, grapple = Grapple.Log, move = Movement.Log, slide = if legacy() then SlideLegacy.Log else Slide.Log, wall = WallRun2.Log, stats = Locomotion.Stats, events = MoveEvents.Log }
 		elseif op == "Ability" then
 			return useAbility()
 		elseif op == "GrappleDir" then -- aim direction (Vector3) from the chest
@@ -366,8 +412,32 @@ if RunService:IsStudio() then
 			Locomotion.SetSprint(a == true)
 			return true
 		elseif op == "Crouch" then
-			Locomotion.SetCrouch(a == true)
-			return Slide.Press(a == true)
+			return pressCrouch(a == true)
+		elseif op == "Jump" then -- v3 test: a jump press (ends a v3 slide into the ordinary jump, else a Humanoid jump)
+			if Slide.Active() then
+				Slide.QueueJump()
+				return "slide_jump"
+			end
+			if hum then
+				hum.Jump = true
+			end
+			return "jump"
+		elseif op == "Move3" then -- v3 state for the scripted tests
+			return {
+				v3 = Locomotion.V3(),
+				state = table.clone(MoveEvents.State),
+				low = Low.Active(),
+				forced = Low.Forced(),
+				headroom = Low.Headroom(),
+				lowStats = Low.Stats,
+				slide = Slide.Active(),
+				crawl = Slide.Crawling(),
+				slideSpeed = Slide.Speed(),
+				gravityAssist = Locomotion.GravityAssist(),
+				jumpApex = Locomotion.JumpApex(),
+				jumpGravity = Locomotion.JumpGravity(),
+				jumpLaunch = Locomotion.JumpLaunch(),
+			}
 		elseif op == "Camera" then
 			CameraMode.Set(a == true)
 			return CameraMode.FirstPerson()

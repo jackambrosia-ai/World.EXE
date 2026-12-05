@@ -25,7 +25,7 @@ local Hud = require(here:WaitForChild("Hud"))
 local Input = require(here:WaitForChild("Input"))
 local WallRun = require(here:WaitForChild("WallRun"))
 -- Step 1B
-local Slide = require(here:WaitForChild("Slide"))
+local Slide = require(here:WaitForChild("SlideLegacy")) -- the Core Round prototype keeps its Step 1D slide (see SlideLegacy)
 local WallRun2 = require(here:WaitForChild("WallRun2"))
 local Poses = require(here:WaitForChild("Poses"))
 -- Step 1C

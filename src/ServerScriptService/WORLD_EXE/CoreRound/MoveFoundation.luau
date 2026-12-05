@@ -203,6 +203,13 @@ local function clearGrapple(p: Player, s: S, why: string)
 	ctx.log({ kind = "grapple_end", player = p.Name, n = g.n, why = why, secs = now() - g.t0 })
 end
 
+-- Movement Foundation v3: a reported, plausible vault / mantle within Net.VaultWindowSeconds (vertical cap window)
+local vaultT: { [Player]: number } = setmetatable({}, { __mode = "k" }) :: any
+function MoveFoundation.VaultWindow(p: Player): boolean
+	local t = vaultT[p]
+	return t ~= nil and now() - t < tune("Net", "VaultWindowSeconds")
+end
+
 -- active grapple, or ended within Net.CarrySeconds (the speed monitor's grapple caps)
 function MoveFoundation.GrappleWindow(p: Player): boolean
 	local s = states[p]
@@ -237,7 +244,7 @@ local function grappleable(inst: Instance): boolean
 	return inst.Anchored or CoreConfig.Tune("Grapple", "AllowLooseParts") >= 0.5
 end
 
-local DEV_KEYS = {
+local DEV_KEYS: { [string]: { any } } = {
 	Found_EqualSpeed = { 0, 1 },
 	Found_FastSprint = { 0, 1 },
 	Found_AutoSprint = { 0, 1 },
@@ -245,7 +252,21 @@ local DEV_KEYS = {
 	Vault_Enabled = { 0, 1 },
 	Vault_AutoMantle = { 0, 1 },
 	WallRun2_Mode = { 0, 2 },
-	Slide_PowerJump = { 0, 1 },
+	-- Movement Foundation v3: 3 = revised jump + slide (default), 1 = the previous movement for comparison (Studio test
+	-- host only, like every key here). The numeric keys let the host tune the v3 estimates live ({ min, max, fractional }).
+	Found_MoveModel = { 1, 3 },
+	Jump3_Height = { 2, 8, true },
+	Jump3_HeightLight = { 2, 8, true },
+	Jump3_HeightHeavy = { 2, 8, true },
+	Jump3_Airtime = { 0.4, 1.4, true },
+	Slide3_MinStartFrac = { 0.5, 1, true },
+	Slide3_EntryBoostFrac = { 0, 0.5, true },
+	Slide3_EntryCapFrac = { 1, 1.6, true },
+	Slide3_BoostCooldown = { 0, 5, true },
+	Slide3_Friction = { 3, 40, true },
+	Slide3_SlopeAccel = { 0, 150, true },
+	Slide3_MaxFrac = { 1, 1.6, true },
+	Slide3_JumpCarryDecay = { 0, 12, true },
 	Grapple_ExitCarry = { 0, 2 }, -- v2.4 A / B / C exit-momentum comparison
 }
 
@@ -515,6 +536,7 @@ function MoveFoundation.Handle(p: Player, op: string, payload: { [string]: any }
 		else
 			s.mantles += 1
 		end
+		vaultT[p] = now() -- Movement Foundation v3: the speed monitor allows the scripted climb its upward speed
 		ctx.log({ kind = kind, player = p.Name, h = h })
 		return true
 	elseif op == "mf_dev" then
@@ -530,7 +552,7 @@ function MoveFoundation.Handle(p: Player, op: string, payload: { [string]: any }
 			ctx.reject(p, op, payload.n, "dev_key")
 			return true
 		end
-		workspace:SetAttribute("CoreTune_" .. key, math.floor(value + 0.5))
+		workspace:SetAttribute("CoreTune_" .. key, if range[3] then value else math.floor(value + 0.5))
 		ctx.log({ kind = "dev", player = p.Name, key = key, value = value })
 		return true
 	end

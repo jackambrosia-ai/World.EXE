@@ -21,6 +21,7 @@ local CoreRound = ReplicatedStorage:WaitForChild("WORLD_EXE"):WaitForChild("Core
 local CoreConfig = require(CoreRound:WaitForChild("CoreConfig"))
 local CoreGeom = require(CoreRound:WaitForChild("CoreGeom"))
 local MoveState = require(script.Parent:WaitForChild("MoveState"))
+local MoveEvents = require(script.Parent:WaitForChild("MoveEvents"))
 local Fx = require(script.Parent:WaitForChild("Fx"))
 
 local Movement = {}
@@ -332,6 +333,22 @@ function Movement.SetBoost(v: number)
 	end
 end
 
+-- Movement Foundation v3: the speed a v3 slide hands back is set EXACTLY (not "at least"): a slide that ended slower
+-- than the carried boost must not leave the old boost in place (sprint then recovers through Locomotion's ramp).
+-- v3 slide-jump (owner 2026-12-04: "jump during a slide and carry your momentum"): the speed the slide handed over is
+-- held for the whole jump (air decay = Slide3.JumpCarryDecay, default 0) and decays on the ground after landing as
+-- before. Nothing is added, so chained slide-jumps cannot build speed.
+local airHoldAt = -1
+function Movement.HoldCarryInAir()
+	airHoldAt = os.clock()
+end
+
+function Movement.SetCarry(v: number)
+	if v == v then
+		boost = math.min(math.max(0, v), CoreConfig.Tune("Slide", "MaxSpeed"))
+	end
+end
+
 -- Grapple v2.4 exit carry (grapple-ONLY): the horizontal release velocity is kept above the shared carry cap
 -- (Slide.MaxSpeed) for `seconds`, easing linearly down to that cap, then the normal boost rules take over. It only
 -- raises Movement's WalkSpeed target (no extra velocity writer), never above what you released with (<= grapple
@@ -392,6 +409,8 @@ function Movement.Impulse(vel: Vector3, carrySeconds: number, why: string)
 		gc.t0 = os.clock()
 	end
 	note({ kind = "impulse", why = why, h = h.Magnitude, up = vel.Y })
+	-- v3: an external launch is not an ordinary jump (Locomotion keeps full gravity until the next landing)
+	MoveEvents.Fire("impulse", { why = why, h = h.Magnitude, up = vel.Y })
 end
 
 -- wall-run hand-off (WallRun deps)
@@ -576,8 +595,13 @@ function Movement.Start(deps: { send: (string, { [string]: any }) -> (), stunned
 		-- speed: momentum carry, soft cap, shield slow, stun
 		local grounded = hum.FloorMaterial ~= Enum.Material.Air
 		local moving = hum.MoveDirection.Magnitude > 0.1
+		if airHoldAt >= 0 and grounded and os.clock() - airHoldAt > 0.25 then
+			airHoldAt = -1
+		end
 		if boost > base then
-			if grounded then
+			if airHoldAt >= 0 then
+				boost -= CoreConfig.Tune("Slide3", "JumpCarryDecay") * dt -- slide-jump: held from take-off to landing
+			elseif grounded then
 				if not moving then
 					boost = base
 				else
