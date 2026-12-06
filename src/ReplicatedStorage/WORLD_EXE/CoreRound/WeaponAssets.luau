@@ -9,7 +9,7 @@ local A = {}
 
 A.Kestrel = {
 	model = 134779103055519, -- container: "WX Kestrel v2 meshes"
-	PBR = { ColorMap = 0, NormalMap = 86816478302987, RoughnessMap = 98841082064595, MetalnessMap = 127049016107308 },
+	PBR = { ColorMap = 139831822433716, NormalMap = 86816478302987, RoughnessMap = 98841082064595, MetalnessMap = 127049016107308 },
 	Parts = { ColorMap = 138088258428512, RoughnessMap = 135615477105914, MetalnessMap = 109607069777553 },
 }
 

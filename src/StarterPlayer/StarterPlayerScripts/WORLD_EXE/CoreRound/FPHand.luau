@@ -68,8 +68,32 @@ local function firstPerson(): boolean
 	return player.CameraMode == Enum.CameraMode.LockFirstPerson
 end
 
+-- First-Person Animation Foundation v1: when the weapon view's left hand performs the throw, it reports the hand
+-- frame here every frame (SetExternal); this module then hides its own parts and only carries the rope start.
+FPHand.OnThrow = nil :: (() -> ())?
+local extT = -10
+function FPHand.SetExternal(cf: CFrame?)
+	if cf then
+		extT = os.clock()
+		if hand then
+			(hand :: BasePart).CFrame = cf
+		end
+	else
+		extT = -10
+	end
+end
+local function external(): boolean
+	return os.clock() - extT < 0.2
+end
+function FPHand.Holding(): boolean
+	return holding
+end
+
 function FPHand.Throw()
 	throwT = os.clock()
+	if FPHand.OnThrow then
+		FPHand.OnThrow()
+	end
 end
 
 -- while the hook is attached the hand stays up a little (holding the rope)
@@ -83,7 +107,7 @@ function FPHand.Launcher(): Attachment?
 	end
 	ensure()
 	local s = (os.clock() - throwT) / THROW_SECONDS
-	if s < 1 or holding then
+	if external() or s < 1 or holding then
 		return handAtt
 	end
 	return restAtt
@@ -107,6 +131,15 @@ function FPHand.Start()
 			return
 		end
 		ensure()
+		if external() then
+			-- the weapon view's own left hand is throwing: keep this hand invisible (its CFrame is set by SetExternal)
+			for _, p in (model :: Model):GetChildren() do
+				if p:IsA("BasePart") then
+					p.LocalTransparencyModifier = 1
+				end
+			end
+			return
+		end
 		local cam = workspace.CurrentCamera.CFrame
 		local s = (os.clock() - throwT) / THROW_SECONDS
 		-- pose offsets in camera space: lowered (out of view), raised (throw), holding

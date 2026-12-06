@@ -365,6 +365,7 @@ function C.Ability(): string
 		end
 		specSeq += 1
 		d.send("cc_spec", { n = specSeq, dir = flat })
+		VM.Present("ability", "shockwave")
 		return "shockwave"
 	elseif kit.spec == "rampage" then
 		local R = ClassKit.Rampage
@@ -373,6 +374,7 @@ function C.Ability(): string
 			specSeq += 1
 			d.send("cc_spec", { n = specSeq, mode = "slam" })
 			Movement.EndExternal("rampage", "slam")
+			VM.Present("ability", "slam")
 			Movement.Impulse(Vector3.new(0, R.SlamHop, 0) + flat * 10, 0, "slam_hop")
 			task.delay(0.3, function()
 				Movement.Impulse(Vector3.new(0, -R.SlamDownSpeed, 0), 0, "slam_drive")
@@ -390,6 +392,7 @@ function C.Ability(): string
 			d.send("cc_spec", { n = specSeq, mode = "slam" })
 			local v = root.AssemblyLinearVelocity
 			Movement.Impulse(Vector3.new(v.X * 0.25, -R.SlamDownSpeed, v.Z * 0.25), 0, "slam_drive")
+			VM.Present("ability", "slam")
 			return "slam"
 		elseif airborne then
 			Fx.Sound("deny")
@@ -399,6 +402,7 @@ function C.Ability(): string
 		rampN = specSeq
 		d.send("cc_spec", { n = specSeq, mode = "charge", dir = flat })
 		Movement.ExternalBurst("rampage", flat, R.ChargeSpeed, R.ChargeSeconds, R.TurnRate, specSeq)
+		VM.Present("ability", "charge")
 		return "charge"
 	end
 	return "none"
@@ -431,7 +435,24 @@ function C.Gadget(slot: number, down: boolean)
 	end
 	specSeq += 1
 	local origin, dir = aim()
-	d.send("cc_gadget", { slot = slot, n = specSeq, origin = origin, dir = dir, hold = held >= ClassKit.RemoteDet.HoldToDetonate })
+	local hold = held >= ClassKit.RemoteDet.HoldToDetonate
+	-- First-Person Animation Foundation v1: presentation only. The clip plays when the HUD shows the gadget as usable
+	-- (the server still decides; a refused use costs nothing but a short hand motion). Read BEFORE the request is sent.
+	local stock = player:GetAttribute("CC_G" .. slot .. "Stock") or 0
+	local placed = player:GetAttribute("CC_G" .. slot .. "Placed") or 0
+	local ready = player:GetAttribute("CC_G" .. slot .. "Ready") or 0
+	local usable
+	if id == "remote_det" then
+		usable = if hold then placed > 0 else stock > 0
+	elseif id == "explosive_mine" then
+		usable = stock > 0
+	else
+		usable = now() >= ready
+	end
+	d.send("cc_gadget", { slot = slot, n = specSeq, origin = origin, dir = dir, hold = hold })
+	if usable then
+		VM.Present("gadget", if id == "remote_det" and hold then "remote_det_hold" else id)
+	end
 	return true
 end
 
@@ -914,6 +935,12 @@ function C.Start(deps)
 		trigger = false
 		setAds(false)
 	end)
+	-- First-Person Animation Foundation v1: B cycles the view-model composition preset (owner comparison, local only)
+	UserInputService.InputBegan:Connect(function(input, processed)
+		if not processed and input.KeyCode == Enum.KeyCode.B and VM and weaponDef() then
+			d.toast("View preset: " .. VM.Preset(nil))
+		end
+	end)
 	-- v1.2 fix (leftover test): dying while ADS kept the ADS zoom, the held trigger and the first-person proxy on
 	-- screen for the whole respawn wait. Death now ends them at once, like a class switch does.
 	local function onDeath(c: Model)
@@ -949,6 +976,9 @@ function C.Start(deps)
 		end,
 		firing = function()
 			return trigger and os.clock() - lastShotT < 0.2
+		end,
+		moveState = function()
+			return Movement.State()
 		end,
 		-- Weapon Integration v1: reload progress 0..1 (nil when not reloading), from the server's CC_ReloadUntil
 		reload = function()
@@ -1119,10 +1149,21 @@ function C.Test(op: string, a, b)
 		local t = VM.Real
 		local keys = string.split(a, ".")
 		for i = 1, #keys - 1 do
-			t = t[keys[i]]
+			t = t[tonumber(keys[i]) or keys[i]]
 		end
-		t[keys[#keys]] = b
+		t[tonumber(keys[#keys]) or keys[#keys]] = b
 		return true
+	elseif op == "Present" then -- First-Person Animation Foundation v1 test hooks
+		return VM.Present(a, b)
+	elseif op == "Preset" then
+		return VM.Preset(a)
+	elseif op == "Cosmetics" then
+		VM.Cosmetics(a)
+		return true
+	elseif op == "VMCost" then
+		return VM.Real.Cost()
+	elseif op == "VMState" then
+		return VM.State()
 	elseif op == "VMCoverage" then
 		return VM.Coverage(a, b)
 	elseif op == "Hud" then
