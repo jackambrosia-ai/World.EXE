@@ -16,11 +16,11 @@ damage and ammo are untouched: the system only reads `MoveEvents`, the ADS weigh
 |---|---|
 | Start point | Weapon Integration v1, place `46929b38…8cb5` (verified before work, kept unchanged) |
 | Animation place | `C:\WORLD.EXE-Art\CoreRound\FPAnim\place\WorldEXE_CoreRound_FPAnim_v1.rbxlx` |
-| Place SHA-256 | `5190d06277991ea8f11b7496d46f30413cb7926cf9a29d2a4a362f31119d6ede` |
+| Place SHA-256 | `56baf65e5e77486c58304e79b9622f5715a4dbb2f75196e7f91896767aade345` (with the Kestrel colour map; before it: `5190d062…6ede`) |
 | Script parity | 54 / 54 files match the branch; no extra scripts; `HttpEnabled` false; test helpers removed |
-| Backups | `FPAnim\backup\FPAnim_00_start_from_WeapInt_46929b38_2026-12-05.rbxlx` (rollback), `FPAnim_01_checkpointA_5190d062_2026-12-05.rbxlx` |
+| Backups | `FPAnim\backup\FPAnim_00_start_from_WeapInt_46929b38_2026-12-05.rbxlx` (rollback), `FPAnim_01_checkpointA_5190d062_2026-12-05.rbxlx`, `FPAnim_02_checkpointA_kestrel58_56baf65e_2026-12-05.rbxlx` (current) |
 | Protected files | 9 / 10 unchanged (the tenth is the known v37 assembly line, as in every earlier checkpoint) |
-| New permanent uploads | **0.** Weapon assets remain 57 of 58 (section 6) |
+| New permanent uploads | **1: the corrected Kestrel colour map, weapon asset 58 of 58** (section 6). Nothing else. |
 
 ## 2. Architecture
 
@@ -84,7 +84,7 @@ skinned mesh would look better and cost less; that needs new permanent assets (s
 
 | Weapon | Handling | Reload | Notes |
 |---|---|---|---|
-| **Kestrel** (Light) | Lightest bob and lag, fastest equip (0.34 s) and settle | Fast magazine swap with a wrist roll and a short charging pull (0.09 studs) | Iron sights centre on the aim point in ADS (0.0, −0.4 px). Receiver is still the untextured grey: colour map not uploaded (section 6). |
+| **Kestrel** (Light) | Lightest bob and lag, fastest equip (0.34 s) and settle | Fast magazine swap with a wrist roll and a short charging pull (0.09 studs) | Iron sights centre on the aim point in ADS (0.0, −0.4 px). Corrected colour map applied to receiver, magazine and trigger (section 6). |
 | **Sextant** (Medium) | Balanced; steadiest ADS | Deliberate magazine swap, charging-handle pull 0.11 studs | Holo window clear in ADS (0.0, +0.2 px). Session 3 ran its clipping gate on these exact handle poses: stock clear; the only contact is 0.002 studs under the top rail at every travel (not visible). No asset change needed. |
 | **Bastion** (Heavy) | Heaviest lag and inertia, slowest equip (0.62 s) | Distinct: weapon rolls out, box swap, cover slap; 3.2 s, server-timed | ADS eye distance raised from 0.8 to 1.0, which cuts centre-screen cover from 90 % to about 75–80 % of the central box without any geometry change. Further relief would need a geometry request to Session 3; **not requested**. |
 
@@ -114,19 +114,26 @@ box that is covered.
 B is the default only so there is something to look at; **the choice is the owner's.** Stills for all nine hip views
 are in the evidence folder. Authoritative geometry and hit detection are identical in all three.
 
-## 6. Kestrel colour map (asset 58 of 58) — **NOT DONE, blocked**
+## 6. Kestrel colour map (asset 58 of 58) — **DONE** (added after the first checkpoint save)
 
-- Session 3's corrected file was received and checked: `kestrel_colour_1024.png`, SHA-256
-  `e512bb43…f8e7`, 1024², matches their delivery note. Reviewed locally.
-- Upload was attempted three times and refused by Studio each time. First the folder was not an approved upload
-  directory (the owner has since approved it). Now Studio reports that the **asset read/write permission is not
-  granted** to the assistant. I did not copy the file or work around either block.
-- **Owner action:** Studio → Assistant Settings → MCP Permissions → enable the asset read and asset write
-  permissions. Then one upload, set `WeaponAssets.Kestrel.PBR.ColorMap`, re-run `wi_20_assemble_weapon.luau`, check
-  receiver / magazine / trigger materials, save. About ten minutes of work.
-- Until then `Kestrel.PBR.ColorMap = 0` and the receiver renders plain grey (visible in the stills and footage).
-- Session 3 also reports the mark is embossed in the **normal map already uploaded**; fixing that fully needs their
-  corrected normal map, which would be a 59th asset. Held by them; listed in section 13.
+- Session 3's corrected file: `kestrel_colour_1024.png`, SHA-256 `e512bb43…f8e7`, 1024², verified against their
+  delivery note and reviewed locally before upload.
+- Uploaded once on 2026-12-05 after the owner enabled the asset permissions; private image on the owner's account,
+  moderation **Approved**. Weapon assets are now **58 of 58**; no further weapon uploads are authorized.
+- `WeaponAssets.Kestrel.PBR.ColorMap` set; the assembled `WeaponModels.Kestrel` updated in place on the three parts
+  that use the main texture set (**Body, Magazine, Trigger**; the other nine parts use the small parts set and were
+  already textured). The import container is no longer in the place, so the assembly script was not re-run; the same
+  three properties it would set were set directly.
+- Verified in Play: the first-person copy carries the new map on all three parts and renders textured
+  (`stillsFP_19_Kestrel_colour_map_applied_reload_left_side.jpg`). Place re-saved, 54 / 54 parity.
+- **The stills FP_13–FP_18 and the nine clips were recorded before the upload and show the old grey receiver.** They
+  were not re-recorded.
+- Earlier attempts were refused by Studio (folder not approved, then asset permission not granted); neither block was
+  worked around. The permission only took effect in a Studio window the owner had saved to Roblox as a private place
+  named "FPAnim"; the upload call was made through that window. That cloud place is the owner's and was not edited or
+  saved by me; the checkpoint remains the local file.
+- Still open: Session 3 reports the mark is also embossed in the **normal map already uploaded**, so a faint relief can
+  remain at close range under raking light. Their corrected normal map would be a 59th asset; listed in section 13.
 
 ## 7. Ability and gadget presentation
 
@@ -257,7 +264,7 @@ Anything that feels wrong is useful even without a cause.
 - Gadget and RPG effects happen at the start of their clips (server applies them instantly).
 - Recoil presentation weakens at low frame rates.
 - Bastion still covers much of the centre in ADS; belt has no real feed motion.
-- Kestrel colour map not uploaded; receiver is grey.
+- Kestrel stills FP_13–18 and all clips pre-date the colour map and show a grey receiver; a faint embossed mark may remain (normal map).
 - Footage is about 10 fps.
 - Third person shows no weapon or arms (unchanged from Integration v1).
 - Multiplayer, mobile, low-end: not tested.
@@ -266,7 +273,7 @@ Anything that feels wrong is useful even without a cause.
 
 | # | Item | Permanent ids | Why |
 |---|---|---|---|
-| 1 | Kestrel corrected colour map | 1 (already approved as 58 of 58; needs only the Studio permission) | Finish Integration v1 |
+| 1 | ~~Kestrel corrected colour map~~ | done (58 of 58) | — |
 | 2 | Kestrel corrected normal map (Session 3 holds it) | 1 new (a 59th) or replace the existing one | Removes the faint embossed mark |
 | 3 | Skinned first-person arm pair (one mesh, mirrored) with colour, normal and roughness maps | 4 | Production-quality hands; about −10,000 to −17,000 triangles versus the primitive rig |
 | 4 | Segmented Bastion belt (Session 3 to model) | 1–2 | Real feed motion |
