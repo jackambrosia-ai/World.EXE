@@ -438,10 +438,53 @@ C.PresetOrder = { "A", "B", "C" }
 C.DefaultPreset = "B"
 
 -- class look of the sleeves / gloves (native materials, no assets)
-C.Styles = {
-	Light = { scale = 0.96, sleeve = Color3.fromRGB(62, 70, 84), glove = Color3.fromRGB(84, 86, 92), accent = Color3.fromRGB(70, 200, 230), plate = false },
-	Medium = { scale = 1.0, sleeve = Color3.fromRGB(96, 104, 84), glove = Color3.fromRGB(86, 86, 80), accent = Color3.fromRGB(235, 190, 60), plate = false },
-	Heavy = { scale = 1.1, sleeve = Color3.fromRGB(104, 86, 70), glove = Color3.fromRGB(84, 78, 72), accent = Color3.fromRGB(235, 120, 50), plate = true },
+-- FIRST-PERSON APPEARANCE (owner addendum 2026-12-05: the hands and arms are never tied to one outfit).
+-- The rig is a BODY (skeleton, proportions, skin) plus three independent cosmetic SLOTS. Any glove works with any
+-- sleeve and any arm accessory on any body; poses, grips, sockets and clips never read these tables, so a cosmetic can
+-- never change finger articulation, wrist alignment, reloads or ability clips. Nothing here is authoritative: hit
+-- volumes, movement and combat never see it. The entries below are TEMPORARY LOCAL LOOKS made of native parts (the
+-- three class defaults plus bare / short / fingerless examples that prove mixing); they are not production cosmetics.
+--   Bodies[class]        scale (class silhouette), skin colour. Future body variants (masculine / feminine, other
+--                        base characters) are more entries here with the same bone names and the same Hand layout.
+--   Cosmetics.gloves     colour / material; fingers = "full" | "half" (fingerless: last two finger bones show skin) |
+--                        "none" (bare hand); back = knuckle plate colour; cuff = wrist band colour
+--   Cosmetics.sleeve     colour; cover = how much of the arm it covers from the shoulder: 1 = to the wrist,
+--                        0.5 = to the elbow (forearm shows skin), 0 = none; bulk = thickness factor over the arm
+--   Cosmetics.arm        forearm accessory: plate colour / material (nil = nothing)
+C.Bodies = {
+	Light = { scale = 0.96, skin = Color3.fromRGB(214, 170, 140) },
+	Medium = { scale = 1.0, skin = Color3.fromRGB(214, 170, 140) },
+	Heavy = { scale = 1.1, skin = Color3.fromRGB(214, 170, 140) },
+	-- TEST BODY, not a character: arms and hands at the Neto reference's proportions (forearm 0.21 m against this
+	-- rig's 0.26 m; she has no hand mesh, so the hand is scaled with the arm). Proves that a smaller body variant runs
+	-- the same grips, reloads and clips with no animation change. Select with cosmetics { body = "NetoRef" }.
+	NetoRef = { scale = 0.8, skin = Color3.fromRGB(226, 190, 170) },
+}
+C.Cosmetics = {
+	gloves = {
+		none = { fingers = "none" },
+		light_std = { color = Color3.fromRGB(84, 86, 92), fingers = "full", back = Color3.fromRGB(70, 200, 230), cuff = Color3.fromRGB(70, 200, 230) },
+		medium_std = { color = Color3.fromRGB(86, 86, 80), fingers = "full", back = Color3.fromRGB(235, 190, 60), cuff = Color3.fromRGB(235, 190, 60) },
+		heavy_std = { color = Color3.fromRGB(84, 78, 72), fingers = "full", back = Color3.fromRGB(235, 120, 50), cuff = Color3.fromRGB(235, 120, 50) },
+		fingerless = { color = Color3.fromRGB(58, 58, 62), fingers = "half", cuff = Color3.fromRGB(40, 40, 44) },
+	},
+	sleeve = {
+		none = { cover = 0 },
+		light_std = { color = Color3.fromRGB(62, 70, 84), cover = 1, bulk = 1 },
+		medium_std = { color = Color3.fromRGB(96, 104, 84), cover = 1, bulk = 1 },
+		heavy_std = { color = Color3.fromRGB(104, 86, 70), cover = 1, bulk = 1 },
+		short = { color = Color3.fromRGB(70, 74, 82), cover = 0.5, bulk = 1.04 },
+	},
+	arm = {
+		none = {},
+		heavy_plate = { plate = Color3.fromRGB(235, 120, 50), material = Enum.Material.Metal },
+	},
+}
+C.DefaultLoadout = {
+	NetoRef = { gloves = "none", sleeve = "short", arm = "none" },
+	Light = { gloves = "light_std", sleeve = "light_std", arm = "none" },
+	Medium = { gloves = "medium_std", sleeve = "medium_std", arm = "none" },
+	Heavy = { gloves = "heavy_std", sleeve = "heavy_std", arm = "heavy_plate" },
 }
 
 return C

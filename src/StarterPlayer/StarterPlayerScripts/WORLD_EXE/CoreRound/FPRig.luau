@@ -2,8 +2,10 @@
 -- FPRig (First-Person Animation Foundation v1, client, FIRST PERSON ONLY, presentation only): the local arms and
 -- hands. Original rig built from native Parts (cylinders, balls, blocks): NO uploaded mesh, image or animation asset.
 --   per hand: palm, back plate, heel, four fingers and a thumb of three bones each (ball joints + cylinders)
---   per arm:  upper arm, elbow, three tapered forearm sections, wrist, cuff (+ a forearm plate for the Heavy style)
--- Every part is created ONCE per (class style, lens) and then only moved (one BulkMoveTo per frame). Parts do not
+--   per arm:  upper arm, elbow, six tapered forearm sections, wrist, cuff (+ an optional forearm accessory)
+-- APPEARANCE is a body plus three independent cosmetic slots (gloves, sleeve, arm accessory; FPAnimConfig.Bodies /
+-- Cosmetics). The skeleton, sockets and poses are the same for every combination.
+-- Every part is created ONCE per (body, cosmetics, lens) and then only moved (one BulkMoveTo per frame). Parts do not
 -- collide, are not queried, cast no shadow and exist only on this client under the camera.
 -- The hand is solved in the WEAPON FRAME at true scale and then passed through the same lens as the weapon (width
 -- and height times L about the grip), bone by bone, so fingers stay on the widened weapon exactly.
@@ -16,7 +18,7 @@ local folder: Folder? = nil
 local parts, cfs = {}, {}
 local n = 0
 local builtStyle, builtLens = nil, 0
-local style = Cfg.Styles.Medium
+local style = nil -- resolved appearance (see resolve)
 local thick = 1 -- thickness factor (style scale x lens average)
 local hands = {} -- "R" / "L" -> part indices
 local props = {} -- id -> { model, shown }
@@ -60,6 +62,38 @@ local function seg(a: Vector3, b: Vector3): CFrame
 	return CFrame.fromMatrix((a + b) / 2, x, z:Cross(x), z)
 end
 
+-- body + slots -> the colours each rig part gets. Unknown ids fall back to the class default, then to nothing.
+local function resolve(bodyName: string, loadout)
+	local body = Cfg.Bodies[bodyName] or Cfg.Bodies.Medium
+	local def = Cfg.DefaultLoadout[bodyName] or Cfg.DefaultLoadout.Medium
+	local Cs = Cfg.Cosmetics
+	local g = Cs.gloves[loadout and loadout.gloves or def.gloves] or Cs.gloves[def.gloves]
+	local s = Cs.sleeve[loadout and loadout.sleeve or def.sleeve] or Cs.sleeve[def.sleeve]
+	local a = Cs.arm[loadout and loadout.arm or def.arm] or Cs.arm.none
+	local skin = body.skin
+	local bare = g.fingers == "none"
+	local hand = if bare then skin else g.color
+	local cover = s.cover or 0
+	local st = {
+		scale = body.scale,
+		glove = hand, -- palm, heel, knuckles
+		tip = if g.fingers == "half" then skin else hand, -- the last two bones of each finger
+		accent = (not bare and g.back) or hand,
+		cuff = (not bare and g.cuff) or (if cover >= 1 then s.color else skin),
+		wrist = hand,
+		upper = if cover > 0 then s.color else skin,
+		elbow = if cover >= 0.5 then s.color else skin,
+		fore = {},
+		bulk = s.bulk or 1,
+		plate = a.plate,
+		plateMat = a.material,
+	}
+	for j = 1, 6 do -- forearm sections from the elbow (1) to the wrist (6): covered while the sleeve reaches them
+		st.fore[j] = if cover >= 0.5 + 0.5 * (j - 0.5) / 6 then s.color else skin
+	end
+	return st
+end
+
 local function buildHand(side: string)
 	local sc = style.scale
 	local long = sc * (1 + builtLens) / 2
@@ -73,10 +107,11 @@ local function buildHand(side: string)
 		local rec = { b = {}, c = {} }
 		for j = 1, 3 do
 			local d = f.d * thick * (1 - 0.06 * (j - 1))
-			rec.b[j] = ball(d * 1.04, style.glove, fab)
-			rec.c[j] = cyl(f.len[j] * long, d, style.glove, fab)
+			local col = if j >= 2 then style.tip else style.glove
+			rec.b[j] = ball(d * 1.04, if j >= 3 then style.tip else style.glove, fab)
+			rec.c[j] = cyl(f.len[j] * long, d, col, fab)
 		end
-		rec.b[4] = ball(f.d * thick * 0.86, style.glove, fab)
+		rec.b[4] = ball(f.d * thick * 0.86, style.tip, fab)
 		h.fingers[i] = rec
 	end
 	local t = { b = {}, c = {} }
@@ -90,17 +125,17 @@ local function buildHand(side: string)
 	-- arm
 	local a = {}
 	local cloth = Enum.Material.SmoothPlastic
-	a.upper = cyl(H.upper * long, H.shoulder * thick, style.sleeve, cloth)
-	a.elbow = ball(H.elbow * thick * 1.03, style.sleeve, cloth)
+	a.upper = cyl(H.upper * long, H.shoulder * thick * style.bulk, style.upper, cloth)
+	a.elbow = ball(H.elbow * thick * 1.03 * style.bulk, style.elbow, cloth)
 	a.fore = {}
 	for j = 1, 6 do
 		local d = H.elbow + (H.wrist * 1.06 - H.elbow) * (j - 0.5) / 6
-		a.fore[j] = cyl(H.forearm * long / 6 * 1.2, d * thick, style.sleeve, cloth)
+		a.fore[j] = cyl(H.forearm * long / 6 * 1.2, d * thick, style.fore[j], cloth)
 	end
-	a.wrist = ball(H.wrist * thick, style.glove, fab)
-	a.cuff = cyl(0.06 * long, H.wrist * thick * 1.14, style.accent, Enum.Material.SmoothPlastic)
+	a.wrist = ball(H.wrist * thick, style.wrist, fab)
+	a.cuff = cyl(0.06 * long, H.wrist * thick * 1.14, style.cuff, Enum.Material.SmoothPlastic)
 	if style.plate then
-		a.plate = newPart(BLOCK, Vector3.new(H.forearm * long * 0.5, 0.04, H.elbow * thick * 0.62), style.accent, Enum.Material.Metal)
+		a.plate = newPart(BLOCK, Vector3.new(H.forearm * long * 0.5, 0.04, H.elbow * thick * 0.62), style.plate, style.plateMat or Enum.Material.Metal)
 	end
 	h.arm = a
 	hands[side] = h
@@ -123,17 +158,19 @@ function Rig.Destroy()
 	shown = false
 end
 
--- (re)build when the class style or the lens changed, or the folder was lost with a replaced camera
-function Rig.Build(styleName: string, lens: number)
+-- (re)build when the body, a cosmetic slot or the lens changed, or the folder was lost with a replaced camera.
+-- loadout: { gloves = id?, sleeve = id?, arm = id? } (nil or missing slots use the body's default look)
+function Rig.Build(bodyName: string, lens: number, loadout)
 	if folder and folder.Parent == nil and shown then
 		Rig.Destroy() -- the camera it lived under was destroyed
 	end
-	if builtStyle == styleName and builtLens == lens and folder then
+	local key = bodyName .. "|" .. tostring(loadout and loadout.gloves) .. "|" .. tostring(loadout and loadout.sleeve) .. "|" .. tostring(loadout and loadout.arm)
+	if builtStyle == key and builtLens == lens and folder then
 		return
 	end
 	Rig.Destroy()
-	style = Cfg.Styles[styleName] or Cfg.Styles.Medium
-	builtStyle, builtLens = styleName, lens
+	style = resolve(bodyName, loadout)
+	builtStyle, builtLens = key, lens
 	thick = style.scale * (1 + lens) / 2
 	folder = Instance.new("Folder")
 	folder.Name = "FP_Rig"

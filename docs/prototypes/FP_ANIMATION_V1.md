@@ -16,9 +16,9 @@ damage and ammo are untouched: the system only reads `MoveEvents`, the ADS weigh
 |---|---|
 | Start point | Weapon Integration v1, place `46929b38…8cb5` (verified before work, kept unchanged) |
 | Animation place | `C:\WORLD.EXE-Art\CoreRound\FPAnim\place\WorldEXE_CoreRound_FPAnim_v1.rbxlx` |
-| Place SHA-256 | `56baf65e5e77486c58304e79b9622f5715a4dbb2f75196e7f91896767aade345` (with the Kestrel colour map; before it: `5190d062…6ede`) |
+| Place SHA-256 | `54f08253dece3abd218d5406b001e9ba3af15c4466176ed76445326522b07eee` (current: Kestrel colour map + cosmetic slots, section 15). Earlier saves: `56baf65e…e345` (Kestrel map), `5190d062…6ede` (first checkpoint) |
 | Script parity | 54 / 54 files match the branch; no extra scripts; `HttpEnabled` false; test helpers removed |
-| Backups | `FPAnim\backup\FPAnim_00_start_from_WeapInt_46929b38_2026-12-05.rbxlx` (rollback), `FPAnim_01_checkpointA_5190d062_2026-12-05.rbxlx`, `FPAnim_02_checkpointA_kestrel58_56baf65e_2026-12-05.rbxlx` (current) |
+| Backups | `FPAnim\backup\FPAnim_00_start_from_WeapInt_46929b38_2026-12-05.rbxlx` (rollback), `FPAnim_01_checkpointA_5190d062_2026-12-05.rbxlx`, `FPAnim_02_checkpointA_kestrel58_56baf65e_2026-12-05.rbxlx`, `FPAnim_03_checkpointA_cosmetic_slots_54f08253_2026-12-05.rbxlx` (current) |
 | Protected files | 9 / 10 unchanged (the tenth is the known v37 assembly line, as in every earlier checkpoint) |
 | New permanent uploads | **1: the corrected Kestrel colour map, weapon asset 58 of 58** (section 6). Nothing else. |
 
@@ -75,6 +75,9 @@ Finger poses are data (`grip`, `trigger`, `support`, `mag`, `hook`, `hold`, `pre
 keys. Each weapon has its own right-hand grip, support hand, magazine hand and charging-hand anchors, so the hands
 stay on the weapon through recoil, reload and ADS. Hands are solved at true scale in the weapon's frame and passed
 through the same lens as the weapon, so they stay attached at every preset.
+
+**Appearance is not tied to an outfit or a class** (owner addendum, section 15): the rig is a body plus independent
+glove, sleeve and arm-accessory slots.
 
 **Limitations (honest):** the arms are built from primitive parts. They read as gloved, armoured hands, not as
 production art: joints are visible spheres, there is no skin deformation, and they cost many triangles (section 9). A
@@ -217,7 +220,8 @@ Folder `C:\WORLD.EXE-Art\CoreRound\FPAnim\evidence\`.
 
 **After (stills, `stills\`):** `FP_01–03` Bastion presets A/B/C hip, `FP_04` ADS, `FP_05` reload, `FP_06` RPG proxy;
 `FP_07–09` Sextant A/B/C, `FP_10` ADS, `FP_11` reload, `FP_12` tracking grenade; `FP_13–15` Kestrel A/B/C, `FP_16` ADS,
-`FP_17` reload, `FP_18` stun gun.
+`FP_17` reload, `FP_18` stun gun; `FP_19` Kestrel with the corrected colour map; `FP_20` cosmetic slots mixed (Heavy
+body, fingerless gloves, short sleeve, no plate); `FP_21` Neto-proportioned body variant on the Sextant.
 
 **Footage (scripted input, uninterrupted, HUD on, panels hidden):**
 
@@ -289,3 +293,120 @@ call only; inject `wi_30_test_harness.luau` as `ReplicatedStorage.WI_TestHarness
 `ReplicatedStorage.FP_Dbg`; Play; `local D = require(game.ReplicatedStorage.FP_Dbg); D.Setup("Light")`. `D.DemoA/B/C`
 are the recorded sequences; `D.Clip` and `D.Reload` freeze a clip at a time for stills. Remove both helpers before
 saving and verify with `node tools/studio/coreround/cr_40_verify_saved.js <place>`.
+
+## 15. Character Art Direction and Modular Customization addendum (owner, 2026-12-05)
+
+Owner text: `C:\WORLD.EXE-Art\Coordination\ADDENDUM_CHARACTER_ART_2026-12-05.md`. Split agreed with Session 3: they
+evaluated the Neto asset, licence and outfit; this session covers the first-person rig, animation architecture and
+this consolidated section. Their full findings: `C:\WORLD.EXE-Art\Characters\Neto_Eval_2026-12-05\NETO_ASSET_EVALUATION.md`
+(with measurements, part-coloured renders and weapon grip sections). **No production cosmetics, no uploads, no ForgeGUI
+credits, no inventory, persistence or monetization.** Everything below is evaluation, a small architecture change
+inside the authorized milestone, and a recommendation.
+
+### 15.1 Neto as the visual benchmark (Session 3's evaluation, summarised)
+
+| Aspect | Finding |
+|---|---|
+| Proportions | 1.61 m with hair, about 6.2 heads; legs 57 % of height; narrow shoulders and hips; slim torso. Stylised, youthful, elongated. Not blocky. |
+| Face | Painted sprite planes (eyes, pupils, brows, mouth) with alternates in the source — a cheap, readable expression system worth keeping as an idea. |
+| Geometry, silhouette | About 350 triangles. Identity comes from silhouette: ear spikes and fringe, cropped off-shoulder top, bell sleeves, flared trousers. |
+| Hands and feet | **No hand mesh at all**; simple wedge shoes under the flares. Nothing usable for first person, gloves or footwear. |
+| Materials | One 256 px hand-painted atlas, nearest-filtered, no PBR. |
+| Balance | Firmly stylised low-poly with pixel-art texture. |
+
+**Licence (re-read from `LICENSE.txt` by both sessions):** all rights reserved; personal and commercial use allowed
+with credit; redistribution, resale, sublicensing or claiming authorship of the asset "or minorly modified versions" is
+prohibited; a substantially different original work belongs to its maker. Reading (not legal advice): Neto may appear
+in the game with credit, but cutting her mesh into separately obtainable cosmetic pieces, or uploading those pieces as
+assets, is too close to redistributing minorly modified versions. The README also says the design is inspired by a
+third-party character. **Recommendation: Neto is the benchmark; every base body and cosmetic piece is an original
+equivalent** — which the addendum already allows for.
+
+**Owner decision needed — art-direction conflict.** The 4 Dec direction is optimised realism and the weapons are
+realistic PBR models of 12–15k triangles; Neto is 350 triangles with pixel textures. Suggested reading: take her
+*proportions, silhouette-first costume design, graphic face and fashion identity*; do not take her triangle budget,
+pixel textures or missing hands. Build characters at a fidelity that sits beside the weapons (order of 8–15k
+triangles, PBR), stylised rather than photoreal.
+
+### 15.2 First-person rig against Neto's proportions (measured)
+
+Scale 3.4896 studs per metre. Neto figures from bone positions in her bind pose.
+
+| Measure | Neto | This rig (Medium) | Note |
+|---|---|---|---|
+| Upper arm | 0.18 m (0.64 studs) | 0.30 m (1.05 studs) | Hers is very short; only the forearm and hand are seen in first person |
+| Forearm | 0.21 m (0.74 studs) | 0.26 m (0.92 studs) | Rig is about 25 % longer |
+| Hand | bone only, 0.078 m; no mesh | 0.21 m wrist to fingertip, palm 0.086 m wide | Nothing to compare; an adult hand for her 1.5 m body would be about 0.16 m |
+| Arm thickness | sleeve bells, no arm surface | wrist 0.062 m, elbow 0.089 m | Rig reads as an adult in gloves and kit |
+
+**Assessment:** the current arms are adult, slightly large and kit-heavy; they follow realistic proportions, not
+Neto's slim stylised ones. As a benchmark she supports slimmer forearms, smaller hands and less armour. She cannot be a
+source for hands. A test body at 0.8 scale (her forearm ratio) runs every grip, ADS, reload and ability clip unchanged
+(`FP_21`; ADS sight still within 0.4 px, reload completes), so proportions are a data choice, not an animation
+rewrite. Which proportions to adopt waits on the owner decision above; the class defaults were **not** changed.
+
+Session 3 also measured grip cross-sections for future production hands: Kestrel 127 mm and Sextant 132 mm around the
+pistol grip, handguards 173–185 mm (Bastion grip needs a re-slice). A 0.16 m hand closes on all of them.
+
+### 15.3 What changed in the rig (inside this milestone)
+
+The hands and arms were previously coloured per class in one table, which fused them to an outfit. Now:
+
+- `FPAnimConfig.Bodies` — the body: scale (class silhouette) and skin. Further body variants (masculine, feminine,
+  other base characters) are more entries on the **same bones and hand layout**.
+- `FPAnimConfig.Cosmetics` — three independent slots: **gloves** (full, fingerless or none; knuckle plate; cuff),
+  **sleeve** (how far it covers the arm, bulk), **arm accessory** (for example the Heavy forearm plate).
+- `FPAnimConfig.DefaultLoadout` — the three class looks, unchanged on screen, now expressed as slot choices.
+- `VM.Cosmetics({ body?, gloves?, sleeve?, arm? })` — the single entry point a future customization system calls.
+
+Poses, grips, sockets, clips and the arm solve never read these tables, so by construction a cosmetic cannot change
+finger articulation, grips, wrist alignment, reloads, ability clips or movement animation. The entries are temporary
+local looks made of native parts (class defaults plus bare, fingerless and short-sleeve examples to prove mixing).
+
+| Check (single client, scripted) | Result |
+|---|---|
+| Class defaults look and count as before (100 / 100 / 102 parts) | PASSED |
+| Heavy body + fingerless gloves + short sleeve + no plate: grip, ADS (0.0, +0.4 px), RPG clip and return | PASSED (`FP_20`) |
+| Neto-proportioned body, bare hands, short sleeve on the Sextant: ADS, fire, reload to 20, Shockwave clip | PASSED (`FP_21`) |
+| Script parity after the change | 54 / 54 |
+| Third person reflects the same cosmetics | NOT BUILT (third person shows no arms or weapon yet) |
+| Equipped pieces read from a player's saved loadout | NOT BUILT (no inventory or persistence, by instruction) |
+
+### 15.4 Requirements the animation side places on future characters
+
+1. **One skeleton convention.** Same bone names, joint axes and rest pose for every body (Light, Medium, Heavy,
+   masculine, feminine). Bodies differ in bone lengths within a tolerance and in mesh. Animation is then authored once
+   and adjusted per body by data, as the 0.8-scale test shows.
+2. **Real articulated hands on the base body**: three bones per finger and thumb, matching the current hand layout, so
+   first person and third person share one hand and gloves are a layer over it.
+3. **First-person arms are the base body's arms** from just above the elbow, with the player's glove, sleeve and wrist
+   pieces layered on. Each such piece needs a first-person variant or flag.
+4. **Sleeve rule for first person:** sleeves end at or before the wrist crease. Neto's bell sleeves are the test case:
+   at her proportions they would cover the hand, the grip and the Sextant sight line, so flared sleeves need a
+   rolled-back or tapered first-person form. Decide this in the art spec, not at animation time.
+5. **Glove rule:** gloves may change surface and add thickness up to a small allowance (proposed 6 % of finger
+   diameter); they may not change finger length or joint positions.
+6. **Named sockets** shared by all bodies (Session 3's list: head, face, ears, neck, back, waist, wrists, ankles) plus
+   the weapon sockets already used here (right grip, support, magazine, charging hand).
+7. **Cosmetics never touch gameplay:** no collision, query or touch; never read by hit volumes, movement or combat;
+   drawn silhouette kept inside the envelope recorded for Neto Base v1 so it does not mislead about the hitbox.
+8. **Rendering:** a triangle and material cap per slot, hidden body regions under covering pieces, and a lower-detail
+   third-person form. The current primitive arms (12–21k triangles) are far over any sensible cap and are a stand-in.
+
+### 15.5 Recommendation — future **Modular Character Foundation** milestone (each step needs owner approval)
+
+1. **Owner decisions first:** the Neto-versus-optimised-realism reading (15.1); original equivalents rather than
+   extracted Neto assets; which arm and hand proportions the base characters use.
+2. **Base body specification** (local, no uploads): proportions from Neto's measurements, hand spec, skeleton and
+   socket list, body regions, slot and layer schema, first-person sleeve and glove rules.
+3. **Two original Medium base bodies**, one feminine and one masculine, on the shared skeleton, with articulated
+   hands. Validate in this first-person system and in third person locally before any upload.
+4. **Replace the primitive first-person arms** with the base body's arms and one glove and sleeve set (this is item 3
+   of section 13; the asset count is set in that step's proposal).
+5. **A small original Neto-inspired test collection** (hair, top, flared lower, shoes, gloves), run through a clipping
+   gate over a fixed pose library, and mixed with one non-matching piece.
+6. **Then, each separately approved:** Light and Heavy silhouette study, third-person weapons and arms, an upload
+   proposal with exact counts, and only after that inventory, persistence or anything monetized.
+
+Session 3's asset-side framework (layers, hidden regions, clipping gate, per-player budget) is in their file and is
+consistent with the list above.

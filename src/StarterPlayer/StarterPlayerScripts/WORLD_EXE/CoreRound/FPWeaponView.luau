@@ -167,6 +167,14 @@ function V.Reset(equip: boolean?)
 	end
 end
 
+-- first-person cosmetics (gloves / sleeve / arm accessory ids from FPAnimConfig.Cosmetics, and optionally body = a
+-- FPAnimConfig.Bodies name; nil = the class body and its default look). Presentation only. A future customization system calls this with the player's equipped pieces; nothing else
+-- in the animation system changes.
+V.Cosmetics = nil
+function V.SetCosmetics(loadout)
+	V.Cosmetics = loadout
+end
+
 -- composition preset (owner comparison): "A" | "B" | "C"; nil cycles
 function V.Preset(name: string?): string
 	if not name then
@@ -296,7 +304,7 @@ function V.Start(deps)
 		local data = Data.ByWeapon[def.id]
 		local cfg = Cfg.Weapons[def.id]
 		local preset = Cfg.Presets[V.PresetName]
-		Rig.Build(data.class, V.Lens)
+		Rig.Build((V.Cosmetics and V.Cosmetics.body) or data.class, V.Lens, V.Cosmetics)
 		if needEquip then
 			needEquip = false
 			Anim.Reset()

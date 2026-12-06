@@ -1157,6 +1157,9 @@ function C.Test(op: string, a, b)
 		return VM.Present(a, b)
 	elseif op == "Preset" then
 		return VM.Preset(a)
+	elseif op == "Cosmetics" then
+		VM.Cosmetics(a)
+		return true
 	elseif op == "VMCost" then
 		return VM.Real.Cost()
 	elseif op == "VMState" then

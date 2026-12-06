@@ -41,6 +41,11 @@ function VM.Present(kind: string, id: string): boolean
 	end
 	return false
 end
+-- first-person cosmetics: { gloves = id?, sleeve = id?, arm = id? } or nil for the class default (presentation only)
+function VM.Cosmetics(loadout)
+	Real.SetCosmetics(loadout)
+end
+
 function VM.Preset(name: string?): string
 	return Real.Preset(name)
 end
