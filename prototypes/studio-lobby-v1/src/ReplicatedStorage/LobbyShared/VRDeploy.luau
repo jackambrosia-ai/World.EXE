@@ -105,7 +105,7 @@ function VRDeploy:SetProgress(p: number)
 	self.p = p
 	local poseT = seg(p, 0.35, 0.95)
 	local parts = NetoRig.blend(poseT)
-	if self.neto then self.neto:Apply(parts) end
+	if self.neto and not self.neto.hold then self.neto:Apply(parts) end -- hold = customization view owns the pose
 	local hs = self:headsetCF(p, parts.Head)
 	self.headset:PivotTo(hs)
 	for i = 1, 2 do

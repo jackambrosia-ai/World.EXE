@@ -5,6 +5,9 @@
 -- no purchases, no data stores. Matchmaking and deployment are separate: anything can call matchReady() later.
 -- Test channel: ReplicatedStorage.LobbyEvents.Command (BindableEvent) - see handle() for the command strings.
 -- State for tests: LocalPlayer attributes LobbyState, LobbyTab, LobbyDeploy, LobbyCamera, LobbyNetoReady.
+-- Lobby Character Customization v1 (2026-12-06): CUSTOMIZE tab = Appearance/* modules. The same display character
+-- stands up, the camera is taken over through LobbyCamera.SetOverride, cosmetics are session-local (no saving).
+-- Attributes: LobbyCustomizeOpen, LobbyAppearance (applied), LobbyAppearanceDraft, LobbyCosmeticParts, LobbyFP.
 local Players = game:GetService("Players")
 local RS = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -16,6 +19,14 @@ local LobbyCamera = require(Shared:WaitForChild("LobbyCamera"))
 local LobbyUI = require(Shared:WaitForChild("LobbyUI"))
 local VRDeploy = require(Shared:WaitForChild("VRDeploy"))
 local NetoDisplay = require(Shared:WaitForChild("NetoDisplay"))
+local Appearance = Shared:WaitForChild("Appearance")
+local Schema = require(Appearance:WaitForChild("AppearanceSchema"))
+local Catalog = require(Appearance:WaitForChild("CosmeticCatalog"))
+local Session = require(Appearance:WaitForChild("AppearanceSession"))
+local Renderer = require(Appearance:WaitForChild("CosmeticRenderer"))
+local Adapter = require(Appearance:WaitForChild("FirstPersonAdapter"))
+local CustomizeView = require(Appearance:WaitForChild("CustomizeView"))
+local CustomizeUI = require(Appearance:WaitForChild("CustomizeUI"))
 
 local plr = Players.LocalPlayer
 local lobby = workspace:WaitForChild("Lobby")
@@ -33,12 +44,38 @@ local rig = VRDeploy.new(lobby, nil)
 local progress = 0
 rig:SetProgress(0)
 
+-- appearance: one session, one renderer on the one display character, one view, one page
+local session = Session.new(Catalog)
+local renderer = Renderer.new(lobby)
+local view = CustomizeView.new(lobby)
+local cz = CustomizeUI.new(ui, session, Catalog, view)
+ui:AttachCustomize(cz)
+local function showAppearance()
+	local a = if view.open then session.draft else session.applied
+	renderer:Set(a, Catalog)
+	plr:SetAttribute("LobbyAppearance", Schema.encode(session.applied))
+	plr:SetAttribute("LobbyAppearanceDraft", Schema.encode(session.draft))
+	plr:SetAttribute("LobbyCosmeticParts", renderer:Count())
+	plr:SetAttribute("LobbyCosmeticBuilt", renderer.created .. "/" .. renderer.destroyed) -- lifetime created / destroyed
+	plr:SetAttribute("LobbyFP", Adapter.describe((Adapter.toFirstPerson(a, Catalog))))
+end
+session:on(showAppearance)
+showAppearance()
+-- headwear and face pieces come off while the ceiling headset is on its way down / worn
+local function setProgress(p: number)
+	progress = p
+	rig:SetProgress(p)
+	renderer:Suppress(if p > 0.3 then { headwear = true, face_acc = true } else {})
+end
+
 -- Neto display: built on this client (EditableMesh), no upload. Until it is ready the rig runs without a body.
 plr:SetAttribute("LobbyNetoReady", false)
 task.spawn(function()
 	local ok, res = pcall(NetoDisplay.build, lobby)
 	if ok then
 		rig.neto = res
+		res.onApply = function(frames) renderer:Update(frames) end -- cosmetic parts follow every pose
+		view:SetNeto(res)
 		rig.p = -1
 		rig:SetProgress(progress)
 	else
@@ -64,7 +101,57 @@ local function setState(s)
 	ui:SetState(s)
 end
 setState("HOME")
-ui:on("tab", function(name) plr:SetAttribute("LobbyTab", name) end)
+
+-- CUSTOMIZE open / close. want = the tab is CUSTOMIZE while the lobby is in HOME or QUEUE.
+-- Normal path: she swivels the chair, stands up and the camera glides to the inspection view (and back). Instant
+-- path (match entry, tests): everything is restored in the same frame. Either way an unapplied draft is discarded:
+-- the last APPLIED outfit is what the lobby and the match sequence keep.
+local czToken = 0
+local discarded = false
+plr:SetAttribute("LobbyCustomizeOpen", false)
+plr:SetAttribute("LobbyCustomizeActive", false)
+local function czAttrs()
+	plr:SetAttribute("LobbyCustomizeOpen", view.open)
+	plr:SetAttribute("LobbyCustomizeActive", view.active)
+	plr:SetAttribute("LobbyCustomizeConns", #view.connections) -- input connections held by the view (0 when closed)
+end
+view.onSeat = function(seat) renderer:SetSeat(seat) end
+view.onSeated = function()
+	rig.p = -1
+	setProgress(progress) -- back in the chair, exactly the pose of the current deploy progress
+	czAttrs()
+end
+local function setCustomize(want: boolean, instant: boolean?)
+	czToken += 1
+	local my = czToken
+	if want then
+		task.spawn(function()
+			while not rig.neto and czToken == my do task.wait(0.1) end -- the display character is still being built
+			if czToken ~= my then return end
+			if view:Enter() then
+				if instant then view.stand = 1 end
+				cz:SetVisible(true)
+				if discarded then cz:Refresh("Unapplied changes were discarded when you left."); discarded = false end
+			end
+			showAppearance()
+			czAttrs()
+		end)
+		return
+	end
+	cz:SetVisible(false)
+	local was = if instant then view:ForceExit() else view:Exit()
+	if was then
+		discarded = session:cancel(true) or discarded
+	end
+	showAppearance()
+	czAttrs()
+end
+ui:on("tab", function(name)
+	plr:SetAttribute("LobbyTab", name)
+	local want = (name == "CUSTOMIZE") and (state == "HOME" or state == "QUEUE")
+	-- leaving because the match sequence started (state already changed) must not wait for a fade
+	setCustomize(want, not want and state ~= "HOME" and state ~= "QUEUE")
+end)
 plr:SetAttribute("LobbyTab", "HOME")
 
 -- progress animation: one RenderStepped connection only while moving, disconnected afterwards
@@ -74,8 +161,7 @@ local function animate(from, to, dur, done)
 	local t0 = os.clock()
 	animConn = RunService.RenderStepped:Connect(function()
 		local a = math.clamp((os.clock() - t0) / dur, 0, 1)
-		progress = from + (to - from) * a
-		rig:SetProgress(progress)
+		setProgress(from + (to - from) * a)
 		plr:SetAttribute("LobbyDeploy", math.floor(progress * 1000 + 0.5) / 1000)
 		if a >= 1 then
 			animConn:Disconnect(); animConn = nil
@@ -158,6 +244,8 @@ ui:on("reset", reset)
 local hold = lobby:FindFirstChild("PlayerHold")
 local walk = lobby:FindFirstChild("WalkSpawn", true)
 local function cameraPlayer()
+	if ui.tab == "CUSTOMIZE" then ui:SetTab("HOME") end
+	setCustomize(false, true)
 	LobbyCamera.Deactivate()
 	ui.gui.Enabled = false
 	local hrp = plr.Character and plr.Character:FindFirstChild("HumanoidRootPart")
@@ -188,7 +276,7 @@ local function handle(cmd: string)
 	elseif name == "camera_player" then cameraPlayer()
 	elseif name == "camera_lobby" then cameraLobby()
 	elseif name == "progress" and state == "HOME" then -- scrub the rig for stills (HOME only)
-		progress = tonumber(arg) or 0; rig:SetProgress(progress); plr:SetAttribute("LobbyDeploy", progress)
+		setProgress(tonumber(arg) or 0); plr:SetAttribute("LobbyDeploy", progress)
 	elseif name == "viewport" then -- "844x390" simulates a phone layout, "off" restores
 		if arg == "off" then ui.gui:SetAttribute("ForceViewport", nil) else
 			local w, h = string.match(arg, "(%d+)x(%d+)")
@@ -196,6 +284,24 @@ local function handle(cmd: string)
 		end
 		plr:SetAttribute("LobbyUICompact", ui.gui:GetAttribute("Compact"))
 	elseif name == "ui" then ui.gui.Enabled = (arg ~= "off")
+	-- customization test commands (same functions the buttons call)
+	elseif name == "cz_category" then cz:SetCategory(arg)
+	elseif name == "cz_select" then -- "headwear.cap_signal" or "headwear.cap_signal#2"
+		local id, c = string.match(arg, "^([%w_%.]+)#?(%d*)$")
+		if id then session:select(id, tonumber(c)) end
+	elseif name == "cz_unequip" then session:unequip(arg)
+	elseif name == "cz_apply" then session:apply()
+	elseif name == "cz_cancel" then session:cancel()
+	elseif name == "cz_reset" then session:reset()
+	elseif name == "cz_sample" then local sm = Catalog.Samples[tonumber(arg) or 1]; if sm then session:load(sm.text, "Sample " .. sm.name) end
+	elseif name == "cz_preset_save" then session:savePreset(tonumber(arg) or 1)
+	elseif name == "cz_preset_load" then session:loadPreset(tonumber(arg) or 1)
+	elseif name == "cz_focus" then view:SetFocus(arg)
+	elseif name == "cz_rotate" then view:Rotate(tonumber(arg) or 0)
+	elseif name == "cz_zoom" then view:Zoom(tonumber(arg) or 0)
+	elseif name == "cz_resetview" then view:Reset()
+	elseif name == "cz_stand" then view.testStand = tonumber(arg) -- "cz_stand:0.5" holds the stand / sit transition; "cz_stand:" releases
+	elseif name == "cz_instant" then ui:SetTab(arg); setCustomize(arg == "CUSTOMIZE", true)
 	end
 end
 events:WaitForChild("Command").Event:Connect(handle)

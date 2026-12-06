@@ -12,6 +12,9 @@ local LobbyCamera = {}
 local BIND = "WorldExeLobbyCamera"
 local active = false
 local saved: {any}? = nil
+-- optional take-over of the view (customization): fn() -> CFrame, FOV. The single render step below stays the only
+-- camera writer, so clearing the override returns to the marker in the same frame.
+local override: (() -> (CFrame, number))? = nil
 
 local function marker(): BasePart?
 	local lobby = workspace:FindFirstChild("Lobby")
@@ -42,12 +45,26 @@ function LobbyCamera.Activate()
 		local c = workspace.CurrentCamera
 		if m and c then
 			c.CameraType = Enum.CameraType.Scriptable
-			c.CFrame = m.CFrame
-			c.FieldOfView = LobbyCamera.fov()
+			local cf, fov = m.CFrame, LobbyCamera.fov()
+			if override then
+				cf, fov = override()
+			end
+			c.CFrame = cf
+			c.FieldOfView = fov
 		end
 	end)
 	local plr = Players.LocalPlayer
 	if plr then plr:SetAttribute("LobbyCamera", "lobby") end
+end
+
+function LobbyCamera.SetOverride(fn: (() -> (CFrame, number))?)
+	override = fn
+	local plr = Players.LocalPlayer
+	if plr and active then plr:SetAttribute("LobbyCamera", if fn then "customize" else "lobby") end
+end
+
+function LobbyCamera.HasOverride(): boolean
+	return override ~= nil
 end
 
 function LobbyCamera.Deactivate()
