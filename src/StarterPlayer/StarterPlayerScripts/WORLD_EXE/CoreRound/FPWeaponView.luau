@@ -1,17 +1,17 @@
 --!nonstrict
--- FPWeaponView (Weapon Integration v1, client, FIRST PERSON ONLY, presentation only): the finished v2 weapon models
--- (Kestrel / Sextant / Bastion, assembled in ReplicatedStorage.WeaponModels) and a first-person arms foundation.
--- Replaces the native-part proxy (CCViewModelProxy), which stays as the A/B baseline (VM.Tune.proxy = 1).
+-- FPWeaponView (First-Person Animation Foundation v1, client, FIRST PERSON ONLY, presentation only): draws the
+-- finished weapon models (Kestrel / Sextant / Bastion) and the local arms, driven by the animation framework.
+--   FPAnimConfig   all data (weapon tables, clips, hand poses, presets)      FPAnimator   action states + clip sampling
+--   FPRig          articulated arms / hands / gadget proxies (native parts)  this file    layers -> transforms
 --   * Nothing here is authoritative: the server never sees these parts; they do not collide and are not queried.
---   * Geometry comes from WeaponModelData (handoff attachments.json): GripR is the model pivot, AimSight / Muzzle /
---     GripL are Attachments on the Body. Nothing is estimated from mesh bounds.
---   * Movement state comes from MoveEvents only (sprinting, sliding, airborne, speed, vy; "land" / "jump" events).
+--   * Movement state comes from MoveEvents only; nothing here moves the character (it is not a movement controller).
 --   * Writes its own parts' CFrames after the camera update (Camera + 4); never writes the camera.
--- Layers, in order: base pose (hip <-> ADS), sprint pose, slide pose, air / landing offset, walk bob, look sway,
--- recoil springs (the same spring model and ClassKit recoil.model numbers as the proxy), reload dip, part motion
--- (trigger, magazine / box, Bastion belt rattle inside the handoff's tested envelope).
--- Arms: the local character's own R15 arm meshes are CLONED (no new assets) and posed by a two-bone solve from a
--- camera-space shoulder to GripR / GripL. V.Pose holds every number an animator will later replace.
+--   * Weapon geometry comes from WeaponModelData (handoff attachments); nothing is estimated from mesh bounds.
+-- Layers, in order: base pose (hip <-> ADS) -> locomotion (idle, walk, sprint, crouch, slide, air, landing, look
+-- sway, strafe lean; procedural) -> reload clip -> action clips (equip, gadget, ability) -> recoil springs -> moving
+-- weapon parts -> hands (sockets + finger poses) -> arms (two-bone solve).
+-- Reset rules: death, respawn, class / weapon change, camera replacement and returning to first person all clear the
+-- animator and springs and start from an equip; nothing can stay frozen or half-played.
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -19,81 +19,56 @@ local RunService = game:GetService("RunService")
 local CoreRound = ReplicatedStorage:WaitForChild("WORLD_EXE"):WaitForChild("CoreRound")
 local Data = require(CoreRound:WaitForChild("WeaponModelData"))
 local MoveEvents = require(script.Parent:WaitForChild("MoveEvents"))
+local Cfg = require(script.Parent:WaitForChild("FPAnimConfig"))
+local Anim = require(script.Parent:WaitForChild("FPAnimator"))
+local Rig = require(script.Parent:WaitForChild("FPRig"))
+local FPHand = require(script.Parent:WaitForChild("FPHand"))
+local Fx = require(script.Parent:WaitForChild("Fx"))
 
 local V = {}
 local player = Players.LocalPlayer
-local d -- deps from CCClient: weaponDef, kit, adsW, firing, reload
+local d -- deps from CCClient: weaponDef, kit, adsW, firing, reload, moveState
 V.Tune = nil -- shared with the proxy (set by the facade): kick, roll multipliers; arms (0 / 1)
+V.Cfg, V.Anim, V.Rig = Cfg, Anim, Rig
+V.Pose = Cfg.Weapons -- old name (test hooks)
 
--- camera space: +X right, +Y up, -Z forward. Angles in degrees. `hip` is added to the ADS grip position.
-V.Pose = {
-	smg = {
-		hip = Vector3.new(0.36, -0.04, -0.2), hipYaw = 3, hipRoll = -4,
-		sprint = { pos = Vector3.new(-0.16, -0.16, 0.12), pitch = -14, yaw = 34, roll = 12 },
-		slide = { pos = Vector3.new(-0.05, 0.03, 0.04), pitch = 2, yaw = 4, roll = -14 },
-		bob = 0.014, lag = 0.9, weight = 1.0,
-		shoulderR = Vector3.new(0.75, -0.8, 0.25), shoulderL = Vector3.new(-0.45, -0.8, 0.1),
-	},
-	ar = {
-		hip = Vector3.new(0.38, -0.14, -0.1), hipYaw = 3, hipRoll = -4,
-		sprint = { pos = Vector3.new(-0.2, -0.2, 0.18), pitch = -16, yaw = 36, roll = 12 },
-		slide = { pos = Vector3.new(-0.05, 0.03, 0.05), pitch = 2, yaw = 4, roll = -13 },
-		bob = 0.012, lag = 1.1, weight = 1.25,
-		shoulderR = Vector3.new(0.75, -0.8, 0.25), shoulderL = Vector3.new(-0.45, -0.8, 0.1),
-	},
-	lmg = {
-		hip = Vector3.new(0.42, -0.1, -0.05), hipYaw = 3, hipRoll = -4,
-		sprint = { pos = Vector3.new(-0.18, -0.26, 0.2), pitch = -18, yaw = 30, roll = 8 },
-		slide = { pos = Vector3.new(-0.04, 0.02, 0.06), pitch = 1, yaw = 3, roll = -10 },
-		bob = 0.018, lag = 1.6, weight = 1.9,
-		shoulderR = Vector3.new(0.75, -0.8, 0.25), shoulderL = Vector3.new(-0.45, -0.8, 0.1),
-	},
-}
--- First-person arm proportions (studs). The test avatar is the blocky default rig, whose arms are about 1 stud thick:
--- next to a 0.22-stud-wide weapon that reads as a giant. The clones are resized to human proportions at the project
--- scale (3.49 studs / m); no new assets. Hands have no fingers: the hand block ENCLOSES the grip.
-V.Arm = { upper = Vector3.new(0.36, 1.15, 0.36), lower = Vector3.new(0.31, 1.05, 0.31), hand = Vector3.new(0.3, 0.44, 0.34) }
--- VIEW-MODEL LENS. Shooters draw the first-person weapon with a narrower field of view than the world (the world
--- camera here is 74 deg vertical; at that angle a true-size weapon looks small and steeply foreshortened). Roblox has
--- one camera, so the same picture is produced geometrically: the weapon is widened and heightened by V.Lens while
--- its length and its distance from the eye stay true (width / depth x Lens == the same weapon seen through a lens
--- with tan(fov / 2) / Lens). 1 = true size. First person only; world and third-person models are never scaled.
-V.Lens = 1.35
+V.PresetName = Cfg.DefaultPreset
+V.Lens = Cfg.Presets[Cfg.DefaultPreset].lens -- width / height factor of the first-person copy (1 = true size)
 V.DotSize = 0.009 -- studs (about 0.4 deg at the ADS eye distance)
+V.DebugEye = nil :: CFrame?
+V.DebugReload = nil :: number?
+V.Motion = 1 -- extra multiplier on procedural motion (bob, sway, landing); Reduced Effects uses 0.35 on top
 local lensBuilt = 0
 local function lens(v: Vector3): Vector3
 	return Vector3.new(v.X * V.Lens, v.Y * V.Lens, v.Z)
 end
 local KICK_SCALE = 0.42 -- the proxy's part scale: keeps the recoil.model numbers at the play-tested screen size
 
+local SOUND = { mag_out = { "empty", 0.7 }, mag_in = { "reload", 0.85 }, charge = { "reload", 1.35 }, equip = { "catch", 1.2 }, throw = { "throw", 1 }, place = { "place", 1 }, beep = { "beep", 1 } }
+
 local model, body, current
 local joints = {} -- name -> { j = joint, c0 = base C0 }
-local arms = nil -- { R = { upper, lower, hand, a, b }, L = ... }
-local armsFor = nil
 local shown = false
+local rigFor, camFor = nil, nil
+local wasFirstPerson = false
+local needEquip = true
 
--- springs (critically damped, sub-stepped): recoil z / x / pitch / roll + landing dip
-local s = { z = 0, vz = 0, x = 0, vx = 0, p = 0, vp = 0, r = 0, vr = 0, dip = 0, vdip = 0 }
+-- springs (critically damped, sub-stepped): recoil z / x / pitch / roll, landing dip, roll impulse
+local s = { z = 0, vz = 0, x = 0, vx = 0, p = 0, vp = 0, r = 0, vr = 0, dip = 0, vdip = 0, tilt = 0, vtilt = 0 }
 local rate = 18
 local shotSide, shotN = 1, 0
 local swayT, swayW = 0, 0
-local wSprint, wSlide, airY = 0, 0, 0
-local bobT = 0
+local wSprint, wSlide, wCrouch, wTrig, airY, lean = 0, 0, 0, 1, 0, 0
+local bobT, idleT = 0, 0
 local lagX, lagY = 0, 0
 local lastLook: Vector3? = nil
 local beltT, lastShotT = 0, -10
+local loco = "idle"
+local propTip: Vector3? = nil
+local frameMs, frameN = 0, 0
 
 function V.Available(): boolean
 	return ReplicatedStorage:FindFirstChild("WeaponModels") ~= nil
-end
-
-local function strip(p: BasePart)
-	p.Anchored = true
-	p.CanCollide = false
-	p.CanQuery = false
-	p.CanTouch = false
-	p.CastShadow = false
-	p.Massless = true
 end
 
 local function build(id: string): boolean
@@ -139,99 +114,17 @@ local function build(id: string): boolean
 	return true
 end
 
--- the character's own arm meshes, cloned (rebuilt when the character changes)
-local ARM = { R = { "RightUpperArm", "RightLowerArm", "RightHand" }, L = { "LeftUpperArm", "LeftLowerArm", "LeftHand" } }
-local function buildArms()
-	if arms then
-		for _, side in arms do
-			for _, p in { side.upper, side.lower, side.hand } do
-				p:Destroy()
-			end
-		end
-		arms = nil
-	end
-	local c = player.Character
-	armsFor = c
-	if not c then
-		return
-	end
-	local out = {}
-	for key, names in ARM do
-		local set = {}
-		for i, n in names do
-			local src = c:FindFirstChild(n)
-			if not (src and src:IsA("BasePart")) then
-				return -- not an R15 rig: no arms (the weapon still shows)
-			end
-			local p = src:Clone()
-			for _, ch in p:GetChildren() do
-				if not (ch:IsA("SurfaceAppearance") or ch:IsA("Decal") or ch:IsA("Texture") or ch:IsA("SpecialMesh")) then
-					ch:Destroy()
-				end
-			end
-			strip(p)
-			p.Name = "FP_" .. n
-			p.LocalTransparencyModifier = 0
-			p.Transparency = 0
-			set[i] = p
-		end
-		set[1].Size, set[2].Size, set[3].Size = V.Arm.upper, V.Arm.lower, V.Arm.hand
-		out[key] = { upper = set[1], lower = set[2], hand = set[3], a = V.Arm.upper.Y * 0.9, b = V.Arm.lower.Y * 0.9 }
-	end
-	arms = out
-end
-
--- a segment whose +Y end is at `top` and -Y end at `bottom`; `right` hints the roll
-local function segment(top: Vector3, bottom: Vector3, right: Vector3): CFrame
-	local up = top - bottom
-	if up.Magnitude < 1e-4 then
-		up = Vector3.yAxis
-	end
-	up = up.Unit
-	local r = right - up * right:Dot(up)
-	if r.Magnitude < 1e-3 then
-		r = up:Cross(Vector3.zAxis)
-	end
-	r = r.Unit
-	return CFrame.fromMatrix((top + bottom) / 2, r, up)
-end
-
-local function solveArm(side, shoulder: Vector3, wrist: Vector3, pole: Vector3, right: Vector3)
-	local a, b = side.a, side.b
-	local reach = (a + b) * 0.985
-	local to = wrist - shoulder
-	if to.Magnitude > reach then
-		shoulder = wrist - to.Unit * reach -- camera-space cheat: the shoulder follows a far hand
-		to = wrist - shoulder
-	end
-	local dist = math.max(to.Magnitude, 0.05)
-	local dir = to.Unit
-	local x = (a * a - b * b + dist * dist) / (2 * dist)
-	local h = math.sqrt(math.max(a * a - x * x, 0))
-	local side2 = pole - dir * pole:Dot(dir)
-	if side2.Magnitude < 1e-3 then
-		side2 = Vector3.yAxis:Cross(dir)
-	end
-	local elbow = shoulder + dir * x + side2.Unit * h
-	side.upper.CFrame = segment(shoulder, elbow, right)
-	side.lower.CFrame = segment(elbow, wrist, right)
-end
-
 local function setShown(on: boolean)
 	if on == shown then
 		return
 	end
 	shown = on
-	local cam = workspace.CurrentCamera
 	if model then
-		model.Parent = if on then cam else nil
+		model.Parent = if on then workspace.CurrentCamera else nil
 	end
-	if arms then
-		for _, sd in arms do
-			for _, p in { sd.upper, sd.lower, sd.hand } do
-				p.Parent = if on and V.Tune.arms ~= 0 then cam else nil
-			end
-		end
+	Rig.SetShown(on and V.Tune.arms ~= 0)
+	if not on then
+		propTip = nil
 	end
 end
 
@@ -260,11 +153,42 @@ function V.Shot(def)
 	beltT = 0.06
 end
 
-function V.Reset()
+-- clear every transient: springs, weights, the animator. `equip` = start from an equip next frame.
+function V.Reset(equip: boolean?)
 	for key in s do
 		s[key] = 0
 	end
 	shotN = 0
+	if equip then
+		Anim.Reset()
+		wSprint, wSlide, wCrouch, airY, lean, lagX, lagY, swayW = 0, 0, 0, 0, 0, 0, 0, 0
+		lastLook = nil
+		needEquip = true
+	end
+end
+
+-- composition preset (owner comparison): "A" | "B" | "C"; nil cycles
+function V.Preset(name: string?): string
+	if not name then
+		local i = table.find(Cfg.PresetOrder, V.PresetName) or 0
+		name = Cfg.PresetOrder[i % #Cfg.PresetOrder + 1]
+	end
+	local p = Cfg.Presets[name]
+	if p then
+		V.PresetName = name
+		V.Lens = p.lens
+	end
+	return Cfg.Presets[V.PresetName].label
+end
+
+-- presentation hook for abilities and gadgets (called by CCClient / FPHand; never decides an outcome).
+-- kind: "gadget" | "ability"; id: FPAnimConfig.Present key. Returns true when a clip started.
+function V.Present(kind: string, id: string): boolean
+	local name = Cfg.Present[kind] and Cfg.Present[kind][id]
+	if not name or not shown then
+		return false
+	end
+	return Anim.Play(kind, name, nil, id)
 end
 
 local function ease(a: number): number
@@ -274,17 +198,58 @@ local function approach(cur: number, target: number, speed: number, dt: number):
 	return cur + (target - cur) * (1 - math.exp(-speed * dt))
 end
 
+-- scratch (no per-frame garbage that matters): joint offsets and blended finger poses
+local jp, jr, jhide = {}, {}, {}
+local function newPose()
+	return { f = { { 0, 0, 0 }, { 0, 0, 0 }, { 0, 0, 0 }, { 0, 0, 0 } }, t = { 0, 0, 0, 0 }, sp = 0 }
+end
+local poseL, poseR, poseT = newPose(), newPose(), newPose()
+local function mix(dst, a, b, t: number)
+	for i = 1, 4 do
+		local fa, fb, fd = a.f[i], b.f[i], dst.f[i]
+		fd[1], fd[2], fd[3] = fa[1] + (fb[1] - fa[1]) * t, fa[2] + (fb[2] - fa[2]) * t, fa[3] + (fb[3] - fa[3]) * t
+	end
+	for i = 1, 4 do
+		dst.t[i] = a.t[i] + (b.t[i] - a.t[i]) * t
+	end
+	dst.sp = a.sp + (b.sp - a.sp) * t
+end
+
 function V.Start(deps)
 	d = deps
+	Anim.Conditions.rampage = function()
+		return d.moveState and d.moveState() == "rampage"
+	end
+	Anim.Conditions.grapple = function()
+		return FPHand.Holding ~= nil and FPHand.Holding()
+	end
+	Anim.OnEvent = function(name)
+		local snd = SOUND[name]
+		if snd then
+			Fx.Sound(snd[1], nil, snd[2])
+		end
+	end
+	FPHand.OnThrow = function()
+		V.Present("ability", "grapple")
+	end
 	MoveEvents.Connect(function(name, data)
+		local cfg = current and Cfg.Weapons[current]
+		local heavy = if cfg then cfg.weight else 1
 		if name == "land" then
 			local f = math.clamp((data.fallSpeed or 0) / 60, 0.15, 1)
-			s.vdip -= f * 0.9
+			s.vdip -= f * 0.9 * (0.8 + 0.2 * heavy)
+			s.vtilt += f * 0.5
 		elseif name == "jump" then
-			s.vdip += 0.25
+			local slide = data.kind == "slide"
+			s.vdip += if slide then 0.42 else 0.25
+			s.vtilt -= if slide then 0.5 else 0.12
+		elseif name == "slide_start" then
+			s.vdip -= 0.22
+			s.vtilt += 0.35
 		end
 	end)
 	RunService:BindToRenderStep("FP_WeaponView", Enum.RenderPriority.Camera.Value + 4, function(dt)
+		local t0 = os.clock()
 		if V.Gate and not V.Gate() then
 			setShown(false)
 			return
@@ -292,61 +257,115 @@ function V.Start(deps)
 		local def = d.weaponDef()
 		local c = player.Character
 		local hum = c and c:FindFirstChildOfClass("Humanoid")
-		if player.CameraMode ~= Enum.CameraMode.LockFirstPerson or not def or not d.kit() or not hum or hum.Health <= 0 then
+		local firstPerson = player.CameraMode == Enum.CameraMode.LockFirstPerson
+		if not firstPerson or not def or not d.kit() or not hum or hum.Health <= 0 then
+			if shown or wasFirstPerson then
+				V.Reset(true) -- death / third person / no kit: next appearance starts clean, from an equip
+			end
+			wasFirstPerson = false
 			setShown(false)
+			FPHand.SetExternal(nil)
 			return
 		end
+		wasFirstPerson = true
+		local camObj = workspace.CurrentCamera
+		if camFor ~= camObj then -- camera replaced: everything parented to the old one is gone or orphaned
+			camFor = camObj
+			setShown(false)
+			if model then
+				model:Destroy()
+				model = nil
+			end
+			Rig.Destroy()
+			V.Reset(true)
+		end
 		if current ~= def.id or not model or lensBuilt ~= V.Lens then
+			local sameWeapon = current == def.id and model ~= nil
 			setShown(false)
 			if not build(def.id) then
 				return
 			end
+			if not sameWeapon then
+				V.Reset(true)
+			end
 		end
-		if armsFor ~= c then
-			setShown(false)
-			buildArms()
+		if rigFor ~= c then
+			rigFor = c
+			V.Reset(true)
 		end
 		local data = Data.ByWeapon[def.id]
-		local pose = V.Pose[def.id]
+		local cfg = Cfg.Weapons[def.id]
+		local preset = Cfg.Presets[V.PresetName]
+		Rig.Build(data.class, V.Lens)
+		if needEquip then
+			needEquip = false
+			Anim.Reset()
+			Anim.Play("equip", cfg.equipClip, cfg.equip)
+		end
+
 		local st = MoveEvents.State
 		local firing = d.firing()
 		local a = d.adsW()
-		local e = ease(a)
+		local L = V.Lens
+		local motion = V.Motion * (if Fx.Reduced then 0.35 else 1)
+
+		-- animator
+		local rf = V.DebugReload or d.reload() -- DebugReload: test hook, freezes the reload clip at a time
+		Anim.Step(dt, cfg.reload, rf, firing)
+		local stow = Anim.Stow()
+		local e = ease(a) * (1 - stow)
 
 		-- springs
 		local n = math.max(1, math.ceil(dt * 240))
 		local h = dt / n
+		local sr = cfg.settle
 		for _ = 1, n do
 			for _, key in { "z", "x", "p", "r" } do
 				local v = "v" .. key
 				s[v] += (-rate * rate * s[key] - 2 * rate * s[v]) * h
 				s[key] += s[v] * h
 			end
-			s.vdip += (-14 * 14 * s.dip - 2 * 14 * s.vdip) * h
+			s.vdip += (-sr * sr * s.dip - 2 * sr * s.vdip) * h
 			s.dip += s.vdip * h
+			s.vtilt += (-sr * sr * s.tilt - 2 * sr * s.vtilt) * h
+			s.tilt += s.vtilt * h
 		end
 
-		-- movement layers (MoveEvents)
-		local sprinting = st.sprinting and st.grounded and not st.sliding and st.speed > 12 and a < 0.05 and not firing and not d.reload()
+		-- locomotion layers (MoveEvents)
+		local sprinting = st.sprinting and st.grounded and not st.sliding and st.speed > 12 and a < 0.05 and not firing and stow < 0.3
+		local moving = st.grounded and not st.sliding and st.speed > 2
+		loco = if st.sliding then "slide" elseif st.airborne then "air" elseif sprinting then "sprint" elseif st.crouching then "crouch" elseif moving then "walk" else "idle"
 		wSprint = approach(wSprint, if sprinting then 1 else 0, if sprinting then 9 else 14, dt)
 		wSlide = approach(wSlide, if st.sliding then 1 else 0, 10, dt)
+		wCrouch = approach(wCrouch, if st.crouching and not st.sliding then 1 else 0, 9, dt)
 		airY = approach(airY, if st.airborne then math.clamp(-st.vy * 0.0035, -0.07, 0.09) else 0, 8, dt)
-		local moving = st.grounded and not st.sliding and st.speed > 2
 		bobT += dt * (if moving then math.clamp(st.speed, 6, 24) * 0.55 else 0)
-		local bobA = pose.bob * (if moving then math.clamp(st.speed / 18, 0.3, 1.3) else 0) * (1 - 0.8 * e)
+		idleT += dt
+		local calm = 1 - 0.8 * e
+		local bobA = cfg.bob * (if moving then math.clamp(st.speed / 18, 0.3, 1.3) else 0) * (1 + 1.1 * wSprint) * calm * motion
 		local bobX, bobY = math.sin(bobT) * bobA, -math.abs(math.cos(bobT)) * bobA * 0.8
+		local bobRoll = math.sin(bobT) * bobA * 70 -- degrees
+		local bobYaw = math.cos(bobT) * bobA * 110 * wSprint
+		local breathe = math.sin(idleT * 1.7) * 0.0035 * calm * motion
+		-- strafe lean from the input direction (read only)
+		local md = hum.MoveDirection
+		local camCF = camObj.CFrame
+		if V.DebugEye then
+			camCF *= V.DebugEye -- test hook: draw the view model for a virtual eye so it can be inspected from outside
+		end
+		local side = if md.Magnitude > 0.1 then camCF.RightVector:Dot(md) else 0
+		lean = approach(lean, side * (if st.grounded then 1 else 0.4), 7, dt)
 
-		-- look sway: the weapon trails the view a little, heavier weapons more
-		local cam = workspace.CurrentCamera.CFrame
-		local look = cam.LookVector
+		-- look sway: the weapon trails the view, heavier weapons more, and banks into the turn
+		local look = camCF.LookVector
 		if lastLook and dt > 0 then
-			local loc = cam:VectorToObjectSpace(lastLook)
+			local loc = camCF:VectorToObjectSpace(lastLook)
 			local dyaw, dpitch = math.atan2(loc.X, -loc.Z), math.asin(math.clamp(loc.Y, -1, 1))
-			lagX = approach(lagX, math.clamp(dyaw * pose.lag * 0.6, -0.08, 0.08), 10, dt)
-			lagY = approach(lagY, math.clamp(dpitch * pose.lag * 0.6, -0.06, 0.06), 10, dt)
+			lagX = approach(lagX, math.clamp(dyaw * cfg.lag * 0.6, -0.08, 0.08), 10, dt)
+			lagY = approach(lagY, math.clamp(dpitch * cfg.lag * 0.6, -0.06, 0.06), 10, dt)
 		end
 		lastLook = look
-		local lagK = 1 - 0.7 * e
+		local lagK = (1 - 0.7 * e) * motion
 
 		-- sustained-fire sway (LMG), as the proxy
 		local m = def.recoil.model or {}
@@ -355,101 +374,181 @@ function V.Start(deps)
 		local swayX = (m.swayAmp or 0) * swayW * math.sin(swayT * math.pi * 2 * (m.swayHz or 1))
 		local swayY = (m.swayAmp or 0) * 0.4 * swayW * math.sin(swayT * math.pi * 4 * (m.swayHz or 1))
 
-		-- reload: lower and tilt the weapon; the magazine / box drops and returns
-		local rf = d.reload()
-		local rw = 0
-		if rf then
-			rw = math.clamp(math.min(rf / 0.18, (1 - rf) / 0.18), 0, 1)
-			rw = ease(rw)
-		end
+		-- clips: weapon offset, moving parts
+		local cp, cr = Vector3.zero, Vector3.zero
+		table.clear(jp)
+		table.clear(jr)
+		table.clear(jhide)
+		local propId = nil
+		local shake = 0
+		Anim.Layers(function(clip, t, w, rec)
+			if clip.w then
+				local k0, k1, al = Anim.Span(clip.w, t)
+				cp += k0.p:Lerp(k1.p, al) * w
+				cr += k0.r:Lerp(k1.r, al) * w
+			end
+			if clip.j then
+				for name, track in clip.j do
+					local k0, k1, al = Anim.Span(track, t)
+					local scale = if name == "ChargingHandle" then cfg.chargeTravel else 1
+					jp[name] = (jp[name] or Vector3.zero) + k0.p:Lerp(k1.p, al) * (w * scale)
+					jr[name] = (jr[name] or Vector3.zero) + (k0.r or Vector3.zero):Lerp(k1.r or Vector3.zero, al) * w
+					if w > 0.5 and ((k0.hide and k1.hide) or (k0 == k1 and k0.hide)) then
+						jhide[name] = true
+					end
+				end
+				if clip.follow then
+					for name, src in clip.follow do
+						jp[name], jr[name], jhide[name] = jp[src], jr[src], jhide[src]
+					end
+				end
+			end
+			if clip.prop and w > 0.5 and t >= clip.prop.from and t < clip.prop.to then
+				propId = if clip.prop.id == "$gadget" then rec.id else clip.prop.id
+			end
+			if clip.shake then
+				shake = math.max(shake, clip.shake * w)
+			end
+		end)
 
-		-- base pose: ADS puts AimSight on the view axis at the recommended eye distance
+		-- base pose: ADS puts AimSight on the view axis at the eye distance
 		local aim = lens(data.attachments.AimSight)
-		local adsGrip = Vector3.new(0, 0, -data.eyeBehindAimSight) - aim
+		local adsGrip = Vector3.new(0, 0, -(cfg.adsEye or data.eyeBehindAimSight)) - aim
 		local hipW = 1 - e
-		local sp, sl = pose.sprint, pose.slide
+		local sp, sl, cr2 = cfg.sprint, cfg.slide, cfg.crouch
+		local hip = cfg.hip + preset.hip[def.id]
+		local jitter = if shake > 0 then Vector3.new(math.noise(idleT * 23, 1), math.noise(idleT * 23, 7), 0) * shake * motion else Vector3.zero
 		local gripPos = adsGrip
-			+ pose.hip * hipW
+			+ hip * hipW
 			+ sp.pos * wSprint * hipW
 			+ sl.pos * wSlide * hipW
-			+ Vector3.new(bobX + lagX * lagK, bobY + lagY * lagK + airY * (1 - 0.6 * e) + s.dip * 0.12 * (1 - 0.6 * e), 0)
-			+ Vector3.new(0.03, -0.16, 0.05) * rw
-		local poseRot = CFrame.Angles(0, math.rad(pose.hipYaw * hipW + sp.yaw * wSprint * hipW + sl.yaw * wSlide * hipW), 0)
-			* CFrame.Angles(math.rad(sp.pitch * wSprint * hipW + sl.pitch * wSlide * hipW + s.dip * 6 * hipW - 16 * rw), 0, 0)
-			* CFrame.Angles(0, 0, math.rad(pose.hipRoll * hipW + sp.roll * wSprint * hipW + sl.roll * wSlide * hipW + 18 * rw))
+			+ cr2.pos * wCrouch * hipW
+			+ Vector3.new(
+				bobX + lagX * lagK - lean * 0.012 * hipW * motion,
+				bobY + breathe + lagY * lagK + (airY + s.dip * 0.12) * (1 - 0.6 * e) * motion,
+				0
+			)
+			+ cp
+			+ jitter
+		local yaw = (cfg.hipYaw + sp.yaw * wSprint + sl.yaw * wSlide + cr2.yaw * wCrouch) * hipW + cr.Y + (bobYaw - lagX * cfg.turn * 1.2 * lagK) * hipW
+		local pitch = (sp.pitch * wSprint + sl.pitch * wSlide + cr2.pitch * wCrouch + s.dip * 6 * motion - airY * 55 * motion) * hipW + cr.X + lagY * cfg.turn * lagK * hipW
+		local roll = (cfg.hipRoll + sp.roll * wSprint + sl.roll * wSlide + cr2.roll * wCrouch) * hipW
+			+ cr.Z
+			+ (bobRoll - lagX * cfg.turn * 2.2 * lagK - lean * 2.2 * motion + s.tilt * 14 * motion) * (1 - 0.75 * e)
+		local poseRot = CFrame.Angles(0, math.rad(yaw), 0) * CFrame.Angles(math.rad(pitch), 0, 0) * CFrame.Angles(0, 0, math.rad(roll))
 		-- recoil turns the weapon about the grip at the hip and about the sight when aiming (the sight stays centred)
 		local pivotLocal = aim * e
 		local kick = Vector3.new(s.x + swayX, swayY, s.z) * KICK_SCALE
-		local grip = cam
-			* CFrame.new(gripPos + kick)
+		local gripLocal = CFrame.new(gripPos + kick)
 			* poseRot
 			* CFrame.new(pivotLocal)
 			* CFrame.Angles(math.rad(s.p), 0, math.rad(s.r))
 			* CFrame.new(-pivotLocal)
+		local grip = camCF * gripLocal
 
 		setShown(true)
 		model:PivotTo(grip)
 
-		-- part motion (joint C0 offsets in the weapon frame, about the handoff pivots)
-		local trig = joints.Trigger
-		if trig then
-			trig.j.C0 = trig.c0 * CFrame.Angles(math.rad(if os.clock() - lastShotT < 0.09 then -12 else 0), 0, 0)
-		end
-		local drop = -0.3 * (if rf then ease(math.clamp(math.min((rf - 0.15) / 0.2, (0.85 - rf) / 0.2), 0, 1)) else 0)
-		for _, name in { "Mag", "Box", "BoxLid" } do
-			local j = joints[name]
-			if j then
-				j.j.C0 = j.c0 * CFrame.new(0, drop, 0)
+		-- moving weapon parts (joint C0 offsets in the weapon frame, about the handoff pivots)
+		local trigPull = os.clock() - lastShotT < 0.09
+		for name, jn in joints do
+			local p, r = jp[name], jr[name]
+			local cf = jn.c0
+			if p or r then
+				p, r = p or Vector3.zero, r or Vector3.zero
+				cf = cf * CFrame.new(lens(p)) * CFrame.Angles(math.rad(r.X), math.rad(r.Y), math.rad(r.Z))
 			end
-		end
-		local belt = joints.Belt
-		if belt then
-			beltT = math.max(0, beltT - dt)
-			local k = beltT / 0.06
-			-- tested envelope (handoff): +Y up to 0.025, Z +-0.006; never down or toward the receiver
-			belt.j.C0 = belt.c0 * CFrame.new(0, 0.006 * k, 0.004 * k * shotSide)
-			belt.j.Part1.LocalTransparencyModifier = if rf and rf > 0.1 and rf < 0.9 then 1 else 0
+			if name == "Trigger" then
+				cf = cf * CFrame.Angles(math.rad(if trigPull then -12 else 0), 0, 0)
+			elseif name == "Belt" then
+				-- cosmetic belt motion inside the handoff's tested envelope (+Y up to 0.025, Z +-0.006; never down or
+				-- toward the receiver): shot rattle + a little carry bounce while moving
+				beltT = math.max(0, beltT - dt)
+				local k = beltT / 0.06
+				local carry = (if moving then math.abs(math.sin(bobT)) * (0.004 + 0.006 * wSprint) else 0) + math.clamp(-s.dip * 0.05, 0, 0.008)
+				local by = math.clamp(0.008 * k + carry * motion, 0, 0.025)
+				local bz = math.clamp(0.004 * k * shotSide + math.sin(bobT) * 0.002 * (if moving then 1 else 0), -0.006, 0.006)
+				cf = cf * CFrame.new(lens(Vector3.new(0, by, bz)))
+			end
+			jn.j.C0 = cf
+			local part = jn.j.Part1
+			if part then
+				part.LocalTransparencyModifier = if jhide[name] then 1 else 0
+			end
 		end
 
-		-- arms
-		if arms then
-			local on = V.Tune.arms ~= 0
-			if on then
-				local right = grip.RightVector
-				local gR = grip.Position
-				local gL = (grip * CFrame.new(lens(data.attachments.GripL))).Position
-				-- during a reload the support hand goes to the magazine / box
-				if rw > 0 then
-					gL = gL:Lerp((grip * CFrame.new(lens(data.attachments.MagGrip) + Vector3.new(0, drop, 0))).Position, rw)
-				end
-				-- hands: a block from the wrist to the knuckles, centred on the grip point (weapon-frame offsets)
-				local hl = V.Arm.hand.Y / 2
-				local axisR = grip:VectorToWorldSpace(Vector3.new(0.05, -0.22, 1).Unit) -- wrist behind and a little below the pistol grip
-				local cR = (grip * CFrame.new(0, 0.02, 0.02)).Position
-				local wristR = cR + axisR * hl
-				arms.R.hand.CFrame = segment(wristR, cR - axisR * hl, right)
-				local axisL = grip:VectorToWorldSpace(Vector3.new(-0.55, -0.45, 0.7).Unit) -- support hand comes from the left, under the handguard
-				local cL = gL + grip:VectorToWorldSpace(Vector3.new(-0.03, -0.1, 0))
-				local wristL = cL + axisL * hl
-				arms.L.hand.CFrame = segment(wristL, cL - axisL * hl, right)
-				solveArm(arms.R, (cam * CFrame.new(pose.shoulderR)).Position, wristR, cam:VectorToWorldSpace(Vector3.new(0.5, -1, 0.3)), right)
-				solveArm(arms.L, (cam * CFrame.new(pose.shoulderL)).Position, wristL, cam:VectorToWorldSpace(Vector3.new(-0.6, -1, 0.2)), right)
-			end
-			for _, sd in arms do
-				for _, p in { sd.upper, sd.lower, sd.hand } do
-					local want = if on then workspace.CurrentCamera else nil
-					if p.Parent ~= want then
-						p.Parent = want
+		-- hands
+		if V.Tune.arms ~= 0 then
+			local glInv = gripLocal:Inverse()
+			local function socket(name: string): CFrame
+				local spec = cfg[name]
+				if typeof(spec) == "CFrame" then
+					return spec
+				elseif spec then
+					local base = data.attachments[spec.at] or (data.parts[spec.at] and data.parts[spec.at].pivot) or (cfg.extra and cfg.extra[spec.at]) or Vector3.zero
+					local cf = spec.cf + base
+					if spec.follow and jp[spec.follow] then
+						cf += jp[spec.follow]
 					end
+					return cf
 				end
+				local cs = Cfg.CamSockets[name] or Cfg.CamSockets.low
+				local q = glInv * cs
+				local p = q.Position
+				return q.Rotation + Vector3.new(p.X / L, p.Y / L, p.Z)
 			end
+			-- left: support hand, replaced by clip tracks
+			local cfL = socket("supportL")
+			mix(poseL, Cfg.Hands.support, Cfg.Hands.support, 0)
+			Anim.Layers(function(clip, t, w)
+				if clip.L and w > 0 then
+					local k0, k1, al = Anim.Span(clip.L, t)
+					local c0, c1 = socket(k0.s), socket(k1.s)
+					if k0.lift then
+						c0 *= CFrame.new(0, k0.lift, 0)
+					end
+					if k1.lift then
+						c1 *= CFrame.new(0, k1.lift, 0)
+					end
+					local ew = ease(w)
+					cfL = cfL:Lerp(c0:Lerp(c1, al), ew)
+					mix(poseT, Cfg.Hands[k0.pose], Cfg.Hands[k1.pose], al)
+					mix(poseL, poseL, poseT, ew)
+				end
+			end)
+			-- right: on the grip; index on the trigger when the weapon is ready
+			wTrig = approach(wTrig, if stow < 0.3 and wSprint < 0.5 then 1 else 0, 14, dt)
+			mix(poseR, Cfg.Hands.gripSafe, Cfg.Hands.trigger, wTrig)
+			if trigPull then
+				poseR.f[1][2] += 12
+				poseR.f[1][3] += 8
+			end
+			local _, handL = Rig.Hand("L", cfL, poseL, grip, L)
+			local _, handR = Rig.Hand("R", cfg.gripR, poseR, grip, L)
+			Rig.Arm("R", camCF * cfg.shoulderR, handR.Position, camCF:VectorToWorldSpace(Cfg.PoleR))
+			Rig.Arm("L", camCF * cfg.shoulderL, handL.Position, camCF:VectorToWorldSpace(Cfg.PoleL))
+			propTip = Rig.Prop(propId, handL)
+			local st2 = Anim.State()
+			FPHand.SetExternal(if st2.clip == "a_grapple" then handL * CFrame.new(0, -0.08, -0.22) else nil)
+			Rig.SetShown(true)
+			Rig.Flush()
+		else
+			Rig.SetShown(false)
+			FPHand.SetExternal(nil)
+			propTip = nil
 		end
+		frameMs += (os.clock() - t0) * 1000
+		frameN += 1
 	end)
 end
 
+-- where effects that leave "the weapon" start: a gadget proxy's tip while one is shown, otherwise the muzzle
 function V.Muzzle(): Vector3?
 	if not (shown and model and body) then
 		return nil
+	end
+	if propTip then
+		return propTip
 	end
 	local att = body:FindFirstChild("Muzzle")
 	return att and att.WorldPosition
@@ -461,22 +560,22 @@ function V.Boxes()
 		return nil
 	end
 	local list = {}
-	local function add(p)
+	for _, p in model:GetChildren() do
 		if p:IsA("BasePart") and p.LocalTransparencyModifier < 1 then
 			table.insert(list, { inv = p.CFrame:Inverse(), half = p.Size / 2 })
 		end
 	end
-	for _, p in model:GetChildren() do
-		add(p)
-	end
-	if arms and V.Tune.arms ~= 0 then
-		for _, sd in arms do
-			add(sd.upper)
-			add(sd.lower)
-			add(sd.hand)
-		end
+	if V.Tune.arms ~= 0 then
+		Rig.Boxes(list)
 	end
 	return list
+end
+
+-- average script cost of this view per frame since the last call (milliseconds)
+function V.Cost()
+	local r = { ms = if frameN > 0 then frameMs / frameN else 0, frames = frameN }
+	frameMs, frameN = 0, 0
+	return r
 end
 
 function V.State()
@@ -494,9 +593,13 @@ function V.State()
 		sight = scr("AimSight")
 		muzzle = scr("Muzzle")
 	end
+	local an = Anim.State()
 	return {
 		z = s.z, x = s.x, p = s.p, r = s.r, sight = sight, front = nil, muzzle = muzzle, weapon = current, real = true, shown = shown,
-		sprint = wSprint, slide = wSlide, arms = arms ~= nil,
+		sprint = wSprint, slide = wSlide, crouch = wCrouch, arms = Rig.Count() > 0, rigParts = Rig.Count(),
+		loco = loco, aim = if d and d.adsW() > 0.5 then "ads" else "hip", action = an.action, clip = an.clip, clipT = an.t,
+		reload = an.reload, reloadT = an.reloadT, fading = an.fading, lastEnd = an.lastEnd, stow = Anim.Stow(),
+		preset = V.PresetName, lens = V.Lens, prop = propTip ~= nil,
 	}
 end
 

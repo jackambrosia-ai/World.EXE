@@ -27,9 +27,22 @@ function VM.Shot(def)
 	Real.Shot(def)
 end
 
-function VM.Reset()
+function VM.Reset(equip: boolean?)
 	Proxy.Reset()
-	Real.Reset()
+	Real.Reset(equip)
+end
+
+-- First-Person Animation Foundation v1: presentation hooks (never decide an outcome)
+--   Present("gadget" | "ability", id)   play the clip FPAnimConfig.Present maps to this id
+--   Preset(name?)                       view-model composition preset A / B / C (nil cycles); returns its label
+function VM.Present(kind: string, id: string): boolean
+	if useReal() then
+		return Real.Present(kind, id)
+	end
+	return false
+end
+function VM.Preset(name: string?): string
+	return Real.Preset(name)
 end
 
 function VM.Start(deps)
