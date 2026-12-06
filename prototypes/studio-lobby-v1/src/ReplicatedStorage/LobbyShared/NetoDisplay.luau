@@ -116,10 +116,12 @@ end
 
 -- partCFrames: {R15 part name = CFrame} from NetoRig.solve / blend
 function NetoDisplay:Apply(partCFrames)
+	self.last = partCFrames
 	for name, mp in pairs(self.parts) do
 		local cf = partCFrames[name]
 		if cf then mp.CFrame = cf * self.centres[name] end
 	end
+	if self.onApply then self.onApply(partCFrames) end -- followers (cosmetic parts) move with the rig
 end
 
 function NetoDisplay:Destroy()

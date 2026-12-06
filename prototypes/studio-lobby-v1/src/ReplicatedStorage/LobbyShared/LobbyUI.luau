@@ -1,5 +1,5 @@
 --!nonstrict
--- Lobby ScreenGui (CLIENT): HOME | ITEM SHOP | BUILD / KIT, PLAY / ENTER MATCH, placeholder queue, match-found banner,
+-- Lobby ScreenGui (CLIENT): HOME | CUSTOMIZE | ITEM SHOP | BUILD / KIT, PLAY / ENTER MATCH, placeholder queue, match-found banner,
 -- fade + loading state. Designed at 1600x900 and scaled with UIScale; a compact layout is used below 900 px width or on
 -- touch devices (attribute ForceCompact / ForceViewport on the ScreenGui simulate a phone for tests).
 -- Item shop / kit pages are navigable placeholders: NO purchases, NO Robux, NO inventory or loadout persistence.
@@ -50,8 +50,12 @@ local function button(text, size, props)
 	return b
 end
 
+-- shared widget helpers (the CUSTOMIZE page is built with the same kit)
+LobbyUI.widgets = { new = new, stroke = stroke, corner = corner, pad = pad, label = label, panel = panel, button = button }
+
 function LobbyUI.new(playerGui: Instance)
 	local self = setmetatable({}, LobbyUI)
+	self.widgets = LobbyUI.widgets
 	self.callbacks = {}
 	local gui = new("ScreenGui", {Name = "WorldExeLobbyUI", ResetOnSpawn = false, IgnoreGuiInset = true, ZIndexBehavior = Enum.ZIndexBehavior.Sibling, DisplayOrder = 5})
 	self.gui = gui
@@ -68,11 +72,11 @@ function LobbyUI.new(playerGui: Instance)
 	new("Frame", {BackgroundColor3 = C.Cyan, BackgroundTransparency = 0.55, BorderSizePixel = 0, Size = UDim2.new(1, 0, 0, 1), Position = UDim2.new(0, 0, 1, -1)}).Parent = top
 	local logo = label("W O R L D . E X E _", 22, C.Text, Enum.Font.Code, {Name = "Logo", Position = UDim2.new(0, 32, 0.5, -14), Size = UDim2.new(0, 300, 0, 28)})
 	logo.Parent = top
-	local tabs = new("Frame", {Name = "Tabs", BackgroundTransparency = 1, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.new(0, 520, 0, 44)})
+	local tabs = new("Frame", {Name = "Tabs", BackgroundTransparency = 1, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.new(0, 700, 0, 44)})
 	tabs.Parent = top
 	new("UIListLayout", {FillDirection = Enum.FillDirection.Horizontal, HorizontalAlignment = Enum.HorizontalAlignment.Center, VerticalAlignment = Enum.VerticalAlignment.Center, Padding = UDim.new(0, 18), SortOrder = Enum.SortOrder.LayoutOrder}).Parent = tabs
 	self.tabButtons = {}
-	for i, t in ipairs({{"HOME", "HOME"}, {"SHOP", "ITEM SHOP"}, {"KIT", "BUILD / KIT"}}) do
+	for i, t in ipairs({{"HOME", "HOME"}, {"CUSTOMIZE", "CUSTOMIZE"}, {"SHOP", "ITEM SHOP"}, {"KIT", "BUILD / KIT"}}) do
 		local b = button(t[2], 18, {Name = "Tab_" .. t[1], LayoutOrder = i, Size = UDim2.new(0, t[1] == "HOME" and 110 or 150, 0, 42), BackgroundTransparency = 1})
 		b.Parent = tabs
 		b.Activated:Connect(function() self:SetTab(t[1]) end)
@@ -91,6 +95,7 @@ function LobbyUI.new(playerGui: Instance)
 	local pages = new("Frame", {Name = "Pages", BackgroundTransparency = 1, Size = UDim2.new(1, 0, 1, -64), Position = UDim2.new(0, 0, 0, 64)})
 	pages.Parent = root
 	self.pages = {}
+	self.pagesFrame = pages
 
 	-- HOME: bottom-right cluster (keeps the bed, the canopy screen, the desk and the headset clear)
 	local home = new("Frame", {Name = "Home", BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1)})
@@ -277,6 +282,12 @@ function LobbyUI.new(playerGui: Instance)
 	return self
 end
 
+-- the CUSTOMIZE page lives in Appearance/CustomizeUI; it is attached once by the client
+function LobbyUI:AttachCustomize(cz)
+	self.customize = cz
+	self:layout()
+end
+
 function LobbyUI:on(name, fn) self.callbacks[name] = fn end
 function LobbyUI:fire(name, ...)
 	local fn = self.callbacks[name]
@@ -312,7 +323,8 @@ function LobbyUI:layout()
 	local dw = w / s
 	self.compact = compact
 	self.who.Visible = not compact or dw > 1250
-	self.top.Tabs.Position = compact and UDim2.new(0.5, 40, 0.5, 0) or UDim2.fromScale(0.5, 0.5)
+	self.top.Tabs.Position = compact and UDim2.new(0.5, 50, 0.5, 0) or UDim2.fromScale(0.5, 0.5)
+	self.top.Tabs.UIListLayout.Padding = UDim.new(0, (compact and dw < 1000) and 4 or 18)
 	self.top.Logo.Text = compact and "W.EXE_" or "W O R L D . E X E _"
 	self.cluster.Chips.Visible = not compact
 	local panelW = compact and math.min(dw - 40, 640) or nil
@@ -323,6 +335,7 @@ function LobbyUI:layout()
 		self.pages.SHOP.Size = UDim2.new(0, 600, 0, 620); self.pages.SHOP.AnchorPoint = Vector2.new(1, 0.5); self.pages.SHOP.Position = UDim2.new(1, -36, 0.5, 0)
 		self.pages.KIT.Size = UDim2.new(0, 560, 0, 520); self.pages.KIT.AnchorPoint = Vector2.new(1, 0.5); self.pages.KIT.Position = UDim2.new(1, -36, 0.5, 0)
 	end
+	if self.customize then self.customize:layout(compact, dw, h / s) end
 	self.gui:SetAttribute("Compact", compact)
 	self.gui:SetAttribute("UIScale", s)
 end
@@ -330,6 +343,9 @@ end
 function LobbyUI:SetTab(name)
 	self.tab = name
 	for k, p in pairs(self.pages) do p.Visible = (k == name) end
+	local dev = self.gui:FindFirstChild("DevHint", true)
+	if dev then dev.Visible = name ~= "CUSTOMIZE" end -- the Studio test hint stays off the customization screen
+	-- the CUSTOMIZE page is shown / hidden by the client together with the character view (LobbyClient setCustomize)
 	for k, b in pairs(self.tabButtons) do
 		local sel = (k == name)
 		b:SetAttribute("Selected", sel)
