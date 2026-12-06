@@ -345,6 +345,12 @@ source for hands. A test body at 0.8 scale (her forearm ratio) runs every grip, 
 (`FP_21`; ADS sight still within 0.4 px, reload completes), so proportions are a data choice, not an animation
 rewrite. Which proportions to adopt waits on the owner decision above; the class defaults were **not** changed.
 
+Session 3's own estimate of a Neto-proportioned hand (section 9 of their file; an **estimate** from standard hand
+ratios on her 0.078 m hand bone, since she has no hand) is a palm 0.25 studs wide and 0.27 long, hand 0.49 studs
+(0.14 m), fingers 0.05–0.066 studs thick. Against that, this rig's palm is about 20 % wider and 25 % longer and its
+fingers 10–35 % thicker; a uniform 0.8 scale matches, which is the test body above. Her sleeve also runs 0.042 m past
+the wrist as a bell over the back of the hand, which is why the first-person sleeve rule in 15.4 is needed.
+
 Session 3 also measured grip cross-sections for future production hands: Kestrel 127 mm and Sextant 132 mm around the
 pistol grip, handguards 173–185 mm (Bastion grip needs a re-slice). A 0.16 m hand closes on all of them.
 
