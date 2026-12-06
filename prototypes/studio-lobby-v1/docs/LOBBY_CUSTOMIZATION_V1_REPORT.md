@@ -11,7 +11,7 @@ Labels: PASSED, FAILED, LIMITED, NOT TESTED. All input was scripted in Studio Pl
 | Item | Value |
 |---|---|
 | Base | draft PR #25, branch `lobby/studio-lobby-v1`, commit `042aa08` |
-| Branch | `lobby/customization-v1` (draft PR, base `lobby/studio-lobby-v1`) |
+| Branch | `lobby/customization-v1`, draft PR World.EXE #31 (base `lobby/studio-lobby-v1`), code commit `25218f5` |
 | Lobby place | `C:\WORLD.EXE-Art\Studio\LobbyCustomize\place\WorldEXE_Lobby_Customize_v1.rbxlx` |
 | Lobby place SHA-256 (read from the file after saving) | `4c610b9b5e17ffe7a344b4f9f98acbd368c9926b1cf4e94b91beb776090ae59b` |
 | Saved-file check | 23 of 23 source files found exactly once in the file, byte-equal after line-ending normalisation; `HttpEnabled` false; no test leftovers |
