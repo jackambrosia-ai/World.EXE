@@ -48,12 +48,12 @@ M.Collections = {
 -- an outfit = body + { slot = { item, colourway } }. Stored as plain data, turned into an appearance by M.outfitAppearance.
 M.Outfits = {
 	["outfit.starter_f"] = { id = "outfit.starter_f", name = "STARTER // F", collection = "collection.starter", body = "fem_medium", skin = "skin.default",
-		slots = { face = { "face.starter_f", "violet" }, hair = { "hair.starter_spike_tail", "light_ash" }, hair_acc = { "hair_acc.x_clip", "lavender" }, ear_acc = { "ear_acc.starter_stud", "lavender" },
+		slots = { face = { "face.starter_f", "violet" }, hair = { "hair.starter_spike_tail", "ash" }, hair_acc = { "hair_acc.x_clip", "lavender" }, ear_acc = { "ear_acc.starter_stud", "lavender" },
 			face_acc = { "face_acc.starter_mask", "charcoal" }, undershirt = { "undershirt.starter_crop", "white" },
 			outerwear = { "outerwear.starter_jacket", "charcoal_lavender" }, gloves = { "gloves.starter_fingerless", "charcoal" },
 			lower = { "lower.starter_cargo", "charcoal" }, footwear = { "footwear.starter_chunk", "white_lavender" }, waist = { "waist.starter_belt", "lavender" } } },
 	["outfit.starter_m"] = { id = "outfit.starter_m", name = "STARTER // M", collection = "collection.starter", body = "masc_medium", skin = "skin.default",
-		slots = { face = { "face.starter_m", "violet" }, hair = { "hair.starter_spike_crop", "light_ash" }, hair_acc = { "hair_acc.x_clip", "lavender" },
+		slots = { face = { "face.starter_m", "violet" }, hair = { "hair.starter_spike_crop", "ash" }, hair_acc = { "hair_acc.x_clip", "lavender" },
 			face_acc = { "face_acc.starter_mask", "charcoal" }, undershirt = { "undershirt.starter_tee", "white" },
 			outerwear = { "outerwear.starter_jacket", "charcoal_lavender" }, gloves = { "gloves.starter_fingerless", "charcoal" },
 			lower = { "lower.starter_cargo", "charcoal" }, footwear = { "footwear.starter_chunk", "white_lavender" }, waist = { "waist.starter_belt", "lavender" } } },

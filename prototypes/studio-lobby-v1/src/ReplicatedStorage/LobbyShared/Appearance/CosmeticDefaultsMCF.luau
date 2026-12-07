@@ -34,10 +34,10 @@ return {
 	-- hair: replaceable without replacing the head. Rigid on HairAttachment and shared by every head that keeps the
 	-- standard cranium (head conventions v1, 2026-12-06), so these rows have no fitted variants.
 	{ id = "hair.starter_spike_tail", slot = "hair", name = "HAIR // SPIKE TAIL", availability = "default", collection = STARTER,
-		colorways = { way("light_ash", "LIGHT ASH", rgb(206, 196, 200), rgb(120, 96, 176)), way("black", "BLACK", BLACK, LAVENDER) },
+		colorways = { way("ash", "ASH", rgb(206, 196, 200), rgb(120, 96, 176)), way("ink", "INK", BLACK, LAVENDER) },
 		mesh = "hair.starter_spike_tail", attach = "HairAttachment", pieces = {}, hides = { "hair_top", "hair_back" } },
 	{ id = "hair.starter_spike_crop", slot = "hair", name = "HAIR // SPIKE CROP", availability = "default", collection = STARTER,
-		colorways = { way("light_ash", "LIGHT ASH", rgb(206, 196, 200), rgb(120, 96, 176)), way("black", "BLACK", BLACK, LAVENDER) },
+		colorways = { way("ash", "ASH", rgb(206, 196, 200), rgb(120, 96, 176)), way("ink", "INK", BLACK, LAVENDER) },
 		mesh = "hair.starter_spike_crop", attach = "HairAttachment", pieces = {}, hides = { "hair_top", "hair_back" } },
 	{ id = "hair_acc.x_clip", slot = "hair_acc", name = "CLIP // X", availability = "default", collection = STARTER,
 		colorways = { way("lavender", "LAVENDER", LAVENDER, LAVENDER), way("white", "WHITE", WHITE, WHITE) }, fits = fits("hair_acc.x_clip") },
