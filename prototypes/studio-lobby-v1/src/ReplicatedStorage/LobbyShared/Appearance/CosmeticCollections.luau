@@ -30,7 +30,7 @@ M.Collections = {
 		id = "collection.starter", name = "STARTER", availability = "default",
 		note = "The two default outfits from the owner-approved concept sheets (charcoal, lavender, white).",
 		-- display order of the pieces in a collection view
-		items = { "hair.starter_spike_tail", "hair.starter_spike_crop", "hair_acc.x_clip", "face_acc.starter_mask", "undershirt.starter_crop",
+		items = { "hair.starter_spike_tail", "hair.starter_spike_crop", "hair_acc.x_clip", "ear_acc.starter_stud", "face_acc.starter_mask", "undershirt.starter_crop",
 			"undershirt.starter_tee", "outerwear.starter_jacket", "gloves.starter_fingerless", "lower.starter_cargo", "footwear.starter_chunk",
 			"waist.starter_belt", "arm_acc.starter_cuff", "face.starter_f", "face.starter_m" },
 		outfits = { "outfit.starter_f", "outfit.starter_m" },
@@ -40,7 +40,7 @@ M.Collections = {
 -- an outfit = body + { slot = { item, colourway } }. Stored as plain data, turned into an appearance by M.outfitAppearance.
 M.Outfits = {
 	["outfit.starter_f"] = { id = "outfit.starter_f", name = "STARTER // F", collection = "collection.starter", body = "fem_medium", skin = "skin.default",
-		slots = { face = { "face.starter_f", "violet" }, hair = { "hair.starter_spike_tail", "ash" }, hair_acc = { "hair_acc.x_clip", "lavender" },
+		slots = { face = { "face.starter_f", "violet" }, hair = { "hair.starter_spike_tail", "ash" }, hair_acc = { "hair_acc.x_clip", "lavender" }, ear_acc = { "ear_acc.starter_stud", "lavender" },
 			face_acc = { "face_acc.starter_mask", "charcoal" }, undershirt = { "undershirt.starter_crop", "white" },
 			outerwear = { "outerwear.starter_jacket", "charcoal_lavender" }, gloves = { "gloves.starter_fingerless", "charcoal" },
 			lower = { "lower.starter_cargo", "charcoal" }, footwear = { "footwear.starter_chunk", "white_lavender" }, waist = { "waist.starter_belt", "lavender" } } },

@@ -30,19 +30,20 @@ Version 1 text (`v1|…|upper=upper.sleeves_flare#2`) still loads: the slot is r
 
 ## 3. Slots (menu order)
 
-`body, skin, face, hair, hair_acc, headwear, face_acc, undershirt, outerwear, lower, gloves, footwear, back, arm_acc, waist`
+`body, skin, face, hair, hair_acc, ear_acc, headwear, face_acc, undershirt, outerwear, lower, gloves, footwear, back, arm_acc, waist`
 
 First person: `undershirt` and `outerwear` both feed the sleeve. The outer layer wins when it has a visible sleeve; a sleeveless outer layer lets the undershirt sleeve show.
 
 ## 4. Starter collection rows (`CosmeticDefaultsMCF.luau`)
 
-Fourteen item rows for the two default outfits from the approved concept sheets. They are data only: every fitted variant is `pending` with an empty piece list, waiting for Session 3's meshes. Ids are proposals until Session 3 confirms the piece list.
+Fifteen item rows for the two default outfits from the approved concept sheets. They are data only: every fitted variant is `pending` with an empty piece list, waiting for Session 3's meshes. Ids are proposals until Session 3 confirms the piece list.
 
 | Item id | Slot | Fits |
 |---|---|---|
 | `face.starter_f`, `face.starter_m` | face | f / m |
 | `hair.starter_spike_tail`, `hair.starter_spike_crop` | hair | f / m |
 | `hair_acc.x_clip` | hair_acc | f, m |
+| `ear_acc.starter_stud` | ear_acc | f, m |
 | `face_acc.starter_mask` | face_acc | f, m |
 | `undershirt.starter_crop`, `undershirt.starter_tee` | undershirt | f / m |
 | `outerwear.starter_jacket` | outerwear | f, m |

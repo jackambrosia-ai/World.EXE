@@ -16,7 +16,7 @@
 -- What changed from version 1:
 --   * colourways are stored by a stable id ("graphite"), not by list position. Text form: slot=item@colourway.
 --   * "upper" is split into two independent layers: "undershirt" and "outerwear". Version 1 "upper" loads as outerwear.
---   * new slot "hair_acc" (hair clips and similar). "face" = facial appearance, "face_acc" = masks and face accessories.
+--   * new slots "hair_acc" (hair clips and similar) and "ear_acc" (studs, rings; rigid to the head). "face" = facial appearance, "face_acc" = masks and face accessories.
 --   * a body row carries `fit`; an item may carry fitted variants per fit under ONE item id (item.fits).
 --   * region list extended for split production bodies (torso_upper / torso_lower); "torso" stays as an alias.
 --
@@ -36,6 +36,7 @@ S.Slots = {
 	{ id = "face", label = "FACE", kind = "cosmetic" },
 	{ id = "hair", label = "HAIR", kind = "cosmetic" },
 	{ id = "hair_acc", label = "HAIR ACCESSORY", kind = "cosmetic" },
+	{ id = "ear_acc", label = "EARS", kind = "cosmetic" },
 	{ id = "headwear", label = "HEADWEAR", kind = "cosmetic" },
 	{ id = "face_acc", label = "MASK / FACE", kind = "cosmetic" },
 	{ id = "undershirt", label = "UNDERSHIRT", kind = "cosmetic", fp = "sleeve", fpLayer = 1 },

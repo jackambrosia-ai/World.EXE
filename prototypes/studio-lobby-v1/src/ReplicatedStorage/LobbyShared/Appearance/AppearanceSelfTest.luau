@@ -223,7 +223,7 @@ return function()
 		F.pending, M.pending = nil, nil
 		check("item knows its collection", table.concat(Collections.collectionsOf("outerwear.starter_jacket"), ",") == "collection.starter")
 		local forF, forM = Collections.itemsOf("collection.starter", Catalog, "fem_medium"), Collections.itemsOf("collection.starter", Catalog, "masc_medium")
-		check("collection lists the pieces a body can wear", #forF == 11 and #forM == 11 and #Collections.itemsOf("collection.starter", Catalog) == 14, #forF .. "/" .. #forM)
+		check("collection lists the pieces a body can wear", #forF == 12 and #forM == 12 and #Collections.itemsOf("collection.starter", Catalog) == 15, #forF .. "/" .. #forM)
 		-- preview the whole collection on the player's own character, without touching what they wear
 		local mine = Schema.new("masc_medium")
 		Schema.equip(mine, "headwear.cap_signal", Catalog)

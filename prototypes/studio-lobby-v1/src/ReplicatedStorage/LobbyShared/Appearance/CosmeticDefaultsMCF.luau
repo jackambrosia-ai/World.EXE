@@ -40,6 +40,8 @@ return {
 		fits = { m = { mesh = "hair.starter_spike_crop__m", pieces = {}, hides = { "hair_top", "hair_back" }, pending = true } } },
 	{ id = "hair_acc.x_clip", slot = "hair_acc", name = "CLIP // X", availability = "default", collection = STARTER,
 		colorways = { way("lavender", "LAVENDER", LAVENDER, LAVENDER), way("white", "WHITE", WHITE, WHITE) }, fits = fits("hair_acc.x_clip") },
+	{ id = "ear_acc.starter_stud", slot = "ear_acc", name = "STUD // STARTER", availability = "default", collection = STARTER,
+		colorways = { way("lavender", "LAVENDER", LAVENDER, LAVENDER), way("white", "WHITE", WHITE, WHITE) }, fits = fits("ear_acc.starter_stud") },
 	-- mask: independently removable
 	{ id = "face_acc.starter_mask", slot = "face_acc", name = "MASK // STARTER", availability = "default", collection = STARTER,
 		colorways = { way("charcoal", "CHARCOAL", CHARCOAL, CHARCOAL), way("white", "WHITE", WHITE, WHITE) }, fits = fits("face_acc.starter_mask", { "face_lower" }) },
