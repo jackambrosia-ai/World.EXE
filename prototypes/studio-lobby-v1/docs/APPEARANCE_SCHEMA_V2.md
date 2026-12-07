@@ -41,7 +41,7 @@ Fifteen item rows for the two default outfits from the approved concept sheets. 
 | Item id | Slot | Fits |
 |---|---|---|
 | `face.starter_f`, `face.starter_m` | face | f / m |
-| `hair.starter_spike_tail`, `hair.starter_spike_crop` | hair | f / m |
+| `hair.starter_spike_tail`, `hair.starter_spike_crop` | hair | shared (no fitted variant) |
 | `hair_acc.x_clip` | hair_acc | f, m |
 | `ear_acc.starter_stud` | ear_acc | f, m |
 | `face_acc.starter_mask` | face_acc | f, m |
@@ -89,7 +89,7 @@ Live preview, apply, cancel, reset, outfit presets, conflict handling, pose-depe
 
 ## 8. Facial features (standardized head benchmark, added 2026-12-06)
 
-Owner directive "Standardized Modular Head and Facial Customization". Data only: 87 checks passed, 0 failed, as pure data in a Studio Edit session. Nothing is drawn by the lobby renderer, the menu was not run with the new slots, and nothing was uploaded. Feature ids are Session 3's names; the two hairstyles and the glasses keep placeholder ids.
+Owner directive "Standardized Modular Head and Facial Customization". Data only: 87 checks passed, 0 failed, as pure data in a Studio Edit session. Nothing is drawn by the lobby renderer, the menu was not run with the new slots, and nothing was uploaded. Feature and colourway ids are Session 3's (HeadBenchmark_F_v1). The benchmark hairstyles, clip and mask are the starter collection ids; the two starter hairstyles are now shared rows without fitted variants (rigid on `HairAttachment`), and a collection preview lets the body-matching outfit decide a slot when the collection holds several pieces for it. Face cells are 256 pixels in a 1024 image.
 
 New slots, each an independent pick with stable item and colourway ids:
 
@@ -103,7 +103,7 @@ New slots, each an independent pick with stable item and colourway ids:
 
 An expression is a runtime state, not a pick and never owned: `neutral, happy, angry, shock` (plus `blink`).
 
-Text form example: `v2|fem_medium|skin.default|face=face.base_f@fair;eyes=eyes.slash@ink;brows=brows.thin_arch@ash;mouth=mouth.small@natural;markings=markings.x_under@lavender`
+Text form example: `v2|fem_medium|skin.default|face=face.base_f@light;eyes=eyes.slash@magenta;brows=brows.thin_arch;mouth=mouth.small;markings=markings.x_under`
 
 Each feature item carries `art = { atlas, row, cells = { [expression] = column }, tint? }`. `Schema.faceLayers(appearance, catalog, expression?)` returns the ordered layers a renderer needs: atlas name, cell, the UV scale and offset of that cell, and the tint colour. A feature without a cell for an expression falls back to its neutral cell. A colourway is either a tint of neutral artwork or its own painted row of cells.
 

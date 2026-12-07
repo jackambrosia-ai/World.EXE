@@ -38,9 +38,9 @@ M.Collections = {
 	-- local benchmark assets of the standardized head review, not a production collection
 	["collection.head_bench"] = {
 		id = "collection.head_bench", name = "HEAD BENCHMARK", availability = "default",
-		note = "Benchmark facial features, two hairstyles and one face accessory for the standardized head review (2026-12-06).",
+		note = "Benchmark facial features of the standardized head review (2026-12-06). Its hairstyles, clip and mask are the starter collection pieces.",
 		items = { "face.base_f", "eyes.orbit", "eyes.slash", "eyes.ember", "brows.thin_arch", "brows.block", "brows.feather", "mouth.small", "mouth.small_fang", "mouth.wide",
-			"markings.tally", "markings.x_under", "markings.freckle_px", "hair.bench_a", "hair.bench_b", "face_acc.bench_glasses" },
+			"markings.tally", "markings.x_under", "markings.freckle_px" },
 		outfits = {},
 	},
 }
@@ -134,16 +134,17 @@ function M.previewCollection(appearance, collectionId: string, catalog)
 	local col = M.Collections[collectionId]
 	if not col then return out, { "unknown collection " .. tostring(collectionId) } end
 	-- colourways from the collection's outfit that was designed for a body with the same fit, when there is one
-	local ways = {}
+	-- where that outfit names a piece for a slot, that piece wins the slot over other pieces of the collection
+	local ways, chosen = {}, {}
 	for _, oid in ipairs(col.outfits or {}) do
 		local o = M.Outfits[oid]
 		if o and Schema.fitOf(o.body, catalog) == Schema.fitOf(out.body, catalog) then
-			for _, pair in pairs(o.slots) do ways[pair[1]] = pair[2] end
+			for slot, pair in pairs(o.slots) do ways[pair[1]] = pair[2]; chosen[slot] = pair[1] end
 		end
 	end
 	for _, id in ipairs(col.items) do
 		local item = catalog.Items[id]
-		if item then
+		if item and (chosen[item.slot] == nil or chosen[item.slot] == id) then
 			local ok, res = Schema.equip(out, id, catalog, ways[id])
 			if not ok then table.insert(issues, id .. ": " .. tostring(res)) end
 		end

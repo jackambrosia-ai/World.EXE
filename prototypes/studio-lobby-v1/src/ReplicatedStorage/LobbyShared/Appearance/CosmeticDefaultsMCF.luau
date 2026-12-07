@@ -31,13 +31,14 @@ return {
 		colorways = { way("violet", "VIOLET EYES", rgb(236, 208, 196), rgb(120, 96, 176)) }, fits = { f = { mesh = "face.starter_f__f", pieces = {}, pending = true } } },
 	{ id = "face.starter_m", slot = "face", name = "FACE // STARTER M", availability = "default", collection = STARTER, bodies = { "masc_medium" },
 		colorways = { way("violet", "VIOLET EYES", rgb(236, 208, 196), rgb(120, 96, 176)) }, fits = { m = { mesh = "face.starter_m__m", pieces = {}, pending = true } } },
-	-- hair: replaceable without replacing the head. Each style is fitted per head shape.
+	-- hair: replaceable without replacing the head. Rigid on HairAttachment and shared by every head that keeps the
+	-- standard cranium (head conventions v1, 2026-12-06), so these rows have no fitted variants.
 	{ id = "hair.starter_spike_tail", slot = "hair", name = "HAIR // SPIKE TAIL", availability = "default", collection = STARTER,
 		colorways = { way("ash", "ASH", rgb(206, 196, 200), rgb(120, 96, 176)), way("ink", "INK", BLACK, LAVENDER) },
-		fits = { f = { mesh = "hair.starter_spike_tail__f", pieces = {}, hides = { "hair_top", "hair_back" }, pending = true } } },
+		mesh = "hair.starter_spike_tail", attach = "HairAttachment", pieces = {}, hides = { "hair_top", "hair_back" } },
 	{ id = "hair.starter_spike_crop", slot = "hair", name = "HAIR // SPIKE CROP", availability = "default", collection = STARTER,
 		colorways = { way("ash", "ASH", rgb(206, 196, 200), rgb(120, 96, 176)), way("ink", "INK", BLACK, LAVENDER) },
-		fits = { m = { mesh = "hair.starter_spike_crop__m", pieces = {}, hides = { "hair_top", "hair_back" }, pending = true } } },
+		mesh = "hair.starter_spike_crop", attach = "HairAttachment", pieces = {}, hides = { "hair_top", "hair_back" } },
 	{ id = "hair_acc.x_clip", slot = "hair_acc", name = "CLIP // X", availability = "default", collection = STARTER,
 		colorways = { way("lavender", "LAVENDER", LAVENDER, LAVENDER), way("white", "WHITE", WHITE, WHITE) }, fits = fits("hair_acc.x_clip") },
 	{ id = "ear_acc.starter_stud", slot = "ear_acc", name = "STUD // STARTER", availability = "default", collection = STARTER,

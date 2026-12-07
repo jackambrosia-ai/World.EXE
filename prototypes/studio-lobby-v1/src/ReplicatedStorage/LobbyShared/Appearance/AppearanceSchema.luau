@@ -79,10 +79,12 @@ S.Attach = { "Head", "UpperTorso", "LowerTorso", "LeftUpperArm", "LeftLowerArm",
 S.Expressions = { "neutral", "happy", "angry", "shock", "blink" } -- runtime states, never owned; every style paints the first four
 S.ExpressionSet = {}
 for _, e in ipairs(S.Expressions) do S.ExpressionSet[e] = true end
-S.FaceCell = { px = 128, cols = 4, rows = 4 }
+S.FaceCell = { px = 256, cols = 4, rows = 4 } -- 256-pixel cells in a 1024 image (artist: 128 loses lash notches and iris highlights)
 -- where the face canvas sits in the shared head UV (agreed with Session 3): u 0..0.625, v 0.375..1.0, Blender UV convention
 -- (v up). A feature cell has exactly this framing. The face planes are a separate mesh object using these same UVs.
 S.FaceFrame = { u0 = 0, v0 = 0.375, size = 0.625 }
+-- landmarks inside the face canvas (0..1 across the canvas, v up), from the female benchmark head; fixed for every future head
+S.FaceLandmarks = { eyeLeft = Vector2.new(0.653, 0.459), eyeRight = Vector2.new(0.347, 0.459), browLine = 0.573, noseTip = 0.317, mouth = Vector2.new(0.5, 0.203) }
 -- head attachment points every standard head provides (same names, positions on the bare head)
 S.HeadAttach = { "HairAttachment", "HatAttachment", "HairAccessoryAttachment", "FaceFrontAttachment", "FaceCenterAttachment",
 	"NeckAttachment", "LeftEarAttachment", "RightEarAttachment", "HeadsetAttachment" }

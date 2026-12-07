@@ -15,7 +15,8 @@
 --     cells = { [expressionId] = column },   -- "neutral" is required; a missing expression falls back to it
 --     tint  = true when the artwork is painted in neutral values and coloured from the colourway's primary colour,
 --   }
--- Feature ids are Session 3's names (2026-12-06). The two hairstyles and the glasses keep PLACEHOLDER ids until named.
+-- Feature and colourway ids are Session 3's (HeadBenchmark_F_v1, 2026-12-06). The benchmark's hairstyles, clip and mask
+-- are the starter collection rows in CosmeticDefaultsMCF. Atlas names here are layout names, not files or asset ids.
 -- An expression is a runtime state (Schema.Expressions), not an item: nothing here is an "expression" pick.
 local rgb = Color3.fromRGB
 local function way(id, name, primary, extra)
@@ -31,51 +32,30 @@ local function feature(id, slot, name, art, colorways)
 end
 
 local rows = {
-	-- the head's base face: head mesh plus skin paint (shading, nose, blush). Fitted to one head, so it names its body.
+	-- the head's base face: head mesh plus skin paint. Fitted to one head, so it names its body.
 	{ id = "face.base_f", slot = "face", name = "FACE // BASE F", availability = "default", collection = BENCH, bench = true, pieces = {}, bodies = { "fem_medium" },
-		mesh = "face.base_f", art = { atlas = "head_bench_f", cols = 1, rows = 1, row = 1, cells = { neutral = 1 } }, colorways = { way("fair", "FAIR", rgb(236, 208, 196)) } },
+		mesh = "face.base_f", art = { atlas = "face_skin", cols = 1, rows = 1, row = 1, cells = { neutral = 1 } }, colorways = { way("light", "LIGHT", rgb(236, 208, 196)) } },
 
-	-- three interchangeable eye styles on the same head and the same face canvas (names by Session 3)
-	feature("eyes.orbit", "eyes", "EYES // ORBIT", { atlas = "face_bench_eyes", row = 1, cells = ALL, tint = true },
-		{ way("violet", "VIOLET", rgb(120, 96, 176)), way("ink", "INK", rgb(30, 28, 34)), way("amber", "AMBER", rgb(206, 142, 60)) }),
-	feature("eyes.slash", "eyes", "EYES // SLASH", { atlas = "face_bench_eyes", row = 2, cells = ALL, tint = true },
-		{ way("magenta", "MAGENTA", rgb(196, 60, 190)), way("ink", "INK", rgb(30, 28, 34)) }),
-	-- painted colour variants instead of tinting: each colourway points at its own row of cells (colourways are
-	-- PLACEHOLDERS until Session 3 decides tint or painted rows per style)
-	feature("eyes.ember", "eyes", "EYES // EMBER", { atlas = "face_bench_eyes", row = 3, cells = ALL },
-		{ way("rose", "ROSE", rgb(222, 132, 160), { row = 3 }), way("teal", "TEAL", rgb(70, 150, 150), { row = 4 }) }),
+	-- three interchangeable eye styles on the same head and the same face canvas. Iris colour is painted (one row of
+	-- cells per colourway, no grey tint layer), so each colourway names its row.
+	feature("eyes.orbit", "eyes", "EYES // ORBIT", { atlas = "face_eyes", row = 1, cells = ALL }, { way("violet", "VIOLET", rgb(120, 96, 176), { row = 1 }) }),
+	feature("eyes.slash", "eyes", "EYES // SLASH", { atlas = "face_eyes", row = 2, cells = ALL }, { way("magenta", "MAGENTA", rgb(196, 60, 190), { row = 2 }) }),
+	feature("eyes.ember", "eyes", "EYES // EMBER", { atlas = "face_eyes", row = 3, cells = ALL }, { way("amber", "AMBER", rgb(206, 142, 60), { row = 3 }) }),
 
-	feature("brows.thin_arch", "brows", "BROWS // THIN ARCH", { atlas = "face_bench_brows", row = 1, cells = ALL, tint = true },
-		{ way("ash", "ASH", rgb(206, 196, 200)), way("ink", "INK", rgb(30, 28, 34)), way("rose", "ROSE", rgb(222, 132, 160)) }),
-	feature("brows.block", "brows", "BROWS // BLOCK", { atlas = "face_bench_brows", row = 2, cells = ALL, tint = true },
-		{ way("ash", "ASH", rgb(206, 196, 200)), way("ink", "INK", rgb(30, 28, 34)) }),
-	feature("brows.feather", "brows", "BROWS // FEATHER", { atlas = "face_bench_brows", row = 3, cells = ALL, tint = true },
-		{ way("ash", "ASH", rgb(206, 196, 200)), way("ink", "INK", rgb(30, 28, 34)) }),
+	-- brows, mouths and markings are painted in their final colours: no colourway list yet
+	feature("brows.thin_arch", "brows", "BROWS // THIN ARCH", { atlas = "face_brows", row = 1, cells = ALL }, {}),
+	feature("brows.block", "brows", "BROWS // BLOCK", { atlas = "face_brows", row = 2, cells = ALL }, {}),
+	feature("brows.feather", "brows", "BROWS // FEATHER", { atlas = "face_brows", row = 3, cells = ALL }, {}),
 
-	feature("mouth.small", "mouth", "MOUTH // SMALL", { atlas = "face_bench_mouth", row = 1, cells = ALL },
-		{ way("natural", "NATURAL", rgb(190, 110, 120)) }),
+	feature("mouth.small", "mouth", "MOUTH // SMALL", { atlas = "face_mouth", row = 1, cells = ALL }, {}),
 	-- the fang version is its own item id (a different drawing, not a colour)
-	feature("mouth.small_fang", "mouth", "MOUTH // SMALL FANG", { atlas = "face_bench_mouth", row = 2, cells = ALL },
-		{ way("natural", "NATURAL", rgb(190, 110, 120)) }),
-	feature("mouth.wide", "mouth", "MOUTH // WIDE", { atlas = "face_bench_mouth", row = 3, cells = ALL },
-		{ way("natural", "NATURAL", rgb(190, 110, 120)) }),
+	feature("mouth.small_fang", "mouth", "MOUTH // SMALL FANG", { atlas = "face_mouth", row = 2, cells = ALL }, {}),
+	feature("mouth.wide", "mouth", "MOUTH // WIDE", { atlas = "face_mouth", row = 3, cells = ALL }, {}),
 
 	-- markings: no "none" item, an empty slot means no markings
-	feature("markings.tally", "markings", "MARK // TALLY", { atlas = "face_bench_marks", row = 1, cells = { neutral = 1 }, tint = true },
-		{ way("lavender", "LAVENDER", rgb(150, 118, 200)), way("ink", "INK", rgb(30, 28, 34)) }),
-	feature("markings.x_under", "markings", "MARK // X UNDER", { atlas = "face_bench_marks", row = 2, cells = { neutral = 1 }, tint = true },
-		{ way("lavender", "LAVENDER", rgb(150, 118, 200)), way("ink", "INK", rgb(30, 28, 34)), way("magenta", "MAGENTA", rgb(196, 60, 190)) }),
-	feature("markings.freckle_px", "markings", "MARK // FRECKLE PX", { atlas = "face_bench_marks", row = 3, cells = { neutral = 1 } },
-		{ way("natural", "NATURAL", rgb(190, 140, 120)) }),
-
-	-- two hairstyles and one removable face accessory on the same head. No `fits`: rigid to the head, shared by
-	-- every head that keeps the standard cranium and attachment points.
-	{ id = "hair.bench_a", slot = "hair", name = "HAIR // BENCH A", availability = "default", collection = BENCH, bench = true, pieces = {}, mesh = "hair.bench_a",
-		attach = "HairAttachment", hides = { "hair_top", "hair_back" }, colorways = { way("ash", "ASH", rgb(206, 196, 200)), way("ink", "INK", rgb(30, 28, 34)) } },
-	{ id = "hair.bench_b", slot = "hair", name = "HAIR // BENCH B", availability = "default", collection = BENCH, bench = true, pieces = {}, mesh = "hair.bench_b",
-		attach = "HairAttachment", hides = { "hair_top", "hair_back" }, colorways = { way("rose", "ROSE", rgb(222, 132, 160)), way("ink", "INK", rgb(30, 28, 34)) } },
-	{ id = "face_acc.bench_glasses", slot = "face_acc", name = "GLASSES // BENCH", availability = "default", collection = BENCH, bench = true, pieces = {}, mesh = "face_acc.bench_glasses",
-		attach = "FaceFrontAttachment", colorways = { way("ink", "INK", rgb(30, 28, 34)), way("lavender", "LAVENDER", rgb(150, 118, 200)) } },
+	feature("markings.tally", "markings", "MARK // TALLY", { atlas = "face_marks", row = 1, cells = { neutral = 1 } }, {}),
+	feature("markings.x_under", "markings", "MARK // X UNDER", { atlas = "face_marks", row = 2, cells = { neutral = 1 } }, {}),
+	feature("markings.freckle_px", "markings", "MARK // FRECKLE PX", { atlas = "face_marks", row = 3, cells = { neutral = 1 } }, {}),
 }
 
 return rows

@@ -173,7 +173,7 @@ return function()
 		local sw, swi = Schema.withBody(of, "masc_medium", Catalog)
 		check("body switch keeps shared pieces and colours", sw.body == "masc_medium" and sw.slots.outerwear == "outerwear.starter_jacket" and sw.slots.lower == "lower.starter_cargo"
 			and Schema.colorId(sw, "lower") == "bone" and sw.slots.gloves == "gloves.starter_fingerless")
-		check("body switch drops pieces fitted to the other body only", sw.slots.undershirt == nil and sw.slots.hair == nil and sw.slots.face == nil and #swi == 3, table.concat(swi, "; "))
+		check("body switch drops pieces fitted to the other body only", sw.slots.undershirt == nil and sw.slots.face == nil and sw.slots.hair == "hair.starter_spike_tail" and #swi == 2, table.concat(swi, "; "))
 		-- the session does the same through setBody, draft only
 		local s2 = Session.new(Catalog)
 		s2:load(Schema.encode(om)); s2:apply()
@@ -222,38 +222,47 @@ return function()
 		local a = Schema.new("fem_medium")
 		for _, id in ipairs({ "face.base_f", "eyes.orbit", "brows.thin_arch", "mouth.small", "markings.tally" }) do Schema.equip(a, id, Catalog) end
 		check("facial features equip independently", valid(a) and a.slots.eyes == "eyes.orbit" and a.slots.brows == "brows.thin_arch" and a.slots.mouth == "mouth.small")
-		local okE = Schema.equip(a, "eyes.slash", Catalog, "ink")
-		check("changing the eyes leaves brows, mouth and markings alone", okE and a.slots.eyes == "eyes.slash" and Schema.colorId(a, "eyes") == "ink"
+		local okE = Schema.equip(a, "eyes.slash", Catalog, "magenta")
+		check("changing the eyes leaves brows, mouth and markings alone", okE and a.slots.eyes == "eyes.slash" and Schema.colorId(a, "eyes") == "magenta"
 			and a.slots.brows == "brows.thin_arch" and a.slots.mouth == "mouth.small" and a.slots.markings == "markings.tally")
 		local text = Schema.encode(a, Catalog)
 		local back = Schema.validate(Schema.decode(text), Catalog)
-		check("facial features survive the text form", Schema.equal(back, a) and string.find(text, "eyes=eyes.slash@ink", 1, true) ~= nil, text)
+		check("facial features survive the text form", Schema.equal(back, a) and string.find(text, "eyes=eyes.slash@magenta;brows=brows.thin_arch;", 1, true) ~= nil, text)
 		local L = Schema.faceLayers(a, Catalog)
 		local order = {}
 		for _, l in ipairs(L) do table.insert(order, l.slot) end
 		check("face layers are stacked in the standard order", table.concat(order, ",") == "face,markings,mouth,eyes,brows", table.concat(order, ","))
 		local eyes = L[4]
-		check("a layer names its atlas cell", eyes.atlas == "face_bench_eyes" and eyes.col == 1 and eyes.row == 2 and eyes.uvScale == Vector2.new(0.25, 0.25) and eyes.uvOffset == Vector2.new(0, 0.25))
-		check("a tinted layer takes its colour from the colourway", eyes.tint == Schema.way(a, "eyes", Catalog).primary and L[3].tint == nil)
+		check("a layer names its atlas cell", eyes.atlas == "face_eyes" and eyes.col == 1 and eyes.row == 2 and eyes.uvScale == Vector2.new(0.25, 0.25) and eyes.uvOffset == Vector2.new(0, 0.25))
+		local marks = Catalog.Items["markings.tally"]
+		marks.art.tint, marks.colorways = true, { { id = "t_ink", name = "T", primary = Color3.new(0, 0, 0) } }
+		Schema.equip(a, "markings.tally", Catalog, "t_ink")
+		check("a tinted layer takes its colour from the colourway; painted layers carry none", Schema.faceLayers(a, Catalog)[2].tint == Color3.new(0, 0, 0) and eyes.tint == nil and L[3].tint == nil)
+		marks.art.tint, marks.colorways = nil, {}
+		Schema.equip(a, "markings.tally", Catalog)
 		local angry = Schema.faceLayers(a, Catalog, "angry")
 		check("an expression moves every feature to its column", angry[4].col == 3 and angry[5].col == 3 and angry[3].col == 3 and angry[1].col == 1)
-		Schema.equip(a, "eyes.ember", Catalog, "teal")
+		local ember = Catalog.Items["eyes.ember"]
+		table.insert(ember.colorways, { id = "t_teal", name = "T", primary = Color3.new(0, 1, 1), row = 4 }) -- a second painted iris colour
+		Schema.equip(a, "eyes.ember", Catalog, "t_teal")
 		local emberArt = Catalog.Items["eyes.ember"].art
 		local emberCells = emberArt.cells
 		emberArt.cells = { neutral = 1, happy = 2 } -- a style that has not painted every state yet
 		local hurt = Schema.faceLayers(a, Catalog, "shock")
 		check("a missing expression falls back to neutral", hurt[4].item == "eyes.ember" and hurt[4].col == 1 and hurt[4].expression == "neutral" and hurt[5].col == 4)
 		emberArt.cells = emberCells
-		check("a painted colour variant selects its own row", hurt[4].row == 4 and hurt[4].tint == nil and hurt[4].colourway == "teal")
+		check("a painted colour variant selects its own row", hurt[4].row == 4 and hurt[4].tint == nil and hurt[4].colourway == "t_teal" and Schema.FaceCell.px == 256)
 		check("an unknown runtime expression shows neutral", Schema.faceLayers(a, Catalog, "nonsense")[5].col == 1 and Schema.SlotById.expression == nil)
 		Schema.unequip(a, "markings")
 		check("markings are optional", #Schema.faceLayers(a, Catalog) == 4 and valid(a))
-		Schema.equip(a, "hair.bench_a", Catalog); Schema.equip(a, "face_acc.bench_glasses", Catalog)
+		Schema.equip(a, "hair.starter_spike_tail", Catalog); Schema.equip(a, "face_acc.starter_mask", Catalog)
 		local m, issues = Schema.withBody(a, "masc_medium", Catalog)
-		check("face artwork, rigid hair and glasses carry over to another body; the fitted base face does not", #issues == 1 and m.slots.face == nil and m.body == "masc_medium" and m.slots.eyes == "eyes.ember"
-			and Schema.colorId(m, "eyes") == "teal" and m.slots.brows == "brows.thin_arch" and m.slots.hair == "hair.bench_a" and m.slots.face_acc == "face_acc.bench_glasses", table.concat(issues, "; "))
-		Schema.equip(a, "hair.bench_b", Catalog)
-		check("hairstyles swap on the same head", a.slots.hair == "hair.bench_b" and a.slots.eyes == "eyes.ember" and valid(a))
+		check("face artwork, rigid hair and the mask (one id, fitted per head) carry over to another body; the base face does not", #issues == 1 and m.slots.face == nil and m.body == "masc_medium" and m.slots.eyes == "eyes.ember"
+			and Schema.colorId(m, "eyes") == "t_teal" and m.slots.brows == "brows.thin_arch" and m.slots.hair == "hair.starter_spike_tail" and m.slots.face_acc == "face_acc.starter_mask"
+			and Schema.variant(Catalog.Items["face_acc.starter_mask"], "masc_medium", Catalog).mesh == "face_acc.starter_mask__m", table.concat(issues, "; "))
+		Schema.equip(a, "hair.starter_spike_crop", Catalog)
+		check("hairstyles swap on the same head", a.slots.hair == "hair.starter_spike_crop" and a.slots.eyes == "eyes.ember" and valid(a))
+		table.remove(ember.colorways)
 		local seen, clash = {}, false
 		for _, e in ipairs(Schema.HeadAttach) do if seen[e] then clash = true end seen[e] = true end
 		check("head attachment names are unique", not clash and seen.HairAttachment and seen.FaceFrontAttachment)
@@ -266,8 +275,8 @@ return function()
 		local c1 = Schema.validate(mine, Catalog, Collections.entitlement(Catalog, {}, nil))
 		local c2 = Schema.validate(mine, Catalog, Collections.entitlement(Catalog, { ["eyes.slash"] = true }, nil))
 		check("an unowned eye design is dropped, the owned one stays", c1.slots.eyes == nil and c1.slots.brows == "brows.block" and c2.slots.eyes == "eyes.slash")
-		local pv = Collections.previewPiece(mine, "eyes.orbit", Catalog, "amber")
-		check("one facial feature previews over the current face", pv.slots.eyes == "eyes.orbit" and Schema.colorId(pv, "eyes") == "amber" and pv.slots.brows == "brows.block" and mine.slots.eyes == "eyes.slash")
+		local pv = Collections.previewPiece(mine, "eyes.orbit", Catalog, "violet")
+		check("one facial feature previews over the current face", pv.slots.eyes == "eyes.orbit" and Schema.colorId(pv, "eyes") == "violet" and pv.slots.brows == "brows.block" and mine.slots.eyes == "eyes.slash")
 		eyeItem.availability = keep
 		F.pending, M.pending = pf, pm
 	end)
@@ -280,14 +289,14 @@ return function()
 		F.pending, M.pending = nil, nil
 		check("item knows its collection", table.concat(Collections.collectionsOf("outerwear.starter_jacket"), ",") == "collection.starter")
 		local forF, forM = Collections.itemsOf("collection.starter", Catalog, "fem_medium"), Collections.itemsOf("collection.starter", Catalog, "masc_medium")
-		check("collection lists the pieces a body can wear", #forF == 12 and #forM == 12 and #Collections.itemsOf("collection.starter", Catalog) == 15, #forF .. "/" .. #forM)
+		check("collection lists the pieces a body can wear", #forF == 13 and #forM == 13 and #Collections.itemsOf("collection.starter", Catalog) == 15, #forF .. "/" .. #forM)
 		-- preview the whole collection on the player's own character, without touching what they wear
 		local mine = Schema.new("masc_medium")
 		Schema.equip(mine, "headwear.cap_signal", Catalog)
 		local before = Schema.encode(mine)
 		local pv, pi = Collections.previewCollection(mine, "collection.starter", Catalog)
 		check("collection preview fits the player's body", pv.body == "masc_medium" and pv.slots.undershirt == "undershirt.starter_tee" and pv.slots.hair == "hair.starter_spike_crop"
-			and pv.slots.outerwear == "outerwear.starter_jacket" and Schema.colorId(pv, "outerwear") == "charcoal_lavender" and #pi == 3, table.concat(pi, "; "))
+			and pv.slots.outerwear == "outerwear.starter_jacket" and Schema.colorId(pv, "outerwear") == "charcoal_lavender" and pv.slots.face == "face.starter_m" and #pi == 0, table.concat(pi, "; "))
 		check("collection preview keeps other pieces", pv.slots.headwear == "headwear.cap_signal")
 		check("preview leaves the player's appearance alone", Schema.encode(mine) == before)
 		-- one piece alongside existing cosmetics, across collections
