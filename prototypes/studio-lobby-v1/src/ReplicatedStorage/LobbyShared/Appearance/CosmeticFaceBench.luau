@@ -26,6 +26,8 @@ local function way(id, name, primary, extra)
 end
 local BENCH = "collection.head_bench"
 -- columns = expression states (agreed with Session 3: every eye, brow and mouth style paints all four; blink reuses a column)
+-- brows, mouths and markings are painted in their final colours: one colourway each for now
+local function PAINTED(c) return { way("painted", "PAINTED", c) } end
 local ALL = { neutral = 1, happy = 2, angry = 3, shock = 4 }
 local function feature(id, slot, name, art, colorways)
 	return { id = id, slot = slot, name = name, availability = "default", collection = BENCH, bench = true, pieces = {}, art = art, colorways = colorways }
@@ -42,20 +44,19 @@ local rows = {
 	feature("eyes.slash", "eyes", "EYES // SLASH", { atlas = "face_eyes", row = 2, cells = ALL }, { way("magenta", "MAGENTA", rgb(196, 60, 190), { row = 2 }) }),
 	feature("eyes.ember", "eyes", "EYES // EMBER", { atlas = "face_eyes", row = 3, cells = ALL }, { way("amber", "AMBER", rgb(206, 142, 60), { row = 3 }) }),
 
-	-- brows, mouths and markings are painted in their final colours: no colourway list yet
-	feature("brows.thin_arch", "brows", "BROWS // THIN ARCH", { atlas = "face_brows", row = 1, cells = ALL }, {}),
-	feature("brows.block", "brows", "BROWS // BLOCK", { atlas = "face_brows", row = 2, cells = ALL }, {}),
-	feature("brows.feather", "brows", "BROWS // FEATHER", { atlas = "face_brows", row = 3, cells = ALL }, {}),
+	feature("brows.thin_arch", "brows", "BROWS // THIN ARCH", { atlas = "face_brows", row = 1, cells = ALL }, PAINTED(rgb(60, 52, 64))),
+	feature("brows.block", "brows", "BROWS // BLOCK", { atlas = "face_brows", row = 2, cells = ALL }, PAINTED(rgb(60, 52, 64))),
+	feature("brows.feather", "brows", "BROWS // FEATHER", { atlas = "face_brows", row = 3, cells = ALL }, PAINTED(rgb(60, 52, 64))),
 
-	feature("mouth.small", "mouth", "MOUTH // SMALL", { atlas = "face_mouth", row = 1, cells = ALL }, {}),
+	feature("mouth.small", "mouth", "MOUTH // SMALL", { atlas = "face_mouth", row = 1, cells = ALL }, PAINTED(rgb(190, 110, 120))),
 	-- the fang version is its own item id (a different drawing, not a colour)
-	feature("mouth.small_fang", "mouth", "MOUTH // SMALL FANG", { atlas = "face_mouth", row = 2, cells = ALL }, {}),
-	feature("mouth.wide", "mouth", "MOUTH // WIDE", { atlas = "face_mouth", row = 3, cells = ALL }, {}),
+	feature("mouth.small_fang", "mouth", "MOUTH // SMALL FANG", { atlas = "face_mouth", row = 2, cells = ALL }, PAINTED(rgb(190, 110, 120))),
+	feature("mouth.wide", "mouth", "MOUTH // WIDE", { atlas = "face_mouth", row = 3, cells = ALL }, PAINTED(rgb(190, 110, 120))),
 
 	-- markings: no "none" item, an empty slot means no markings
-	feature("markings.tally", "markings", "MARK // TALLY", { atlas = "face_marks", row = 1, cells = { neutral = 1 } }, {}),
-	feature("markings.x_under", "markings", "MARK // X UNDER", { atlas = "face_marks", row = 2, cells = { neutral = 1 } }, {}),
-	feature("markings.freckle_px", "markings", "MARK // FRECKLE PX", { atlas = "face_marks", row = 3, cells = { neutral = 1 } }, {}),
+	feature("markings.tally", "markings", "MARK // TALLY", { atlas = "face_marks", row = 1, cells = { neutral = 1 } }, PAINTED(rgb(60, 52, 64))),
+	feature("markings.x_under", "markings", "MARK // X UNDER", { atlas = "face_marks", row = 2, cells = { neutral = 1 } }, PAINTED(rgb(150, 118, 200))),
+	feature("markings.freckle_px", "markings", "MARK // FRECKLE PX", { atlas = "face_marks", row = 3, cells = { neutral = 1 } }, PAINTED(rgb(190, 140, 120))),
 }
 
 return rows

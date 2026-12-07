@@ -227,7 +227,7 @@ return function()
 			and a.slots.brows == "brows.thin_arch" and a.slots.mouth == "mouth.small" and a.slots.markings == "markings.tally")
 		local text = Schema.encode(a, Catalog)
 		local back = Schema.validate(Schema.decode(text), Catalog)
-		check("facial features survive the text form", Schema.equal(back, a) and string.find(text, "eyes=eyes.slash@magenta;brows=brows.thin_arch;", 1, true) ~= nil, text)
+		check("facial features survive the text form", Schema.equal(back, a) and string.find(text, "eyes=eyes.slash@magenta;brows=brows.thin_arch@painted;", 1, true) ~= nil, text)
 		local L = Schema.faceLayers(a, Catalog)
 		local order = {}
 		for _, l in ipairs(L) do table.insert(order, l.slot) end
@@ -235,10 +235,11 @@ return function()
 		local eyes = L[4]
 		check("a layer names its atlas cell", eyes.atlas == "face_eyes" and eyes.col == 1 and eyes.row == 2 and eyes.uvScale == Vector2.new(0.25, 0.25) and eyes.uvOffset == Vector2.new(0, 0.25))
 		local marks = Catalog.Items["markings.tally"]
+		local marksWays = marks.colorways
 		marks.art.tint, marks.colorways = true, { { id = "t_ink", name = "T", primary = Color3.new(0, 0, 0) } }
 		Schema.equip(a, "markings.tally", Catalog, "t_ink")
 		check("a tinted layer takes its colour from the colourway; painted layers carry none", Schema.faceLayers(a, Catalog)[2].tint == Color3.new(0, 0, 0) and eyes.tint == nil and L[3].tint == nil)
-		marks.art.tint, marks.colorways = nil, {}
+		marks.art.tint, marks.colorways = nil, marksWays
 		Schema.equip(a, "markings.tally", Catalog)
 		local angry = Schema.faceLayers(a, Catalog, "angry")
 		check("an expression moves every feature to its column", angry[4].col == 3 and angry[5].col == 3 and angry[3].col == 3 and angry[1].col == 1)

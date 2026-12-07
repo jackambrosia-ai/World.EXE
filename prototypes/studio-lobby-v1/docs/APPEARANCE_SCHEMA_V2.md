@@ -23,7 +23,7 @@ Source: `src/ReplicatedStorage/LobbyShared/Appearance/`.
 ## 2. Text form
 
 ```
-v2|fem_medium|skin.default|face=face.starter_f@violet;hair=hair.starter_spike_tail@ash;outerwear=outerwear.starter_jacket@charcoal_lavender
+v2|fem_medium|skin.default|face=face.starter_f@violet;hair=hair.starter_spike_tail@light_ash;outerwear=outerwear.starter_jacket@charcoal_lavender
 ```
 
 Version 1 text (`v1|…|upper=upper.sleeves_flare#2`) still loads: the slot is renamed and the position is turned into the stable id during validation. The three built-in version 1 sample outfits load without loss (tested).
@@ -103,7 +103,7 @@ New slots, each an independent pick with stable item and colourway ids:
 
 An expression is a runtime state, not a pick and never owned: `neutral, happy, angry, shock` (plus `blink`).
 
-Text form example: `v2|fem_medium|skin.default|face=face.base_f@light;eyes=eyes.slash@magenta;brows=brows.thin_arch;mouth=mouth.small;markings=markings.x_under`
+Text form example: `v2|fem_medium|skin.default|face=face.base_f@light;eyes=eyes.slash@magenta;brows=brows.thin_arch@painted;mouth=mouth.small@painted;markings=markings.x_under@painted`
 
 Each feature item carries `art = { atlas, row, cells = { [expression] = column }, tint? }`. `Schema.faceLayers(appearance, catalog, expression?)` returns the ordered layers a renderer needs: atlas name, cell, the UV scale and offset of that cell, and the tint colour. A feature without a cell for an expression falls back to its neutral cell. A colourway is either a tint of neutral artwork or its own painted row of cells.
 
