@@ -2,7 +2,7 @@
 
 Modular Character Foundation v1 (owner directive 2026-12-06), Session 1. Branch `character/modular-foundation-v1`, built on Lobby Customization v1 (draft PR #31, `536815b`). Version 1 is described in `APPEARANCE_SCHEMA.md` and stays valid as history.
 
-**State of this work:** data layer and its self-test only. Tested as pure data in a Studio Edit session (89 checks passed, 0 failed, including the facial-feature additions of section 8). The menu, the renderer and the lobby place have NOT been run with these changes yet, and no character mesh is integrated. Nothing is saved, owned, bought or uploaded.
+**State of this work:** data layer and its self-test only. Tested as pure data in a Studio Edit session (87 checks passed, 0 failed, including the facial-feature additions of section 8). The menu, the renderer and the lobby place have NOT been run with these changes yet, and no character mesh is integrated. Nothing is saved, owned, bought or uploaded.
 
 Source: `src/ReplicatedStorage/LobbyShared/Appearance/`.
 
@@ -30,7 +30,7 @@ Version 1 text (`v1|…|upper=upper.sleeves_flare#2`) still loads: the slot is r
 
 ## 3. Slots (menu order)
 
-`body, skin, face, eyes, brows, mouth, markings, expression, hair, hair_acc, ear_acc, headwear, face_acc, undershirt, outerwear, lower, gloves, footwear, back, arm_acc, waist`
+`body, skin, face, eyes, brows, mouth, markings, hair, hair_acc, ear_acc, headwear, face_acc, undershirt, outerwear, lower, gloves, footwear, back, arm_acc, waist`
 
 First person: `undershirt` and `outerwear` both feed the sleeve. The outer layer wins when it has a visible sleeve; a sleeveless outer layer lets the undershirt sleeve show.
 
@@ -89,7 +89,7 @@ Live preview, apply, cancel, reset, outfit presets, conflict handling, pose-depe
 
 ## 8. Facial features (standardized head benchmark, added 2026-12-06)
 
-Owner directive "Standardized Modular Head and Facial Customization". Data only: 89 checks passed, 0 failed, as pure data in a Studio Edit session. Nothing is drawn by the lobby renderer, the menu was not run with the new slots, and nothing was uploaded. Ids marked `bench` are placeholders for Session 3's local benchmark art.
+Owner directive "Standardized Modular Head and Facial Customization". Data only: 87 checks passed, 0 failed, as pure data in a Studio Edit session. Nothing is drawn by the lobby renderer, the menu was not run with the new slots, and nothing was uploaded. Feature ids are Session 3's names; the two hairstyles and the glasses keep placeholder ids.
 
 New slots, each an independent pick with stable item and colourway ids:
 
@@ -100,14 +100,15 @@ New slots, each an independent pick with stable item and colourway ids:
 | `mouth` | Mouth design | 3 |
 | `eyes` | Eye design; colourways are iris colours | 4 |
 | `brows` | Eyebrows | 5 |
-| `expression` | Resting expression pick (`expr.neutral`, `expr.smile`, `expr.angry`, `expr.hurt`) | not a layer |
 
-Text form example: `v2|fem_medium|skin.default|face=face.bench_base@fair;eyes=eyes.bench_b@ink;brows=brows.bench_soft@ash;mouth=mouth.bench_small@natural;expression=expr.smile`
+An expression is a runtime state, not a pick and never owned: `neutral, happy, angry, shock` (plus `blink`).
+
+Text form example: `v2|fem_medium|skin.default|face=face.base_f@fair;eyes=eyes.slash@ink;brows=brows.thin_arch@ash;mouth=mouth.small@natural;markings=markings.x_under@lavender`
 
 Each feature item carries `art = { atlas, row, cells = { [expression] = column }, tint? }`. `Schema.faceLayers(appearance, catalog, expression?)` returns the ordered layers a renderer needs: atlas name, cell, the UV scale and offset of that cell, and the tint colour. A feature without a cell for an expression falls back to its neutral cell. A colourway is either a tint of neutral artwork or its own painted row of cells.
 
 Facial features have no fitted variants: they are drawn in a standard face cell and are valid on every body. Per-item ownership, collections, bundles and the server-side entitlement check apply to them exactly as to clothing (tested).
 
-Standard expression ids: `neutral, smile, angry, hurt, blink` (`blink` is runtime only). Standard head attachment names: `Schema.HeadAttach`. Both are proposals until the head benchmark is reviewed.
+Standard head attachment names: `Schema.HeadAttach`. The face canvas position in the shared head UV: `Schema.FaceFrame`. Agreed with Session 3; proposals until the head benchmark is reviewed.
 
 How the layers would be shown in Roblox, and what is and is not tested, is in the Session 1 report `HEAD_BENCHMARK_TECHNICAL.md` (art workspace, outside this repository).

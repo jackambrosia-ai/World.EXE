@@ -18,8 +18,8 @@
 --   * "upper" is split into two independent layers: "undershirt" and "outerwear". Version 1 "upper" loads as outerwear.
 --   * new slots "hair_acc" (hair clips and similar) and "ear_acc" (studs, rings; rigid to the head). "face" = facial appearance, "face_acc" = masks and face accessories.
 --   * a body row carries `fit`; an item may carry fitted variants per fit under ONE item id (item.fits).
---   * facial features are independent picks in their own slots: "eyes", "brows", "mouth", "markings", plus "face" (base
---     face paint) and "expression" (the resting expression). See S.faceLayers. Added 2026-12-06 (head benchmark).
+--   * facial features are independent picks in their own slots: "eyes", "brows", "mouth", "markings", plus "face" (the head's
+--     base face). An expression is a runtime state, not a pick. See S.faceLayers. Added 2026-12-06 (head benchmark).
 --   * region list extended for split production bodies (torso_upper / torso_lower); "torso" stays as an alias.
 --
 -- Stable identifiers: slot ids never change meaning; item ids and colourway ids are never reused or renamed.
@@ -40,7 +40,6 @@ S.Slots = {
 	{ id = "brows", label = "BROWS", kind = "cosmetic", faceLayer = 5 },
 	{ id = "mouth", label = "MOUTH", kind = "cosmetic", faceLayer = 3 },
 	{ id = "markings", label = "FACE MARKINGS", kind = "cosmetic", faceLayer = 2 },
-	{ id = "expression", label = "EXPRESSION", kind = "cosmetic" },
 	{ id = "hair", label = "HAIR", kind = "cosmetic" },
 	{ id = "hair_acc", label = "HAIR ACCESSORY", kind = "cosmetic" },
 	{ id = "ear_acc", label = "EARS", kind = "cosmetic" },
@@ -77,13 +76,16 @@ S.Attach = { "Head", "UpperTorso", "LowerTorso", "LeftUpperArm", "LeftLowerArm",
 -- Every feature layer is painted in the same full-face cell: the cell has the framing of the face mesh's UV square,
 -- transparent where the layer has no paint. An image holds cols x rows cells; columns are expressions, rows are
 -- designs or painted colour variants. Layers are stacked in faceLayer order (S.Slots), lowest first.
-S.Expressions = { "neutral", "smile", "angry", "hurt", "blink" } -- "blink" is runtime only (no resting pick)
+S.Expressions = { "neutral", "happy", "angry", "shock", "blink" } -- runtime states, never owned; every style paints the first four
 S.ExpressionSet = {}
 for _, e in ipairs(S.Expressions) do S.ExpressionSet[e] = true end
 S.FaceCell = { px = 128, cols = 4, rows = 4 }
+-- where the face canvas sits in the shared head UV (agreed with Session 3): u 0..0.625, v 0.375..1.0, Blender UV convention
+-- (v up). A feature cell has exactly this framing. The face planes are a separate mesh object using these same UVs.
+S.FaceFrame = { u0 = 0, v0 = 0.375, size = 0.625 }
 -- head attachment points every standard head provides (same names, positions on the bare head)
 S.HeadAttach = { "HairAttachment", "HatAttachment", "HairAccessoryAttachment", "FaceFrontAttachment", "FaceCenterAttachment",
-	"LeftEarAttachment", "RightEarAttachment", "HeadsetAttachment" }
+	"NeckAttachment", "LeftEarAttachment", "RightEarAttachment", "HeadsetAttachment" }
 
 -- limits applied before any text is parsed (server-side hardening; see S.decode)
 S.Limits = { textLength = 1024, idLength = 64 }
@@ -408,20 +410,11 @@ function S.hidden(appearance, catalog)
 	return set
 end
 
--- the resting expression of an appearance ("neutral" when nothing or something unknown is picked)
-function S.restingExpression(appearance, catalog): string
-	local c = cat(catalog)
-	local item = c and c.Items[appearance.slots.expression or ""]
-	local e = item and item.expr
-	return (e and S.ExpressionSet[e] and e ~= "blink") and e or "neutral"
-end
-
--- Ordered face layers for a renderer (pure data; no instances). expression: a runtime expression id, default = the
--- resting expression. Each entry: { slot, item, colourway, atlas, col, row, cols, rows, uvScale, uvOffset, tint, z }.
+-- Ordered face layers for a renderer (pure data; no instances). expression: a runtime expression id, default "neutral". Each entry: { slot, item, colourway, atlas, col, row, cols, rows, uvScale, uvOffset, tint, z }.
 -- A feature without a cell for the expression falls back to its neutral cell. Items without `art` give no layer.
 function S.faceLayers(appearance, catalog, expression: string?)
 	local c = cat(catalog)
-	local expr = (expression and S.ExpressionSet[expression]) and expression or S.restingExpression(appearance, c)
+	local expr = (expression and S.ExpressionSet[expression]) and expression or "neutral"
 	local out = {}
 	for _, s in ipairs(S.Slots) do
 		local item = s.faceLayer and c.Items[appearance.slots[s.id] or ""] or nil
