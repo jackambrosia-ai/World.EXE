@@ -14,10 +14,11 @@ R.__index = R
 local SHAPES = { Block = Enum.PartType.Block, Ball = Enum.PartType.Ball, Cylinder = Enum.PartType.Cylinder, Wedge = Enum.PartType.Wedge }
 
 -- build one item's parts (not parented). Returns { {part, attach, cf} }
-function R.buildItem(item, colorIndex: number?)
+-- variant: the fitted variant for the current body (AppearanceSchema.variant); nil = the item's own piece list
+function R.buildItem(item, colorIndex: number?, variant)
 	local way = item.colorways and item.colorways[colorIndex or 1] or nil
 	local out = {}
-	for i, p in ipairs(item.pieces or {}) do
+	for i, p in ipairs((variant and variant.pieces) or item.pieces or {}) do
 		local part = Instance.new("Part")
 		part.Name = item.id .. "_" .. i
 		part.Shape = SHAPES[p.shape] or Enum.PartType.Block
@@ -84,7 +85,7 @@ function R:Set(appearance, catalog)
 			changed = true
 			dropSlot(self, slot)
 			if item then
-				local list = R.buildItem(item, Schema.colorOf(appearance, slot))
+				local list = R.buildItem(item, Schema.colorOf(appearance, slot), Schema.variant(item, appearance.body, catalog))
 				-- per-body socket offsets (future bodies): Bodies[id].sockets = { [R15 part] = CFrame } re-seats every piece
 				local body = catalog.Bodies and catalog.Bodies[appearance.body]
 				if body and body.sockets then

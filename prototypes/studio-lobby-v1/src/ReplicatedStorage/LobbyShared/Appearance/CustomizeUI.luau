@@ -21,7 +21,7 @@ local EMPTY_TEXT = {
 	hair = "NO USABLE ASSETS YET\n\nThe reference display's hair is part of her head mesh. Separate hairstyles need production character work and a visual approval.",
 	face = "NO USABLE ASSETS YET\n\nFaces are part of the reference display's baked texture. Face options need production character work and a visual approval.",
 }
-local BODY_NOTE = "One base body in this prototype. The body is stored separately from cosmetics and from the gameplay class. Further bodies need a separate visual approval."
+local BODY_NOTE = "The body is stored separately from cosmetics and from the gameplay class. Changing it keeps every piece that has a fitted version for the new body. Bodies marked in development are not selectable until their models are approved."
 local SKIN_NOTE = "NO FURTHER ASSETS YET - the reference display has one baked texture. Skin tones need production bodies."
 
 local TPOSE = NetoRig.solve(CFrame.identity, {})
@@ -294,7 +294,12 @@ function CZ:SetCategory(slot: string)
 		for id, b in pairs(cat.Bodies) do
 			local card, vp = self:makeCard(1, b.name, "reference display  //  credited", nil)
 			table.insert(self.cards, { card = card, vp = vp, body = id })
-			card.Active = false
+			if b.pending then
+				card.Active = false
+				card.Sub.Text = "in development  //  not available yet"
+			else
+				card.Activated:Connect(function() s:setBody(id) end)
+			end
 		end
 	elseif def.kind == "skin" then
 		for id, k in pairs(cat.Skins) do
@@ -383,6 +388,8 @@ function CZ:Refresh(noticeText: string?)
 			if #blocked > 0 and not sel then c.card.Sub.Text = "replaces " .. blocked[1].name end
 		elseif c.none then
 			sel = eqId == nil
+		elseif c.body then
+			sel = draft.body == c.body
 		else
 			sel = true
 		end

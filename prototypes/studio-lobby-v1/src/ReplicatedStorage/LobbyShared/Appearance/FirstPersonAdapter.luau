@@ -47,6 +47,13 @@ function A.toFirstPerson(appearance, catalog)
 	local body = catalog.Bodies[appearance.body]
 	local out = { body = body and body.fpBody or "Medium", gloves = "none", sleeve = "none", arm = "none" }
 	local notes, issues = {}, {}
+	-- Layers (schema 2): undershirt and outerwear both feed the first-person sleeve. The higher layer wins when it has
+	-- a visible sleeve; an outer layer without one (a vest) lets the undershirt sleeve show.
+	-- tint[fpSlot] = the colourway record of the piece that won that slot: the SAME record the lobby and third-person
+	-- renderers read, so first person can take its colours from it. PR #30's rig does not read tint yet (it uses the
+	-- colours of its own ids); wiring it is an integration step, not done here.
+	local layerOf = {}
+	out.tint = {}
 	if not M.Bodies[out.body] then
 		table.insert(issues, "body " .. tostring(out.body) .. " is not a PR #30 body; using Medium"); out.body = "Medium"
 	end
@@ -59,7 +66,15 @@ function A.toFirstPerson(appearance, catalog)
 			if def.fp then
 				local v = fp and fp[def.fp]
 				if v and M.Cosmetics[def.fp][v] then
-					out[def.fp] = v
+					local layer = def.fpLayer or 1
+					local visible = v ~= "none"
+					if (layerOf[def.fp] or 0) < layer and (visible or out[def.fp] == "none") then
+						out[def.fp] = v
+						if visible then
+							layerOf[def.fp] = layer
+							out.tint[def.fp] = { item = item.id, colourway = way and way.id, primary = way and way.primary, accent = way and way.accent, trim = way and way.trim }
+						end
+					end
 				elseif v then
 					table.insert(issues, item.id .. " maps to unknown " .. def.fp .. " id " .. tostring(v))
 				end
