@@ -188,7 +188,7 @@ return function()
 		check("mask and jacket removable on their own", valid(u) and u.slots.face == "face.starter_f" and u.slots.undershirt == "undershirt.starter_crop")
 		-- hidden regions: union, aliases expanded, restored when a piece is removed
 		local h = Schema.hidden(of, Catalog)
-		check("hidden regions follow the outfit", h.legs_upper and h.feet and h.arms_lower and h.face_lower and h.torso_upper and not h.hands and not h.midriff)
+		check("hidden regions follow the outfit", h.legs_upper and h.feet and h.arms_lower and h.face_lower and not h.torso_upper and not h.hands and not h.midriff)
 		local h2 = Schema.hidden(u, Catalog)
 		check("removing pieces shows the regions again", not h2.face_lower and not h2.arms_lower and h2.legs_upper == true)
 		local hv = Schema.hidden(Schema.validate(Schema.decode("v1|neto_ref|skin.default|upper=upper.vest_uplink#1"), Catalog), Catalog)
@@ -312,6 +312,17 @@ return function()
 		local fm = Schema.faceCards(m, Catalog)
 		check("another head variant keeps the item ids and shows its own drawing", m.slots.eyes == "eyes.ref_halflid" and fm.cards.eyes.image == "eye1_m" and fm.cards.brows.image == "eyebrows0_m"
 			and fm.cards.pupils.image == "pupil0" and fm.cards.mouth.image == "mouth4" and Schema.faceCards(m, Catalog, "blink").cards.eyes.image == "eye2_m")
+		-- original "vesper" cards (Session 3) and the delivered garment objects
+		local of = Collections.outfitAppearance("outfit.starter_f", Catalog)
+		local vf, vshock, vm = Schema.faceCards(of, Catalog), Schema.faceCards(of, Catalog, "shock"), Schema.faceCards(Schema.withBody(of, "masc_medium", Catalog), Catalog, "angry")
+		check("starter outfit shows the vesper face", vf.cards.eyes.image == "eyes.vesper__neutral" and vf.cards.pupils.image == "pupils.vesper__neutral" and vf.cards.mouth.image == "mouth.vesper__neutral")
+		check("shock shows the surprised art; the other body shows its own drawing", vshock.cards.eyes.image == "eyes.vesper__surprised" and vm.cards.eyes.image == "eyes.vesper_m__angry" and vm.cards.brows.image == "brows.vesper_m__angry")
+		local om = Collections.outfitAppearance("outfit.starter_m", Catalog)
+		local function names(set) local t = {} for r in pairs(set) do table.insert(t, r) end table.sort(t) return table.concat(t, ",") end
+		check("starter outfits hide the regions of Session 3's manifest", names(Schema.hidden(of, Catalog)) == "arms_lower,arms_upper,face_lower,feet,hair_back,hair_top,legs_lower,legs_upper,torso_lower"
+			and names(Schema.hidden(om, Catalog)) == "arms_lower,arms_upper,face_lower,feet,hair_back,hair_top,legs_lower,legs_upper,midriff,torso_lower", names(Schema.hidden(of, Catalog)) .. " | " .. names(Schema.hidden(om, Catalog)))
+		check("fitted variants name their source objects", Schema.variant(Catalog.Items["outerwear.starter_jacket"], "fem_medium", Catalog).objects[1] == "Jacket_vesper_F"
+			and Schema.variant(Catalog.Items["outerwear.starter_jacket"], "masc_medium", Catalog).objects[1] == "Jacket_vesper_M" and Catalog.Items["hair.starter_spike_tail"].objects[1] == "Hair_vesper_F")
 		-- optional markings and the base face belong to the head skin texture, not to a card
 		Catalog.Items["markings.t_card"] = { id = "markings.t_card", slot = "markings", name = "T", availability = "test", pieces = {}, art = { images = { neutral = "mark_t" }, tint = true },
 			colorways = { { id = "red", name = "R", primary = Color3.fromRGB(255, 0, 0) }, { id = "blue", name = "B", primary = Color3.fromRGB(0, 0, 255) } } }
@@ -368,7 +379,7 @@ return function()
 		F.pending, M.pending = nil, nil
 		check("item knows its collection", table.concat(Collections.collectionsOf("outerwear.starter_jacket"), ",") == "collection.starter")
 		local forF, forM = Collections.itemsOf("collection.starter", Catalog, "fem_medium"), Collections.itemsOf("collection.starter", Catalog, "masc_medium")
-		check("collection lists the pieces a body can wear", #forF == 13 and #forM == 13 and #Collections.itemsOf("collection.starter", Catalog) == 15, #forF .. "/" .. #forM)
+		check("collection lists the pieces a body can wear", #forF == 17 and #forM == 17 and #Collections.itemsOf("collection.starter", Catalog) == 19, #forF .. "/" .. #forM)
 		-- preview the whole collection on the player's own character, without touching what they wear
 		local mine = Schema.new("masc_medium")
 		Schema.equip(mine, "headwear.cap_signal", Catalog)

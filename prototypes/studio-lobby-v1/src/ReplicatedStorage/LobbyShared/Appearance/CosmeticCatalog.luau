@@ -393,6 +393,16 @@ if cards then
 		warn("[Catalog] CosmeticFaceCards could not be read: " .. tostring(list))
 	end
 end
+-- Original card faces by Session 3 ("vesper"): one image per card and state (data only)
+local vesper = script.Parent:FindFirstChild("CosmeticFaceVesper")
+if vesper then
+	local ok, list = pcall(require, vesper)
+	if ok and type(list) == "table" then
+		for _, it in ipairs(list) do add(it, "FACE_VESPER") end
+	else
+		warn("[Catalog] CosmeticFaceVesper could not be read: " .. tostring(list))
+	end
+end
 for _, list in pairs(C.BySlot) do
 	table.sort(list, function(a, b) return a.name < b.name end)
 end

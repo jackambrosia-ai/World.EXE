@@ -127,3 +127,14 @@ The accepted head draws its face on small separate meshes ("cards") rigid to the
 - `FaceImageCache.luau`: one image resource per key, shared by every character that needs it, freed when the last user lets go. The caller supplies the create and free functions, so the logic is tested without any instance.
 
 Measured in Studio Edit with in-memory images (local figures, one machine, zero uploads; uploaded textures NOT TESTED): 48 heads with per-head copies of five enlarged images cost 488 MB (10.2 MB a head); the same 48 heads sharing one set cost 12 MB in total. One head changed expression alone while sharing (0 instances created, about 0.02 ms per image change). Details are in the Session 1 engineering report (art workspace, outside this repository).
+
+## 10. MCF v2 bodies, garments and the "vesper" face (added 2026-12-07)
+
+Data only: 113 checks passed, 0 failed, run in a Studio Edit session. Nothing was uploaded; the rows stay pending because no asset ids exist.
+
+- `CosmeticDefaultsMCF.luau`: each fitted variant now names the artist's mesh objects (`objects = {...}`) and the body regions the piece hides, taken from the artist's garment manifest. The crop top hides nothing; the tee hides `midriff`.
+- `CosmeticFaceVesper.luau` (new): original face artwork as card rows for eyes, pupils, brows and mouth, with states neutral, happy, blink, surprised and angry (`shock` maps to surprised). The male drawings sit under the same item ids (`fitImages.m`).
+- `CosmeticCollections.luau`: the vesper face rows are in the starter collection and in both starter outfits.
+- Body regions: neck, torso_upper, midriff, torso_lower, arms_upper, arms_lower, hands, legs_upper, legs_lower, feet. Hiding is whole-region only.
+
+Verified locally with in-memory meshes in a Studio Play client (zero uploads, one client): both default outfits build and follow the lobby poses; a piece is removed without rebuilding the character; one of five characters changes expression alone; images are freed when their last user lets go. Known limits: garments are open shells, so a hidden region can show a garment's inside from steep angles; colourways cannot show while all garments use one fixed palette texture; frame time, a second client and uploaded assets are NOT TESTED. Details are in the Session 1 engineering report (art workspace, outside this repository).

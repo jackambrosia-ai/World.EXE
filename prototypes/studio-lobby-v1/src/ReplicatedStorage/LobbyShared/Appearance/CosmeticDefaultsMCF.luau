@@ -12,10 +12,15 @@ local rgb = Color3.fromRGB
 local CHARCOAL, LAVENDER, WHITE = rgb(48, 44, 56), rgb(150, 118, 200), rgb(232, 228, 236)
 local BONE, OLIVE, BLACK = rgb(214, 204, 196), rgb(104, 118, 84), rgb(30, 28, 34)
 
-local function fits(id, hidesF, hidesM)
+--
+-- MCF v2 (2026-12-07): Session 3 delivered the geometry (local Blender sources, nothing uploaded). Each variant now
+-- also names its source object(s) in the body file (`objects`), and `hides` follows Session 3's garment manifest
+-- (MCF_v2_garment_manifest.json r1). The rows stay `pending`: there are no asset ids, so the game cannot draw them
+-- yet. A local zero-upload test renderer reads `objects` and `hides` from these rows.
+local function fits(id, hidesF, hidesM, objF, objM)
 	return {
-		f = { mesh = id .. "__f", pieces = {}, hides = hidesF, pending = true },
-		m = { mesh = id .. "__m", pieces = {}, hides = hidesM or hidesF, pending = true },
+		f = { mesh = id .. "__f", objects = objF, pieces = {}, hides = hidesF, pending = true },
+		m = { mesh = id .. "__m", objects = objM, pieces = {}, hides = hidesM or hidesF, pending = true },
 	}
 end
 local function way(id, name, primary, accent, trim, extra)
@@ -35,39 +40,39 @@ return {
 	-- standard cranium (head conventions v1, 2026-12-06), so these rows have no fitted variants.
 	{ id = "hair.starter_spike_tail", slot = "hair", name = "HAIR // SPIKE TAIL", availability = "default", collection = STARTER,
 		colorways = { way("ash", "ASH", rgb(206, 196, 200), rgb(120, 96, 176)), way("ink", "INK", BLACK, LAVENDER) },
-		mesh = "hair.starter_spike_tail", attach = "HairAttachment", pieces = {}, hides = { "hair_top", "hair_back" } },
+		mesh = "hair.starter_spike_tail", objects = { "Hair_vesper_F" }, attach = "HairAttachment", pieces = {}, hides = { "hair_top", "hair_back" } },
 	{ id = "hair.starter_spike_crop", slot = "hair", name = "HAIR // SPIKE CROP", availability = "default", collection = STARTER,
 		colorways = { way("ash", "ASH", rgb(206, 196, 200), rgb(120, 96, 176)), way("ink", "INK", BLACK, LAVENDER) },
-		mesh = "hair.starter_spike_crop", attach = "HairAttachment", pieces = {}, hides = { "hair_top", "hair_back" } },
+		mesh = "hair.starter_spike_crop", objects = { "Hair_vesper_M" }, attach = "HairAttachment", pieces = {}, hides = { "hair_top", "hair_back" } },
 	{ id = "hair_acc.x_clip", slot = "hair_acc", name = "CLIP // X", availability = "default", collection = STARTER,
-		colorways = { way("lavender", "LAVENDER", LAVENDER, LAVENDER), way("white", "WHITE", WHITE, WHITE) }, fits = fits("hair_acc.x_clip") },
+		colorways = { way("lavender", "LAVENDER", LAVENDER, LAVENDER), way("white", "WHITE", WHITE, WHITE) }, fits = fits("hair_acc.x_clip", nil, nil, { "HairClip_vesper_F" }, { "HairClip_vesper_M" }) },
 	{ id = "ear_acc.starter_stud", slot = "ear_acc", name = "STUD // STARTER", availability = "default", collection = STARTER,
 		colorways = { way("lavender", "LAVENDER", LAVENDER, LAVENDER), way("white", "WHITE", WHITE, WHITE) }, fits = fits("ear_acc.starter_stud") },
 	-- mask: independently removable
 	{ id = "face_acc.starter_mask", slot = "face_acc", name = "MASK // STARTER", availability = "default", collection = STARTER,
-		colorways = { way("charcoal", "CHARCOAL", CHARCOAL, CHARCOAL), way("white", "WHITE", WHITE, WHITE) }, fits = fits("face_acc.starter_mask", { "face_lower" }) },
+		colorways = { way("charcoal", "CHARCOAL", CHARCOAL, CHARCOAL), way("white", "WHITE", WHITE, WHITE) }, fits = fits("face_acc.starter_mask", { "face_lower" }, nil, { "Mask_vesper_F" }, { "Mask_vesper_M" }) },
 	-- undershirt and outerwear are two independent layers
 	{ id = "undershirt.starter_crop", slot = "undershirt", name = "TOP // CROP", availability = "default", collection = STARTER,
 		colorways = { way("white", "WHITE", WHITE, LAVENDER), way("charcoal", "CHARCOAL", CHARCOAL, LAVENDER) },
-		fp = { sleeve = "none" }, fits = { f = { mesh = "undershirt.starter_crop__f", pieces = {}, hides = { "torso_upper" }, pending = true } } },
+		fp = { sleeve = "none" }, fits = { f = { mesh = "undershirt.starter_crop__f", objects = { "Top_crop_F" }, pieces = {}, hides = {}, pending = true } } },
 	{ id = "undershirt.starter_tee", slot = "undershirt", name = "TEE // BLOCK", availability = "default", collection = STARTER,
 		colorways = { way("white", "WHITE", WHITE, LAVENDER), way("charcoal", "CHARCOAL", CHARCOAL, LAVENDER) },
-		fp = { sleeve = "short" }, fits = { m = { mesh = "undershirt.starter_tee__m", pieces = {}, hides = { "torso_upper", "midriff", "arms_upper" }, pending = true } } },
+		fp = { sleeve = "short" }, fits = { m = { mesh = "undershirt.starter_tee__m", objects = { "Top_tee_M" }, pieces = {}, hides = { "midriff" }, pending = true } } },
 	{ id = "outerwear.starter_jacket", slot = "outerwear", name = "JACKET // STARTER", availability = "default", collection = STARTER,
 		colorways = { way("charcoal_lavender", "CHARCOAL / LAVENDER", CHARCOAL, LAVENDER, WHITE), way("olive", "OLIVE", OLIVE, BLACK, WHITE) },
 		fp = { sleeve = "medium_std" }, fpNote = "First person uses the nearest existing sleeve until the fitted first-person sleeve is integrated.",
-		fits = fits("outerwear.starter_jacket", { "arms_upper", "arms_lower" }) },
+		fits = fits("outerwear.starter_jacket", { "arms_upper", "arms_lower" }, nil, { "Jacket_vesper_F" }, { "Jacket_vesper_M" }) },
 	{ id = "gloves.starter_fingerless", slot = "gloves", name = "GLOVES // FINGERLESS", availability = "default", collection = STARTER,
 		colorways = { way("charcoal", "CHARCOAL", CHARCOAL, LAVENDER), way("white", "WHITE", WHITE, LAVENDER) },
-		fp = { gloves = "fingerless" }, fits = fits("gloves.starter_fingerless") },
+		fp = { gloves = "fingerless" }, fits = fits("gloves.starter_fingerless", nil, nil, { "Gloves_fingerless_F" }, { "Gloves_fingerless_M" }) },
 	{ id = "lower.starter_cargo", slot = "lower", name = "CARGO // STARTER", availability = "default", collection = STARTER,
 		colorways = { way("charcoal", "CHARCOAL", CHARCOAL, LAVENDER, WHITE), way("bone", "BONE", BONE, CHARCOAL, WHITE) },
-		fits = fits("lower.starter_cargo", { "torso_lower", "legs_upper", "legs_lower" }) },
+		fits = fits("lower.starter_cargo", { "torso_lower", "legs_upper", "legs_lower" }, nil, { "Trousers_cargo_F" }, { "Trousers_cargo_M" }) },
 	{ id = "footwear.starter_chunk", slot = "footwear", name = "TRAINERS // CHUNK", availability = "default", collection = STARTER,
 		colorways = { way("white_lavender", "WHITE / LAVENDER", WHITE, LAVENDER, CHARCOAL), way("charcoal", "CHARCOAL", CHARCOAL, LAVENDER, WHITE) },
-		fits = fits("footwear.starter_chunk", { "feet" }) },
+		fits = fits("footwear.starter_chunk", { "feet" }, nil, { "Shoes_chunky_F" }, { "Shoes_chunky_M" }) },
 	{ id = "waist.starter_belt", slot = "waist", name = "BELT // STRAP", availability = "default", collection = STARTER,
-		colorways = { way("lavender", "LAVENDER", CHARCOAL, LAVENDER), way("white", "WHITE", CHARCOAL, WHITE) }, fits = fits("waist.starter_belt") },
+		colorways = { way("lavender", "LAVENDER", CHARCOAL, LAVENDER), way("white", "WHITE", CHARCOAL, WHITE) }, fits = fits("waist.starter_belt", nil, nil, { "Belt_vesper_F" }, { "Belt_vesper_M" }) },
 	{ id = "arm_acc.starter_cuff", slot = "arm_acc", name = "CUFF // STARTER", availability = "default", collection = STARTER,
 		colorways = { way("lavender", "LAVENDER", CHARCOAL, LAVENDER) }, fits = fits("arm_acc.starter_cuff") },
 }
