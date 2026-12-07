@@ -215,6 +215,63 @@ return function()
 		check("non-table appearance gives the default", d.body == Catalog.DefaultBody and next(d.slots) == nil)
 	end)
 
+	run("facial features", function()
+		local F, M = Catalog.Bodies.fem_medium, Catalog.Bodies.masc_medium
+		local pf, pm = F.pending, M.pending
+		F.pending, M.pending = nil, nil
+		local a = Schema.new("fem_medium")
+		for _, id in ipairs({ "face.bench_base", "eyes.bench_a", "brows.bench_soft", "mouth.bench_small", "markings.bench_cheek" }) do Schema.equip(a, id, Catalog) end
+		check("facial features equip independently", valid(a) and a.slots.eyes == "eyes.bench_a" and a.slots.brows == "brows.bench_soft" and a.slots.mouth == "mouth.bench_small")
+		local okE = Schema.equip(a, "eyes.bench_b", Catalog, "ink")
+		check("changing the eyes leaves brows, mouth and markings alone", okE and a.slots.eyes == "eyes.bench_b" and Schema.colorId(a, "eyes") == "ink"
+			and a.slots.brows == "brows.bench_soft" and a.slots.mouth == "mouth.bench_small" and a.slots.markings == "markings.bench_cheek")
+		local text = Schema.encode(a, Catalog)
+		local back = Schema.validate(Schema.decode(text), Catalog)
+		check("facial features survive the text form", Schema.equal(back, a) and string.find(text, "eyes=eyes.bench_b@ink", 1, true) ~= nil, text)
+		local L = Schema.faceLayers(a, Catalog)
+		local order = {}
+		for _, l in ipairs(L) do table.insert(order, l.slot) end
+		check("face layers are stacked in the standard order", table.concat(order, ",") == "face,markings,mouth,eyes,brows", table.concat(order, ","))
+		local eyes = L[4]
+		check("a layer names its atlas cell", eyes.atlas == "face_bench_eyes" and eyes.col == 1 and eyes.row == 2 and eyes.uvScale == Vector2.new(0.25, 0.25) and eyes.uvOffset == Vector2.new(0, 0.25))
+		check("a tinted layer takes its colour from the colourway", eyes.tint == Schema.way(a, "eyes", Catalog).primary and L[3].tint == nil)
+		local angry = Schema.faceLayers(a, Catalog, "angry")
+		check("an expression moves every feature to its column", angry[4].col == 3 and angry[5].col == 3 and angry[3].col == 3 and angry[1].col == 1)
+		Schema.equip(a, "eyes.bench_c", Catalog, "teal")
+		local hurt = Schema.faceLayers(a, Catalog, "hurt")
+		check("a missing expression falls back to neutral", hurt[4].item == "eyes.bench_c" and hurt[4].col == 1 and hurt[4].expression == "neutral" and hurt[5].col == 4)
+		check("a painted colour variant selects its own row", hurt[4].row == 4 and hurt[4].tint == nil and hurt[4].colourway == "teal")
+		check("resting expression defaults to neutral", Schema.restingExpression(a, Catalog) == "neutral")
+		Schema.equip(a, "expr.smile", Catalog)
+		check("resting expression is a stored pick", Schema.restingExpression(a, Catalog) == "smile" and Schema.faceLayers(a, Catalog)[5].col == 2
+			and string.find(Schema.encode(a, Catalog), "expression=expr.smile", 1, true) ~= nil)
+		check("unknown runtime expression uses the resting one", Schema.faceLayers(a, Catalog, "nonsense")[5].col == 2)
+		Schema.unequip(a, "markings")
+		check("markings are optional", #Schema.faceLayers(a, Catalog) == 4 and valid(a))
+		Schema.equip(a, "hair.bench_a", Catalog); Schema.equip(a, "face_acc.bench_glasses", Catalog)
+		local m, issues = Schema.withBody(a, "masc_medium", Catalog)
+		check("face artwork, rigid hair and glasses carry over to another body unchanged", #issues == 0 and m.body == "masc_medium" and m.slots.eyes == "eyes.bench_c"
+			and Schema.colorId(m, "eyes") == "teal" and m.slots.brows == "brows.bench_soft" and m.slots.hair == "hair.bench_a" and m.slots.face_acc == "face_acc.bench_glasses", table.concat(issues, "; "))
+		Schema.equip(a, "hair.bench_b", Catalog)
+		check("hairstyles swap on the same head", a.slots.hair == "hair.bench_b" and a.slots.eyes == "eyes.bench_c" and valid(a))
+		local seen, clash = {}, false
+		for _, e in ipairs(Schema.HeadAttach) do if seen[e] then clash = true end seen[e] = true end
+		check("head attachment names are unique", not clash and seen.HairAttachment and seen.FaceFrontAttachment)
+		check("a facial feature is owned per piece", Collections.owns("eyes.bench_a", Catalog, nil, nil)
+			and table.concat(Collections.collectionsOf("eyes.bench_b"), ",") == "collection.head_bench")
+		local eyeItem = Catalog.Items["eyes.bench_b"]
+		local keep = eyeItem.availability
+		eyeItem.availability = "shop"
+		local mine = Schema.new("fem_medium"); Schema.equip(mine, "eyes.bench_b", Catalog); Schema.equip(mine, "brows.bench_sharp", Catalog)
+		local c1 = Schema.validate(mine, Catalog, Collections.entitlement(Catalog, {}, nil))
+		local c2 = Schema.validate(mine, Catalog, Collections.entitlement(Catalog, { ["eyes.bench_b"] = true }, nil))
+		check("an unowned eye design is dropped, the owned one stays", c1.slots.eyes == nil and c1.slots.brows == "brows.bench_sharp" and c2.slots.eyes == "eyes.bench_b")
+		local pv = Collections.previewPiece(mine, "eyes.bench_a", Catalog, "amber")
+		check("one facial feature previews over the current face", pv.slots.eyes == "eyes.bench_a" and Schema.colorId(pv, "eyes") == "amber" and pv.slots.brows == "brows.bench_sharp" and mine.slots.eyes == "eyes.bench_b")
+		eyeItem.availability = keep
+		F.pending, M.pending = pf, pm
+	end)
+
 	run("collections and ownership", function()
 		local problems = Collections.check(Catalog)
 		check("collection tables are consistent", #problems == 0, table.concat(problems, "; "))

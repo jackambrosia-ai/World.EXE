@@ -18,6 +18,8 @@
 --   * "upper" is split into two independent layers: "undershirt" and "outerwear". Version 1 "upper" loads as outerwear.
 --   * new slots "hair_acc" (hair clips and similar) and "ear_acc" (studs, rings; rigid to the head). "face" = facial appearance, "face_acc" = masks and face accessories.
 --   * a body row carries `fit`; an item may carry fitted variants per fit under ONE item id (item.fits).
+--   * facial features are independent picks in their own slots: "eyes", "brows", "mouth", "markings", plus "face" (base
+--     face paint) and "expression" (the resting expression). See S.faceLayers. Added 2026-12-06 (head benchmark).
 --   * region list extended for split production bodies (torso_upper / torso_lower); "torso" stays as an alias.
 --
 -- Stable identifiers: slot ids never change meaning; item ids and colourway ids are never reused or renamed.
@@ -33,7 +35,12 @@ S.VERSION = 2
 S.Slots = {
 	{ id = "body", label = "BASE BODY", kind = "body" },
 	{ id = "skin", label = "SKIN", kind = "skin" },
-	{ id = "face", label = "FACE", kind = "cosmetic" },
+	{ id = "face", label = "FACE", kind = "cosmetic", faceLayer = 1 },
+	{ id = "eyes", label = "EYES", kind = "cosmetic", faceLayer = 4 },
+	{ id = "brows", label = "BROWS", kind = "cosmetic", faceLayer = 5 },
+	{ id = "mouth", label = "MOUTH", kind = "cosmetic", faceLayer = 3 },
+	{ id = "markings", label = "FACE MARKINGS", kind = "cosmetic", faceLayer = 2 },
+	{ id = "expression", label = "EXPRESSION", kind = "cosmetic" },
 	{ id = "hair", label = "HAIR", kind = "cosmetic" },
 	{ id = "hair_acc", label = "HAIR ACCESSORY", kind = "cosmetic" },
 	{ id = "ear_acc", label = "EARS", kind = "cosmetic" },
@@ -65,6 +72,18 @@ S.RegionAlias = { torso = { "torso_upper", "torso_lower" } }
 -- Frame = that part's CFrame (origin at the part centre); +Y up, -Z the character's front, +X the character's right.
 S.Attach = { "Head", "UpperTorso", "LowerTorso", "LeftUpperArm", "LeftLowerArm", "LeftHand", "RightUpperArm", "RightLowerArm", "RightHand",
 	"LeftUpperLeg", "LeftLowerLeg", "LeftFoot", "RightUpperLeg", "RightLowerLeg", "RightFoot" }
+
+-- Facial features (standardized head benchmark, 2026-12-06). PROPOSAL until the head benchmark is reviewed.
+-- Every feature layer is painted in the same full-face cell: the cell has the framing of the face mesh's UV square,
+-- transparent where the layer has no paint. An image holds cols x rows cells; columns are expressions, rows are
+-- designs or painted colour variants. Layers are stacked in faceLayer order (S.Slots), lowest first.
+S.Expressions = { "neutral", "smile", "angry", "hurt", "blink" } -- "blink" is runtime only (no resting pick)
+S.ExpressionSet = {}
+for _, e in ipairs(S.Expressions) do S.ExpressionSet[e] = true end
+S.FaceCell = { px = 128, cols = 4, rows = 4 }
+-- head attachment points every standard head provides (same names, positions on the bare head)
+S.HeadAttach = { "HairAttachment", "HatAttachment", "HairAccessoryAttachment", "FaceFrontAttachment", "FaceCenterAttachment",
+	"LeftEarAttachment", "RightEarAttachment", "HeadsetAttachment" }
 
 -- limits applied before any text is parsed (server-side hardening; see S.decode)
 S.Limits = { textLength = 1024, idLength = 64 }
@@ -387,6 +406,40 @@ function S.hidden(appearance, catalog)
 		end
 	end
 	return set
+end
+
+-- the resting expression of an appearance ("neutral" when nothing or something unknown is picked)
+function S.restingExpression(appearance, catalog): string
+	local c = cat(catalog)
+	local item = c and c.Items[appearance.slots.expression or ""]
+	local e = item and item.expr
+	return (e and S.ExpressionSet[e] and e ~= "blink") and e or "neutral"
+end
+
+-- Ordered face layers for a renderer (pure data; no instances). expression: a runtime expression id, default = the
+-- resting expression. Each entry: { slot, item, colourway, atlas, col, row, cols, rows, uvScale, uvOffset, tint, z }.
+-- A feature without a cell for the expression falls back to its neutral cell. Items without `art` give no layer.
+function S.faceLayers(appearance, catalog, expression: string?)
+	local c = cat(catalog)
+	local expr = (expression and S.ExpressionSet[expression]) and expression or S.restingExpression(appearance, c)
+	local out = {}
+	for _, s in ipairs(S.Slots) do
+		local item = s.faceLayer and c.Items[appearance.slots[s.id] or ""] or nil
+		local art = item and item.art
+		if art and type(art.cells) == "table" then
+			local col = art.cells[expr] or art.cells.neutral
+			if col then
+				local w = S.way(appearance, s.id, c)
+				local cols, rows = art.cols or S.FaceCell.cols, art.rows or S.FaceCell.rows
+				local row = (w and w.row) or art.row or 1
+				table.insert(out, { slot = s.id, item = item.id, colourway = w and w.id or nil, atlas = art.atlas, col = col, row = row, cols = cols, rows = rows,
+					uvScale = Vector2.new(1 / cols, 1 / rows), uvOffset = Vector2.new((col - 1) / cols, (row - 1) / rows),
+					tint = (art.tint and w) and w.primary or nil, z = s.faceLayer, expression = art.cells[expr] and expr or "neutral" })
+			end
+		end
+	end
+	table.sort(out, function(a, b) return a.z < b.z end)
+	return out
 end
 
 return S

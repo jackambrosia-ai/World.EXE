@@ -373,6 +373,16 @@ if mcf then
 		warn("[Catalog] CosmeticDefaultsMCF could not be read: " .. tostring(list))
 	end
 end
+-- Standardized head benchmark: independent facial-feature rows (data only)
+local bench = script.Parent:FindFirstChild("CosmeticFaceBench")
+if bench then
+	local ok, list = pcall(require, bench)
+	if ok and type(list) == "table" then
+		for _, it in ipairs(list) do add(it, "FACE_BENCH") end
+	else
+		warn("[Catalog] CosmeticFaceBench could not be read: " .. tostring(list))
+	end
+end
 for _, list in pairs(C.BySlot) do
 	table.sort(list, function(a, b) return a.name < b.name end)
 end

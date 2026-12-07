@@ -35,6 +35,14 @@ M.Collections = {
 			"waist.starter_belt", "arm_acc.starter_cuff", "face.starter_f", "face.starter_m" },
 		outfits = { "outfit.starter_f", "outfit.starter_m" },
 	},
+	-- local benchmark assets of the standardized head review, not a production collection
+	["collection.head_bench"] = {
+		id = "collection.head_bench", name = "HEAD BENCHMARK", availability = "default",
+		note = "Benchmark facial features, two hairstyles and one face accessory for the standardized head review (2026-12-06).",
+		items = { "face.bench_base", "eyes.bench_a", "eyes.bench_b", "eyes.bench_c", "brows.bench_soft", "brows.bench_sharp", "mouth.bench_small", "mouth.bench_fang",
+			"markings.bench_cheek", "markings.bench_tear", "expr.neutral", "expr.smile", "expr.angry", "expr.hurt", "hair.bench_a", "hair.bench_b", "face_acc.bench_glasses" },
+		outfits = {},
+	},
 }
 
 -- an outfit = body + { slot = { item, colourway } }. Stored as plain data, turned into an appearance by M.outfitAppearance.
