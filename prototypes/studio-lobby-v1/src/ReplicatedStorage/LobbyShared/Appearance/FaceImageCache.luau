@@ -48,13 +48,22 @@ end
 
 -- Set the complete list of keys one owner (a character) uses. New keys are acquired BEFORE dropped ones are released,
 -- so an image shared by the old and the new look is never destroyed and recreated. Returns created, destroyed counts.
+-- If creating an image fails, the call raises the error and the owner keeps exactly its previous keys.
 function Cache:retarget(owner, keys)
 	local before, c0, d0 = self.owners[owner] or {}, self.created, self.destroyed
-	local now = {}
+	local now, taken = {}, {}
 	for _, k in ipairs(keys or {}) do
 		if not now[k] then
 			now[k] = true
-			if not before[k] then self:acquire(k) end
+			if not before[k] then
+				-- a create function that fails must not leave half a look behind: give back what this call took, keep the old look
+				local ok, err = pcall(self.acquire, self, k)
+				if not ok then
+					for _, t in ipairs(taken) do self:release(t) end
+					error(err, 0)
+				end
+				table.insert(taken, k)
+			end
 		end
 	end
 	for k in pairs(before) do

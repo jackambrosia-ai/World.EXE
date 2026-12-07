@@ -350,6 +350,17 @@ return function()
 		local before = #made
 		for _ = 1, 100 do cache:retarget("player2", keys) end
 		check("repeating the same look creates nothing", #made == before)
+		-- failure cleanup: a create function that fails half-way leaves the owner on its old look and leaks nothing
+		local n0, u0 = cache:count()
+		local failing = FaceImageCache.new(function(k) if k == "bad" then error("no image") end; return { key = k } end, function() end)
+		failing:retarget("p", { "a", "b" })
+		local okF = pcall(function() failing:retarget("p", { "a", "c", "bad", "d" }) end)
+		local nF, uF = failing:count()
+		check("a failed image leaves the old look in place and leaks nothing", okF == false and nF == 2 and uF == 2 and failing:get("c") == nil and failing:get("b") ~= nil and failing.created - failing.destroyed == 2)
+		local cR = failing:retarget("p", { "a", "c" })
+		check("the same owner can change look again after a failure", cR == 1 and (failing:count()) == 2 and failing:get("b") == nil)
+		local n1, u1 = cache:count()
+		check("a failure in one cache does not touch another", n0 == n1 and u0 == u1)
 		for i = 1, 12 do cache:drop("player" .. i) end
 		check("nothing is kept when the last character leaves", (cache:count()) == 0 and cache.created == cache.destroyed)
 		Schema.unequip(a, "markings")

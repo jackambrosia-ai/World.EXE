@@ -130,7 +130,7 @@ Measured in Studio Edit with in-memory images (local figures, one machine, zero 
 
 ## 10. MCF v2 bodies, garments and the "vesper" face (added 2026-12-07)
 
-Data only: 113 checks passed, 0 failed, run in a Studio Edit session. Nothing was uploaded; the rows stay pending because no asset ids exist.
+Data only: 116 checks passed, 0 failed, run in a Studio Edit session (the 109 earlier checks are unchanged and still pass). Nothing was uploaded; the rows stay pending because no asset ids exist.
 
 - `CosmeticDefaultsMCF.luau`: each fitted variant now names the artist's mesh objects (`objects = {...}`) and the body regions the piece hides, taken from the artist's garment manifest. The crop top hides nothing; the tee hides `midriff`.
 - `CosmeticFaceVesper.luau` (new): original face artwork as card rows for eyes, pupils, brows and mouth, with states neutral, happy, blink, surprised and angry (`shock` maps to surprised). The male drawings sit under the same item ids (`fitImages.m`).
@@ -138,3 +138,5 @@ Data only: 113 checks passed, 0 failed, run in a Studio Edit session. Nothing wa
 - Body regions: neck, torso_upper, midriff, torso_lower, arms_upper, arms_lower, hands, legs_upper, legs_lower, feet. Hiding is whole-region only.
 
 Verified locally with in-memory meshes in a Studio Play client (zero uploads, one client): both default outfits build and follow the lobby poses; a piece is removed without rebuilding the character; one of five characters changes expression alone; images are freed when their last user lets go. Known limits: garments are open shells, so a hidden region can show a garment's inside from steep angles; colourways cannot show while all garments use one fixed palette texture; frame time, a second client and uploaded assets are NOT TESTED. Details are in the Session 1 engineering report (art workspace, outside this repository).
+
+Failure cleanup (added 2026-12-07): `FaceImageCache:retarget` now gives back every image it took in a call whose create function fails, and the owner keeps its previous look; three checks cover it. Verified locally on a Studio Play client with a forced failure: one failed face image left one blank card and no leaked image; a failed shared palette left the garments untextured until the next rebuild, with live images always equal to created minus destroyed.
