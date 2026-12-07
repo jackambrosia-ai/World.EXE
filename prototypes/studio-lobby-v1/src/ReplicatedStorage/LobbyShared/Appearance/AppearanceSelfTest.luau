@@ -12,6 +12,7 @@ local Catalog = require(script.Parent:WaitForChild("CosmeticCatalog"))
 local Session = require(script.Parent:WaitForChild("AppearanceSession"))
 local Adapter = require(script.Parent:WaitForChild("FirstPersonAdapter"))
 local Collections = require(script.Parent:WaitForChild("CosmeticCollections"))
+local FaceImageCache = require(script.Parent:WaitForChild("FaceImageCache"))
 
 return function()
 	Schema.use(Catalog)
@@ -279,6 +280,83 @@ return function()
 		local pv = Collections.previewPiece(mine, "eyes.orbit", Catalog, "violet")
 		check("one facial feature previews over the current face", pv.slots.eyes == "eyes.orbit" and Schema.colorId(pv, "eyes") == "violet" and pv.slots.brows == "brows.block" and mine.slots.eyes == "eyes.slash")
 		eyeItem.availability = keep
+		F.pending, M.pending = pf, pm
+	end)
+
+	run("card faces", function()
+		local F, M = Catalog.Bodies.fem_medium, Catalog.Bodies.masc_medium
+		local pf, pm = F.pending, M.pending
+		F.pending, M.pending = nil, nil
+		local REF = { "eyes.ref_halflid", "pupils.ref_round", "brows.ref_flat", "mouth.ref_dash" }
+		local a = Schema.new("fem_medium")
+		for _, id in ipairs(REF) do Schema.equip(a, id, Catalog) end
+		check("pupils are their own slot", Schema.SlotById.pupils ~= nil and a.slots.pupils == "pupils.ref_round" and Catalog.Items["pupils.ref_round"].slot == "pupils" and valid(a))
+		Schema.unequip(a, "pupils")
+		check("pupils are picked independently of the eyes", a.slots.eyes == "eyes.ref_halflid" and a.slots.pupils == nil and valid(a) and Schema.faceCards(a, Catalog).cards.pupils == nil)
+		Schema.equip(a, "pupils.ref_round", Catalog)
+		local text = Schema.encode(a, Catalog)
+		check("pupils survive the text form", Schema.equal(Schema.validate(Schema.decode(text), Catalog), a) and string.find(text, "eyes=eyes.ref_halflid@painted;pupils=pupils.ref_round@painted;brows=", 1, true) ~= nil, text)
+		local f = Schema.faceCards(a, Catalog)
+		check("each card names one whole image", f.cards.eyes.image == "eye1" and f.cards.pupils.image == "pupil0" and f.cards.brows.image == "eyebrows0" and f.cards.mouth.image == "mouth4"
+			and f.cards.eyes.card == "eyes" and f.cards.eyes.visible and #f.skin == 0)
+		check("cards are ordered pupils, eyes, brows behind to front", f.cards.pupils.z < f.cards.eyes.z and f.cards.eyes.z < f.cards.brows.z and table.concat(Schema.FaceCards, ",") == "pupils,eyes,brows,mouth")
+		local blink = Schema.faceCards(a, Catalog, "blink")
+		check("a blink changes the eye image and hides the pupil card", blink.cards.eyes.image == "eye2" and blink.cards.pupils.visible == false and blink.cards.pupils.image == "pupil0" and blink.cards.brows.visible)
+		check("a blink leaves mouth and brows on their neutral image (fallback)", blink.cards.mouth.image == "mouth4" and blink.cards.mouth.expression == "neutral" and blink.cards.brows.image == "eyebrows0")
+		local angry = Schema.faceCards(a, Catalog, "angry")
+		check("a state nobody painted falls back to neutral on every card", angry.cards.eyes.image == "eye1" and angry.cards.eyes.expression == "neutral" and angry.cards.mouth.image == "mouth4" and angry.cards.pupils.visible)
+		local shock = Schema.faceCards(a, Catalog, "shock")
+		check("an expression changes only the cards that have art for it", shock.cards.eyes.image == "eye0" and shock.cards.mouth.image == "mouth0" and shock.cards.brows.image == "eyebrows0" and shock.cards.pupils.image == "pupil0")
+		check("an unknown state shows neutral", Schema.faceCards(a, Catalog, "nonsense").expression == "neutral" and Schema.SlotById.expression == nil)
+		local m = Schema.withBody(a, "masc_medium", Catalog)
+		local fm = Schema.faceCards(m, Catalog)
+		check("another head variant keeps the item ids and shows its own drawing", m.slots.eyes == "eyes.ref_halflid" and fm.cards.eyes.image == "eye1_m" and fm.cards.brows.image == "eyebrows0_m"
+			and fm.cards.pupils.image == "pupil0" and fm.cards.mouth.image == "mouth4" and Schema.faceCards(m, Catalog, "blink").cards.eyes.image == "eye2_m")
+		-- optional markings and the base face belong to the head skin texture, not to a card
+		Catalog.Items["markings.t_card"] = { id = "markings.t_card", slot = "markings", name = "T", availability = "test", pieces = {}, art = { images = { neutral = "mark_t" }, tint = true },
+			colorways = { { id = "red", name = "R", primary = Color3.fromRGB(255, 0, 0) }, { id = "blue", name = "B", primary = Color3.fromRGB(0, 0, 255) } } }
+		local bare = Schema.faceCards(a, Catalog)
+		Schema.equip(a, "markings.t_card", Catalog, "red")
+		local marked = Schema.faceCards(a, Catalog)
+		check("markings are optional and are laid on the skin, apart from eyes and mouth", #bare.skin == 0 and #marked.skin == 1 and marked.skin[1].slot == "markings" and marked.skin[1].card == nil
+			and marked.cards.eyes.image == "eye1" and marked.cards.mouth.image == "mouth4")
+		check("a tinted image has its own key per colour; the skin key names the composed skin", marked.skin[1].key == "mark_t#ff0000" and marked.skinKey == "skin.default+mark_t#ff0000" and bare.skinKey == "skin.default")
+		local keys = Schema.faceImageKeys(a, Catalog)
+		check("a face lists every image it can need", table.concat(keys, ",") == "eye0,eye1,eye2,eyebrows0,mouth0,mouth2,mouth4,pupil0,skin:skin.default+mark_t#ff0000", table.concat(keys, ","))
+		-- sharing: identical faces use the same resources; a change touches only its own image
+		local made, freed = {}, {}
+		local cache = FaceImageCache.new(function(k) table.insert(made, k); return { key = k } end, function(k) table.insert(freed, k) end)
+		for i = 1, 12 do cache:retarget("player" .. i, keys) end
+		local n, users = cache:count()
+		check("twelve identical faces share one set of images", n == #keys and #made == #keys and users == 12 * #keys and cache:get("eye1") == cache:acquire("eye1"))
+		cache:release("eye1")
+		local b = Schema.clone(a)
+		Schema.equip(b, "markings.t_card", Catalog, "blue")
+		local c1, d1 = cache:retarget("player1", Schema.faceImageKeys(b, Catalog))
+		check("changing one cosmetic on one character creates one image and frees none that others use", c1 == 1 and d1 == 0 and cache:get("eye1") ~= nil and (cache:count()) == #keys + 1)
+		local c2, d2 = cache:retarget("player1", keys)
+		check("changing it back frees the image nobody uses any more", c2 == 0 and d2 == 1 and freed[1] == "skin:skin.default+mark_t#0000ff" and (cache:count()) == #keys)
+		local before = #made
+		for _ = 1, 100 do cache:retarget("player2", keys) end
+		check("repeating the same look creates nothing", #made == before)
+		for i = 1, 12 do cache:drop("player" .. i) end
+		check("nothing is kept when the last character leaves", (cache:count()) == 0 and cache.created == cache.destroyed)
+		Schema.unequip(a, "markings")
+		Catalog.Items["markings.t_card"] = nil
+		-- ownership: facial pieces are owned per piece like any cosmetic; the reference rows are local test data
+		check("card-face rows are local test data, never shop items", Collections.availabilityOf("eyes.ref_halflid", Catalog) == "test" and Catalog.Items["pupils.ref_round"].localOnly == true
+			and table.concat(Collections.collectionsOf("pupils.ref_round"), ",") == "collection.face_ref")
+		local pup = Catalog.Items["pupils.ref_round"]
+		local keep = pup.availability
+		pup.availability = "shop"
+		local c3 = Schema.validate(a, Catalog, Collections.entitlement(Catalog, {}, nil))
+		local c4 = Schema.validate(a, Catalog, Collections.entitlement(Catalog, { ["pupils.ref_round"] = true }, nil))
+		check("an unowned pupil design is dropped alone; ownership carries to the other head variant", c3.slots.pupils == nil and c3.slots.eyes == "eyes.ref_halflid" and c4.slots.pupils == "pupils.ref_round"
+			and Schema.validate(Schema.withBody(a, "masc_medium", Catalog), Catalog, Collections.entitlement(Catalog, { ["pupils.ref_round"] = true }, nil)).slots.pupils == "pupils.ref_round")
+		pup.availability = keep
+		-- the older atlas-cell rows still work beside the card rows
+		local old = Schema.new("fem_medium"); Schema.equip(old, "eyes.orbit", Catalog)
+		check("atlas-cell rows and card rows coexist", #Schema.faceLayers(old, Catalog) == 1 and next(Schema.faceCards(old, Catalog).cards) == nil and #Schema.faceLayers(a, Catalog) == 0)
 		F.pending, M.pending = pf, pm
 	end)
 

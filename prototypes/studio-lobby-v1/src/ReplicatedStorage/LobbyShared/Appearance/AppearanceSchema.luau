@@ -20,6 +20,8 @@
 --   * a body row carries `fit`; an item may carry fitted variants per fit under ONE item id (item.fits).
 --   * facial features are independent picks in their own slots: "eyes", "brows", "mouth", "markings", plus "face" (the head's
 --     base face). An expression is a runtime state, not a pick. See S.faceLayers. Added 2026-12-06 (head benchmark).
+--   * "pupils" is its own slot and facial artwork may be given as one image per card and state (S.faceCards). Added
+--     2026-12-07 (Modular Character Foundation v2: the accepted head draws eyes, pupils, brows and mouth on separate cards).
 --   * region list extended for split production bodies (torso_upper / torso_lower); "torso" stays as an alias.
 --
 -- Stable identifiers: slot ids never change meaning; item ids and colourway ids are never reused or renamed.
@@ -36,8 +38,9 @@ S.Slots = {
 	{ id = "body", label = "BASE BODY", kind = "body" },
 	{ id = "skin", label = "SKIN", kind = "skin" },
 	{ id = "face", label = "FACE", kind = "cosmetic", faceLayer = 1 },
-	{ id = "eyes", label = "EYES", kind = "cosmetic", faceLayer = 4 },
-	{ id = "brows", label = "BROWS", kind = "cosmetic", faceLayer = 5 },
+	{ id = "eyes", label = "EYES", kind = "cosmetic", faceLayer = 5 },
+	{ id = "pupils", label = "PUPILS", kind = "cosmetic", faceLayer = 4 },
+	{ id = "brows", label = "BROWS", kind = "cosmetic", faceLayer = 6 },
 	{ id = "mouth", label = "MOUTH", kind = "cosmetic", faceLayer = 3 },
 	{ id = "markings", label = "FACE MARKINGS", kind = "cosmetic", faceLayer = 2 },
 	{ id = "hair", label = "HAIR", kind = "cosmetic" },
@@ -434,6 +437,87 @@ function S.faceLayers(appearance, catalog, expression: string?)
 		end
 	end
 	table.sort(out, function(a, b) return a.z < b.z end)
+	return out
+end
+
+-- CARD FACES (Modular Character Foundation v2, 2026-12-07).
+-- The accepted head draws its face on small separate meshes ("cards") that sit just in front of the skin and are rigid
+-- to the head: pupils behind eyes behind brows, and the mouth on its own. Each card shows ONE whole image; a card cannot pick a cell
+-- out of an atlas (SurfaceAppearance has no UV offset; measured in Studio). So card artwork is listed as one image per
+-- state, and a state change is an image change on a card that already exists. No geometry is rebuilt.
+--   art = {
+--     card   = "eyes",                         -- the card this item paints. Without it the image belongs to the head skin
+--                                              -- texture (base face, markings) and is laid over the skin in faceLayer order.
+--     images = { neutral = <image name>, blink = <image name>, ... },   -- "neutral" required; others fall back to it
+--     fitImages = { m = { neutral = ..., ... } }?,    -- artwork redrawn for another head variant, under the SAME item id
+--     hide   = { blink = { "pupils" } }?,      -- cards that must not be drawn while this item shows that state
+--     tint   = true?,                          -- neutral-value artwork coloured from the colourway's primary colour
+--   }
+-- A colourway may carry its own `images` table (a painted colour variant). Image names are source names, not asset ids.
+S.FaceCards = { "pupils", "eyes", "brows", "mouth" } -- pupils, eyes, brows: back to front
+S.FaceCardSet = {}
+for _, c in ipairs(S.FaceCards) do S.FaceCardSet[c] = true end
+
+-- What a renderer needs to draw a card face (pure data; no instances). expression: runtime state, default "neutral".
+-- Returns {
+--   expression = <state asked for, or "neutral">,
+--   cards = { [cardId] = { card, slot, item, colourway, image, key, tint, visible, expression } },
+--   skin  = { ordered layers of the head skin texture: same fields, no card },
+--   skinKey = one string naming the composed skin texture,
+-- }
+-- `key` names a finished image (source image plus tint). Two characters with the same key can show the SAME image
+-- resource; two characters with the same skinKey can share one composed skin texture. See FaceImageCache.
+function S.faceCards(appearance, catalog, expression: string?)
+	local c = cat(catalog)
+	local expr = (expression and S.ExpressionSet[expression]) and expression or "neutral"
+	local fit = S.fitOf(appearance.body, c)
+	local out = { expression = expr, cards = {}, skin = {}, skinKey = "" }
+	local hidden = {}
+	for _, s in ipairs(S.Slots) do
+		local item = s.faceLayer and c.Items[appearance.slots[s.id] or ""] or nil
+		local art = item and item.art
+		if art and type(art.images) == "table" then
+			local w = S.way(appearance, s.id, c)
+			local set = (w and w.images) or (art.fitImages and art.fitImages[fit]) or art.images
+			local image = set[expr] or set.neutral or art.images[expr] or art.images.neutral
+			if image then
+				local tint = (art.tint and w) and w.primary or nil
+				local e = { slot = s.id, item = item.id, colourway = w and w.id or nil, image = image, tint = tint, z = s.faceLayer,
+					key = image .. (if tint then "#" .. tint:ToHex() else ""), expression = if set[expr] then expr else "neutral", visible = true }
+				if art.card and S.FaceCardSet[art.card] then
+					e.card = art.card
+					out.cards[art.card] = e
+				else
+					table.insert(out.skin, e)
+				end
+				local hide = art.hide and art.hide[expr]
+				if hide then
+					for _, cardId in ipairs(hide) do hidden[cardId] = true end
+				end
+			end
+		end
+	end
+	for cardId in pairs(hidden) do
+		if out.cards[cardId] then out.cards[cardId].visible = false end
+	end
+	table.sort(out.skin, function(a, b) return a.z < b.z end)
+	local keys = { appearance.skin }
+	for _, l in ipairs(out.skin) do table.insert(keys, l.key) end
+	out.skinKey = table.concat(keys, "+")
+	return out
+end
+
+-- every image key a character's face needs in ANY expression (what a cache would keep ready), sorted
+function S.faceImageKeys(appearance, catalog)
+	local set = {}
+	for _, expr in ipairs(S.Expressions) do
+		local f = S.faceCards(appearance, catalog, expr)
+		for _, e in pairs(f.cards) do set[e.key] = true end
+		set["skin:" .. f.skinKey] = true
+	end
+	local out = {}
+	for k in pairs(set) do table.insert(out, k) end
+	table.sort(out)
 	return out
 end
 

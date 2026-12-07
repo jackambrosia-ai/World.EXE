@@ -43,6 +43,13 @@ M.Collections = {
 			"markings.tally", "markings.x_under", "markings.freckle_px" },
 		outfits = {},
 	},
+	-- reference face of the accepted head, local technical tests only (licensed third-party art; no files in the repository)
+	["collection.face_ref"] = {
+		id = "collection.face_ref", name = "REFERENCE FACE", availability = "test",
+		note = "Card-face rows of the accepted head (eyes, pupils, brows, mouth). Local test data, not production items.",
+		items = { "eyes.ref_halflid", "pupils.ref_round", "brows.ref_flat", "mouth.ref_dash" },
+		outfits = {},
+	},
 }
 
 -- an outfit = body + { slot = { item, colourway } }. Stored as plain data, turned into an appearance by M.outfitAppearance.

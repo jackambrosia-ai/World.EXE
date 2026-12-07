@@ -383,6 +383,16 @@ if bench then
 		warn("[Catalog] CosmeticFaceBench could not be read: " .. tostring(list))
 	end
 end
+-- Card faces (Modular Character Foundation v2): one image per card and state (data only)
+local cards = script.Parent:FindFirstChild("CosmeticFaceCards")
+if cards then
+	local ok, list = pcall(require, cards)
+	if ok and type(list) == "table" then
+		for _, it in ipairs(list) do add(it, "FACE_CARDS") end
+	else
+		warn("[Catalog] CosmeticFaceCards could not be read: " .. tostring(list))
+	end
+end
 for _, list in pairs(C.BySlot) do
 	table.sort(list, function(a, b) return a.name < b.name end)
 end

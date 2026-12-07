@@ -98,8 +98,8 @@ New slots, each an independent pick with stable item and colourway ids:
 | `face` | Base face paint (existing slot) | 1 |
 | `markings` | Facial markings, optional | 2 |
 | `mouth` | Mouth design | 3 |
-| `eyes` | Eye design; colourways are iris colours | 4 |
-| `brows` | Eyebrows | 5 |
+| `eyes` | Eye design; colourways are iris colours | 4 (5 since section 9) |
+| `brows` | Eyebrows | 5 (6 since section 9) |
 
 An expression is a runtime state, not a pick and never owned: `neutral, happy, angry, shock` (plus `blink`).
 
@@ -112,3 +112,18 @@ Facial features have no fitted variants: they are drawn in a standard face cell 
 Standard head attachment names: `Schema.HeadAttach`. The face canvas position in the shared head UV: `Schema.FaceFrame`. Agreed with Session 3; proposals until the head benchmark is reviewed.
 
 How the layers would be shown in Roblox, and what is and is not tested, is in the Session 1 report `HEAD_BENCHMARK_TECHNICAL.md` (art workspace, outside this repository).
+
+## 9. Card faces, pupils and shared images (Modular Character Foundation v2, added 2026-12-07)
+
+Owner directive "Modular Character Foundation v2", sections 15 and 16. Data and pure logic only: 109 checks passed, 0 failed, run as pure data in a Studio Edit session. The lobby renderer does not draw faces yet. Nothing was uploaded.
+
+The accepted head draws its face on small separate meshes ("cards") rigid to the head: pupils behind eyes behind brows, and the mouth on its own. The head and its reference artwork are licensed third-party material (neto model created by @evanciao) and are **not in this repository**: no geometry, no images. The four `*.ref_*` rows in `CosmeticFaceCards.luau` only name local files, are marked `localOnly` and `availability = "test"`, and are not production items. Original facial artwork is added later as further rows of the same shape.
+
+- New slot `pupils` (independent pick, layer between markings/mouth and eyes). Layers are now: face 1, markings 2, mouth 3, pupils 4, eyes 5, brows 6.
+- Card artwork is one image per card and state: `art = { card, images = { neutral = ..., blink = ..., ... }, fitImages = { m = {...} }?, hide = { blink = { "pupils" } }?, tint? }`. A card cannot pick a cell from an atlas (SurfaceAppearance has no UV offset; measured), so the atlas-cell form of section 8 stays for decal-style layers only. Both forms coexist.
+- `Schema.faceCards(appearance, catalog, expression?)` returns, per card, the image to show, whether the card is visible, the tint and an image key; plus the ordered layers of the head skin texture (base face, optional markings) and one key for the composed skin.
+- Expressions stay runtime states. A state nobody painted falls back to neutral per card. A blink is two changes: the eye image and hiding the pupil card (`hide`).
+- Another head variant keeps the same item id and shows its own drawing (`fitImages`), so ownership carries across variants.
+- `FaceImageCache.luau`: one image resource per key, shared by every character that needs it, freed when the last user lets go. The caller supplies the create and free functions, so the logic is tested without any instance.
+
+Measured in Studio Edit with in-memory images (local figures, one machine, zero uploads; uploaded textures NOT TESTED): 48 heads with per-head copies of five enlarged images cost 488 MB (10.2 MB a head); the same 48 heads sharing one set cost 12 MB in total. One head changed expression alone while sharing (0 instances created, about 0.02 ms per image change). Details are in the Session 1 engineering report (art workspace, outside this repository).
