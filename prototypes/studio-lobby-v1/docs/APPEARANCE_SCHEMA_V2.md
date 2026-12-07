@@ -1,0 +1,87 @@
+# WORLD.EXE appearance schema, version 2, and collection data
+
+Modular Character Foundation v1 (owner directive 2026-12-06), Session 1. Branch `character/modular-foundation-v1`, built on Lobby Customization v1 (draft PR #31, `536815b`). Version 1 is described in `APPEARANCE_SCHEMA.md` and stays valid as history.
+
+**State of this work:** data layer and its self-test only. Tested as pure data in a Studio Edit session (70 checks passed, 0 failed). The menu, the renderer and the lobby place have NOT been run with these changes yet, and no character mesh is integrated. Nothing is saved, owned, bought or uploaded.
+
+Source: `src/ReplicatedStorage/LobbyShared/Appearance/`.
+
+## 1. What changed from version 1
+
+| Review finding or directive item | Version 2 |
+|---|---|
+| Colourways should have stable identifiers | Every colourway has an `id` that is unique in its item and never renamed. The appearance stores the id. Text form `slot=item@colourway`. Reordering a colourway list no longer changes stored outfits (tested). |
+| Masculine and feminine body selection | Catalog rows `fem_medium` and `masc_medium` (`fit` = `f` / `m`). `Session:setBody` changes the body in the preview only; apply and cancel work as for any other change. Both rows are marked `pending` until their display meshes exist and are approved, so they are listed but not selectable. |
+| Independent undershirt and outerwear layers | Slot `upper` is split into `undershirt` and `outerwear`. Version 1 `upper` loads as `outerwear`. |
+| Removable face masks; hair and facial appearance | `face` (facial appearance), `hair`, new `hair_acc`, `face_acc` (masks). Each is its own slot, so a mask or a hairstyle is removed without touching the head. |
+| Fitted variants for compatible bodies, one logical id | `item.fits = { f = {...}, m = {...} }`. One item id, one fitted variant per body fit. A body change keeps every piece that has a variant for the new body, with its colour, and names the ones it had to drop. |
+| Hidden body regions | Region list matches the split production body (`torso_upper`, `midriff`, `torso_lower`, …). A fitted variant can carry its own `hides`. `Schema.hidden` returns the union. Actually hiding mesh regions needs the production body; that part is not built. |
+| Consistent first-person and third-person colourways | `FirstPersonAdapter.toFirstPerson` returns `tint[sleeve|gloves|arm]` = the same colourway record the third-person renderer reads. The first-person rig of PR #30 does not read `tint` yet; wiring it is an integration step. |
+| Validation hardened before a server accepts client data | `decode` refuses non-strings, text over 1,024 characters, characters outside the id alphabet, duplicate slots, too many entries and newer versions. `validate` tolerates wrong field types, never throws, and accepts an optional `entitlement` function that drops pieces the player may not use. |
+| First-person adapter mirror | Unchanged. It can only be removed when lobby and combat code share a branch, which is not authorized. |
+
+## 2. Text form
+
+```
+v2|fem_medium|skin.default|face=face.starter_f@violet;hair=hair.starter_spike_tail@ash;outerwear=outerwear.starter_jacket@charcoal_lavender
+```
+
+Version 1 text (`v1|…|upper=upper.sleeves_flare#2`) still loads: the slot is renamed and the position is turned into the stable id during validation. The three built-in version 1 sample outfits load without loss (tested).
+
+## 3. Slots (menu order)
+
+`body, skin, face, hair, hair_acc, headwear, face_acc, undershirt, outerwear, lower, gloves, footwear, back, arm_acc, waist`
+
+First person: `undershirt` and `outerwear` both feed the sleeve. The outer layer wins when it has a visible sleeve; a sleeveless outer layer lets the undershirt sleeve show.
+
+## 4. Starter collection rows (`CosmeticDefaultsMCF.luau`)
+
+Fourteen item rows for the two default outfits from the approved concept sheets. They are data only: every fitted variant is `pending` with an empty piece list, waiting for Session 3's meshes. Ids are proposals until Session 3 confirms the piece list.
+
+| Item id | Slot | Fits |
+|---|---|---|
+| `face.starter_f`, `face.starter_m` | face | f / m |
+| `hair.starter_spike_tail`, `hair.starter_spike_crop` | hair | f / m |
+| `hair_acc.x_clip` | hair_acc | f, m |
+| `face_acc.starter_mask` | face_acc | f, m |
+| `undershirt.starter_crop`, `undershirt.starter_tee` | undershirt | f / m |
+| `outerwear.starter_jacket` | outerwear | f, m |
+| `gloves.starter_fingerless` | gloves | f, m |
+| `lower.starter_cargo` | lower | f, m |
+| `footwear.starter_chunk` | footwear | f, m |
+| `waist.starter_belt` | waist | f, m |
+| `arm_acc.starter_cuff` | arm_acc | f, m |
+
+## 5. Collections, outfits, bundles (`CosmeticCollections.luau`)
+
+Owner's rule: a skin is a coordinated collection of independently equippable items, not one inseparable model.
+
+| Thing | Meaning |
+|---|---|
+| Item | The unit of ownership, equipping and preview. Defined once in the catalog. |
+| Collection (`collection.<name>`) | A list of item ids. Owns no geometry. |
+| Outfit (`outfit.<name>`) | A named arrangement of pieces and colourways for one body. |
+| Bundle (`bundle.<name>`) | A grouping a future shop could offer as one purchase. No price field; the consistency check fails if one appears. |
+| Availability | `default`, `shop`, `earned`, `limited`, `developer`, plus `test` for the temporary v1 pieces. An item's own value wins over its collection's. |
+
+What the data supports now, as pure functions with tests:
+
+- View a whole collection, or only the pieces a given body can wear (`itemsOf`).
+- Preview the whole collection on the player's own character, over what they wear, without changing it (`previewCollection`).
+- Preview one piece alongside existing cosmetics, across collections (`previewPiece`).
+- Ownership per individual item (`owns`), the pieces of a bundle a player still lacks (`missing`).
+- Developer-exclusive pieces need a server-side grant; a client-side ownership claim is ignored (`ServerGrantOnly`, tested).
+- `entitlement()` plugs into `Schema.validate` so a server drops pieces the player may not use.
+
+Not implemented and not authorized: purchases, Robux prices, discounts, duplicate-purchase rules, stored inventories, a shop screen, any server code.
+
+## 6. Kept from Lobby Customization v1
+
+Live preview, apply, cancel, reset, outfit presets, conflict handling, pose-dependent placement, the menu layout. The menu gained two small changes: body cards can be selected when a body is available, and the rail shows the new slots because it is driven by the slot list.
+
+## 7. Open points
+
+- Menu, renderer and lobby sequence must be re-run in a place copy with these changes (not done).
+- Display meshes, real region hiding and skinned clothing need Session 3's bodies; anything that needs an upload stops at an upload manifest for the owner.
+- `hair` and `face` items are fitted per head shape for now. Whether hairstyles can be shared between the two heads depends on the final head meshes.
+- Colourway ids of the temporary v1 pieces are derived from their names once and are frozen from now on.

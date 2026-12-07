@@ -1,32 +1,45 @@
 --!nonstrict
--- WORLD.EXE shared appearance schema, VERSION 1 (Lobby Character Customization v1, owner directive 2026-12-06).
--- One plain table describes how a character looks. It is meant to be read by the lobby character now and by the
--- arena character and the first-person rig later. It never contains gameplay data: class, hit volumes, movement and
--- damage do not read it and cosmetics cannot change them.
+-- WORLD.EXE shared appearance schema, VERSION 2 (Modular Character Foundation v1, owner directive 2026-12-06).
+-- Version 1 = Lobby Character Customization v1 (draft PR #31). Version 1 text still loads (see S.migrate).
+-- One plain table describes how a character looks. It is read by the lobby character now and by the arena character
+-- and the first-person rig later. It never contains gameplay data: class, hit volumes, movement and damage do not read
+-- it and cosmetics cannot change them.
 --
 --   appearance = {
---     schema = 1,
---     body   = "neto_ref",            -- BASE BODY id (CosmeticCatalog.Bodies). Separate from cosmetics and from class.
---     skin   = "skin.default",        -- SKIN id (CosmeticCatalog.Skins)
---     slots  = { [slotId] = itemId }, -- at most one item per cosmetic slot; a missing key = nothing equipped
---     colors = { [slotId] = n },      -- colourway index of the equipped item (1 when missing)
+--     schema = 2,
+--     body   = "fem_medium",                -- BASE BODY id (CosmeticCatalog.Bodies). Separate from cosmetics and class.
+--     skin   = "skin.default",              -- SKIN id (CosmeticCatalog.Skins)
+--     slots  = { [slotId] = itemId },       -- at most one item per cosmetic slot; a missing key = nothing equipped
+--     colors = { [slotId] = colourwayId },  -- STABLE colourway id of the equipped item (first colourway when missing)
 --   }
 --
--- Stable identifiers: slot ids below never change meaning; item ids are "<slotId>.<name>" and are never reused.
+-- What changed from version 1:
+--   * colourways are stored by a stable id ("graphite"), not by list position. Text form: slot=item@colourway.
+--   * "upper" is split into two independent layers: "undershirt" and "outerwear". Version 1 "upper" loads as outerwear.
+--   * new slot "hair_acc" (hair clips and similar). "face" = facial appearance, "face_acc" = masks and face accessories.
+--   * a body row carries `fit`; an item may carry fitted variants per fit under ONE item id (item.fits).
+--   * region list extended for split production bodies (torso_upper / torso_lower); "torso" stays as an alias.
+--
+-- Stable identifiers: slot ids never change meaning; item ids and colourway ids are never reused or renamed.
+-- An item id is historically "<slotId>.<name>"; the item's `slot` field is authoritative (three version 1 items keep
+-- their "upper." ids and now live in the outerwear slot).
 -- Adding a category = adding one row to S.Slots (the menu, the renderer and the adapter are driven by this list).
 local S = {}
 
-S.VERSION = 1
+S.VERSION = 2
 
--- menu order. kind: "body" | "skin" | "cosmetic". fp = the first-person slot this category feeds (PR #30 names).
+-- menu order. kind: "body" | "skin" | "cosmetic". fp = the first-person slot this category feeds (PR #30 names);
+-- fpLayer orders slots that feed the same first-person slot (the higher layer wins when it has a visible form).
 S.Slots = {
 	{ id = "body", label = "BASE BODY", kind = "body" },
 	{ id = "skin", label = "SKIN", kind = "skin" },
-	{ id = "hair", label = "HAIR", kind = "cosmetic" },
 	{ id = "face", label = "FACE", kind = "cosmetic" },
+	{ id = "hair", label = "HAIR", kind = "cosmetic" },
+	{ id = "hair_acc", label = "HAIR ACCESSORY", kind = "cosmetic" },
 	{ id = "headwear", label = "HEADWEAR", kind = "cosmetic" },
-	{ id = "face_acc", label = "FACE ACCESSORY", kind = "cosmetic" },
-	{ id = "upper", label = "UPPER BODY", kind = "cosmetic", fp = "sleeve" },
+	{ id = "face_acc", label = "MASK / FACE", kind = "cosmetic" },
+	{ id = "undershirt", label = "UNDERSHIRT", kind = "cosmetic", fp = "sleeve", fpLayer = 1 },
+	{ id = "outerwear", label = "OUTERWEAR", kind = "cosmetic", fp = "sleeve", fpLayer = 2 },
 	{ id = "lower", label = "LOWER BODY", kind = "cosmetic" },
 	{ id = "gloves", label = "GLOVES", kind = "cosmetic", fp = "gloves" },
 	{ id = "footwear", label = "FOOTWEAR", kind = "cosmetic" },
@@ -39,17 +52,43 @@ for i, s in ipairs(S.Slots) do
 	s.order = i
 	S.SlotById[s.id] = s
 end
+-- slot ids of older schema versions -> current slot id
+S.SlotAlias = { upper = "outerwear" }
 
--- body regions an item may ask the character to hide under it (schema support; see CosmeticRenderer for what v1 does)
-S.Regions = { "hair_top", "hair_back", "face_upper", "face_lower", "torso", "arms_upper", "arms_lower", "hands", "legs_upper", "legs_lower", "feet", "midriff", "neck", "ears" }
+-- body regions an item may hide under it. Production bodies are split into these; the renderer hides the union.
+S.Regions = { "hair_top", "hair_back", "face_upper", "face_lower", "ears", "neck", "torso_upper", "midriff", "torso_lower",
+	"arms_upper", "arms_lower", "hands", "legs_upper", "legs_lower", "feet" }
+S.RegionAlias = { torso = { "torso_upper", "torso_lower" } }
 
--- attachment convention: every cosmetic piece is placed relative to one R15 part of the character rig.
+-- attachment convention: every rigid cosmetic piece is placed relative to one R15 part of the character rig.
 -- Frame = that part's CFrame (origin at the part centre); +Y up, -Z the character's front, +X the character's right.
 S.Attach = { "Head", "UpperTorso", "LowerTorso", "LeftUpperArm", "LeftLowerArm", "LeftHand", "RightUpperArm", "RightLowerArm", "RightHand",
 	"LeftUpperLeg", "LeftLowerLeg", "LeftFoot", "RightUpperLeg", "RightLowerLeg", "RightFoot" }
 
+-- limits applied before any text is parsed (server-side hardening; see S.decode)
+S.Limits = { textLength = 1024, idLength = 64 }
+
+-- The catalog most functions need. Set once by S.use(catalog); functions that receive a catalog also remember it.
+S.catalog = nil
+function S.use(catalog)
+	S.catalog = catalog
+	return S
+end
+local function cat(catalog)
+	if catalog then
+		S.catalog = S.catalog or catalog
+		return catalog
+	end
+	if not S.catalog then
+		local m = script and script.Parent and script.Parent:FindFirstChild("CosmeticCatalog")
+		if m then S.catalog = require(m) end
+	end
+	return S.catalog
+end
+
 function S.new(body: string?, skin: string?)
-	return { schema = S.VERSION, body = body or "neto_ref", skin = skin or "skin.default", slots = {}, colors = {} }
+	local c = S.catalog
+	return { schema = S.VERSION, body = body or (c and c.DefaultBody) or "neto_ref", skin = skin or (c and c.DefaultSkin) or "skin.default", slots = {}, colors = {} }
 end
 
 function S.clone(a)
@@ -59,8 +98,34 @@ function S.clone(a)
 	return b
 end
 
-function S.colorOf(a, slot: string): number
-	return a.colors[slot] or 1
+-- colourway helpers. A colourway = { id (stable), name, primary, accent, ... }.
+function S.wayIndex(item, wayId): number?
+	if not item or not item.colorways then return nil end
+	for i, w in ipairs(item.colorways) do
+		if w.id == wayId then return i end
+	end
+	return nil
+end
+-- position of the equipped colourway in the item's list (what the menu and the renderer draw). 1 when unknown.
+function S.colorOf(a, slot: string, catalog): number
+	local c = cat(catalog)
+	local item = c and c.Items[a.slots[slot] or ""]
+	local v = a.colors[slot]
+	if type(v) == "number" then return v end -- a version 1 appearance that has not been validated yet
+	return S.wayIndex(item, v) or 1
+end
+-- the stable colourway id (nil when the slot is empty)
+function S.colorId(a, slot: string, catalog): string?
+	local c = cat(catalog)
+	local item = c and c.Items[a.slots[slot] or ""]
+	if not item then return nil end
+	local w = item.colorways and item.colorways[S.colorOf(a, slot, c)]
+	return w and w.id or nil
+end
+function S.way(a, slot: string, catalog)
+	local c = cat(catalog)
+	local item = c and c.Items[a.slots[slot] or ""]
+	return item and item.colorways and item.colorways[S.colorOf(a, slot, c)] or nil
 end
 
 function S.equal(a, b): boolean
@@ -83,35 +148,63 @@ function S.diff(a, b): number
 	return n
 end
 
--- stable text form (slot order fixed): "v1|neto_ref|skin.default|headwear=headwear.cap_signal#2;back=back.pack_courier#1"
--- This is the form a future lobby -> arena hand-over would carry. No hand-over exists yet.
-function S.encode(a): string
+-- stable text form (slot order fixed):
+--   "v2|fem_medium|skin.default|outerwear=outerwear.starter_jacket@lavender;lower=lower.starter_cargo@charcoal"
+-- This is the form a lobby -> arena hand-over and any later storage would carry. No hand-over or storage exists yet.
+function S.encode(a, catalog): string
 	local parts = {}
 	for _, s in ipairs(S.Slots) do
 		local id = a.slots[s.id]
-		if id then table.insert(parts, s.id .. "=" .. id .. "#" .. tostring(S.colorOf(a, s.id))) end
+		if id then
+			local way = S.colorId(a, s.id, catalog)
+			table.insert(parts, s.id .. "=" .. id .. (if way then "@" .. way else ""))
+		end
 	end
-	return string.format("v%d|%s|%s|%s", a.schema or S.VERSION, a.body, a.skin, table.concat(parts, ";"))
+	return string.format("v%d|%s|%s|%s", S.VERSION, a.body, a.skin, table.concat(parts, ";"))
 end
 
-function S.decode(str: string)
-	local v, body, skin, rest = string.match(str, "^v(%d+)|([^|]*)|([^|]*)|(.*)$")
+-- text -> appearance (not yet validated: always pass the result through S.validate before use).
+-- Refuses: non-strings, over-long text, characters outside the id alphabet, newer versions, duplicate slots.
+function S.decode(str)
+	if type(str) ~= "string" then return nil, "not an appearance string" end
+	if #str > S.Limits.textLength then return nil, "appearance text too long" end
+	if string.find(str, "[^%w_%.|=;@#%-]") then return nil, "appearance text has characters that are not allowed" end
+	local v, body, skin, rest = string.match(str, "^v(%d+)|([%w_%.%-]*)|([%w_%.%-]*)|(.*)$")
 	if not v then return nil, "not an appearance string" end
-	local a = S.new(body, skin)
-	a.schema = tonumber(v)
+	if #body > S.Limits.idLength or #skin > S.Limits.idLength then return nil, "identifier too long" end
+	local a = { schema = tonumber(v), body = body, skin = skin, slots = {}, colors = {} }
+	local count = 0
 	for entry in string.gmatch(rest, "[^;]+") do
-		local slot, id, c = string.match(entry, "^([%w_]+)=([%w_%.]+)#(%d+)$")
-		if slot then
+		count += 1
+		if count > #S.Slots then return nil, "too many entries" end
+		local slot, id, sep, c = string.match(entry, "^([%w_]+)=([%w_%.%-]+)([@#]?)([%w_%-]*)$")
+		if slot and #id <= S.Limits.idLength and #c <= S.Limits.idLength then
+			if a.slots[slot] ~= nil then return nil, "slot " .. slot .. " appears twice" end
 			a.slots[slot] = id
-			a.colors[slot] = tonumber(c)
+			if sep == "#" then
+				a.colors[slot] = tonumber(c) -- version 1: list position; S.validate turns it into the stable id
+			elseif sep == "@" and c ~= "" then
+				a.colors[slot] = c
+			end
 		end
 	end
 	return S.migrate(a)
 end
 
--- older schema versions are upgraded here (none exist yet)
+-- older schema versions are upgraded here
 function S.migrate(a)
-	if (a.schema or 1) > S.VERSION then return nil, "appearance schema " .. tostring(a.schema) .. " is newer than this build" end
+	local v = a.schema or 1
+	if v > S.VERSION then return nil, "appearance schema " .. tostring(v) .. " is newer than this build" end
+	if v < 2 then
+		-- version 1 -> 2: renamed slots. Colour positions stay numbers until S.validate resolves them against the catalog
+		-- (version 1 colourway lists are frozen: entries are only ever appended, so a position still names the same colour).
+		for old, new in pairs(S.SlotAlias) do
+			if a.slots[old] ~= nil and a.slots[new] == nil then
+				a.slots[new], a.colors[new] = a.slots[old], a.colors[old]
+			end
+			a.slots[old], a.colors[old] = nil, nil
+		end
+	end
 	a.schema = S.VERSION
 	return a
 end
@@ -131,10 +224,29 @@ function S.conflict(a, b): boolean
 	return forbids(a, b) or forbids(b, a)
 end
 
+-- the fit key of a body ("f", "m", ...). Bodies without one use their own id.
+function S.fitOf(bodyId: string, catalog): string
+	local c = cat(catalog)
+	local body = c and c.Bodies[bodyId]
+	return body and body.fit or bodyId
+end
+
+-- Fitted variants: ONE logical item id, one fitted mesh / piece list per body fit.
+--   item.fits = { f = { pieces = {...}, mesh = "...", hides = {...}? }, m = { ... } }
+-- An item without `fits` is one shape for every body (rigid accessories, version 1 test pieces).
+-- Returns the variant table for this body (the item itself when it has no fitted variants), or nil when none fits.
+function S.variant(item, bodyId: string, catalog)
+	if not item.fits then return item end
+	return item.fits[S.fitOf(bodyId, catalog)]
+end
+
 -- can this item be worn on this body at all? -> ok, reason
-function S.canEquip(appearance, item): (boolean, string?)
+function S.canEquip(appearance, item, catalog): (boolean, string?)
 	if item.bodies and not listHas(item.bodies, appearance.body) then
 		return false, "Not available for this base body"
+	end
+	if S.variant(item, appearance.body, catalog) == nil then
+		return false, "No fitted version for this base body yet"
 	end
 	if item.placeholder then return false, "No usable asset yet" end
 	return true
@@ -152,20 +264,31 @@ function S.blockedBy(appearance, item, catalog)
 end
 
 -- equip (replaces the slot's item, removes conflicting items in other slots) -> ok, removedItems | reason
-function S.equip(appearance, itemId: string, catalog, color: number?)
+-- color: a colourway id, or a list position (the menu passes positions)
+function S.equip(appearance, itemId: string, catalog, color)
+	cat(catalog)
 	local item = catalog.Items[itemId]
 	if not item then return false, "Unknown item " .. tostring(itemId) end
-	local ok, why = S.canEquip(appearance, item)
+	local ok, why = S.canEquip(appearance, item, catalog)
 	if not ok then return false, why end
 	local removed = S.blockedBy(appearance, item, catalog)
 	for _, o in ipairs(removed) do
 		appearance.slots[o.slot] = nil
 		appearance.colors[o.slot] = nil
 	end
-	local n = item.colorways and #item.colorways or 1
-	local keep = (appearance.slots[item.slot] == itemId) and appearance.colors[item.slot] or 1
+	local ways = item.colorways or {}
+	local index
+	if type(color) == "number" then
+		index = math.clamp(color, 1, math.max(#ways, 1))
+	elseif type(color) == "string" then
+		index = S.wayIndex(item, color) or 1
+	elseif appearance.slots[item.slot] == itemId then
+		index = S.colorOf(appearance, item.slot, catalog)
+	else
+		index = 1
+	end
 	appearance.slots[item.slot] = itemId
-	appearance.colors[item.slot] = math.clamp(color or keep or 1, 1, math.max(n, 1))
+	appearance.colors[item.slot] = ways[index] and ways[index].id or nil
 	return true, removed
 end
 
@@ -174,45 +297,92 @@ function S.unequip(appearance, slot: string)
 	appearance.colors[slot] = nil
 end
 
--- cleaned copy + list of problems (unknown ids, wrong slot, body restrictions, conflicts resolved in menu order)
-function S.validate(appearance, catalog)
-	local out, issues = S.new(appearance.body, appearance.skin), {}
-	if not catalog.Bodies[out.body] then
-		table.insert(issues, "unknown body " .. tostring(out.body)); out.body = catalog.DefaultBody
+-- Cleaned copy + list of problems. Never throws, never returns a broken appearance.
+--   unknown ids, wrong slot, body restrictions, missing fitted variant, conflicts (resolved in menu order),
+--   unknown colourway (-> the item's first), version 1 colour positions (-> stable ids).
+-- entitlement (optional, SERVER): function(itemId, colourwayId) -> boolean. Items it refuses are dropped.
+--   Without it nothing is checked for ownership (the local prototype owns nothing and stores nothing).
+function S.validate(appearance, catalog, entitlement)
+	cat(catalog)
+	local issues = {}
+	if type(appearance) ~= "table" or type(appearance.slots) ~= "table" then
+		return S.new(catalog.DefaultBody, catalog.DefaultSkin), { "not an appearance" }
 	end
-	if not catalog.Skins[out.skin] then
+	local out = { schema = S.VERSION, body = appearance.body, skin = appearance.skin, slots = {}, colors = {} }
+	local body = type(out.body) == "string" and catalog.Bodies[out.body] or nil
+	if not body or body.pending then
+		table.insert(issues, (if body then "body not available yet " else "unknown body ") .. tostring(out.body)); out.body = catalog.DefaultBody
+	end
+	if type(out.skin) ~= "string" or not catalog.Skins[out.skin] then
 		table.insert(issues, "unknown skin " .. tostring(out.skin)); out.skin = catalog.DefaultSkin
 	end
+	local colors = type(appearance.colors) == "table" and appearance.colors or {}
 	for _, s in ipairs(S.Slots) do
 		local id = appearance.slots[s.id]
-		if id then
-			local item = catalog.Items[id]
+		if id ~= nil then
+			local item = type(id) == "string" and catalog.Items[id] or nil
 			if not item or item.slot ~= s.id then
 				table.insert(issues, "dropped " .. tostring(id) .. " (not an item of " .. s.id .. ")")
 			else
-				local ok, why = S.canEquip(out, item)
+				local ok, why = S.canEquip(out, item, catalog)
 				local clash = ok and S.blockedBy(out, item, catalog) or {}
+				local ways = item.colorways or {}
+				local c = colors[s.id]
+				local index
+				if type(c) == "number" then
+					index = math.clamp(math.floor(c), 1, math.max(#ways, 1))
+				elseif type(c) == "string" then
+					index = S.wayIndex(item, c)
+					if not index then
+						table.insert(issues, id .. ": unknown colourway " .. c .. ", using " .. tostring(ways[1] and ways[1].id))
+						index = 1
+					end
+				else
+					index = 1
+				end
+				local wayId = ways[index] and ways[index].id or nil
 				if not ok then
 					table.insert(issues, "dropped " .. id .. " (" .. tostring(why) .. ")")
 				elseif #clash > 0 then
 					table.insert(issues, "dropped " .. id .. " (conflicts with " .. clash[1].id .. ")")
+				elseif entitlement and not entitlement(id, wayId) then
+					table.insert(issues, "dropped " .. id .. " (not owned)")
 				else
 					out.slots[s.id] = id
-					out.colors[s.id] = math.clamp(S.colorOf(appearance, s.id), 1, math.max(item.colorways and #item.colorways or 1, 1))
+					out.colors[s.id] = wayId
 				end
 			end
 		end
 	end
+	for slot in pairs(appearance.slots) do
+		if not S.SlotById[slot] then table.insert(issues, "dropped unknown slot " .. tostring(slot)) end
+	end
 	return out, issues
 end
 
--- set of body regions hidden by the equipped items
+-- change the base body; items without a fitted version for the new body are dropped -> cleaned appearance, issues
+function S.withBody(appearance, bodyId: string, catalog)
+	local b = S.clone(appearance)
+	b.body = bodyId
+	return S.validate(b, catalog)
+end
+
+-- set of body regions hidden by the equipped items (aliases expanded; a fitted variant may carry its own list)
 function S.hidden(appearance, catalog)
 	local set = {}
 	for _, id in pairs(appearance.slots) do
 		local item = catalog.Items[id]
-		if item and item.hides then
-			for _, r in ipairs(item.hides) do set[r] = true end
+		local v = item and S.variant(item, appearance.body, catalog)
+		local hides = (v and v.hides) or (item and item.hides)
+		if hides then
+			for _, r in ipairs(hides) do
+				local alias = S.RegionAlias[r]
+				if alias then
+					for _, x in ipairs(alias) do set[x] = true end
+				else
+					set[r] = true
+				end
+			end
 		end
 	end
 	return set

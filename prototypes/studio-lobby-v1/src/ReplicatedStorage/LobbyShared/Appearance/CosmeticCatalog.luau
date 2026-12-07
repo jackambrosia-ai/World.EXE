@@ -20,6 +20,11 @@
 local C = {}
 
 local rgb = Color3.fromRGB
+-- stable colourway id from its first name ("GRAPHITE" -> "graphite"). The id is frozen from then on: renaming the
+-- display name later must not change it (give the colourway an explicit id before renaming).
+function C.slug(name: string): string
+	return (string.gsub(string.lower(name), "[^%w]+", "_"))
+end
 local function cf(x, y, z, rx, ry, rz)
 	return CFrame.new(x, y, z) * CFrame.Angles(math.rad(rx or 0), math.rad(ry or 0), math.rad(rz or 0))
 end
@@ -69,10 +74,18 @@ local DARK, STEEL = rgb(26, 30, 36), rgb(96, 104, 112)
 
 -------------------------------------------------------------------------------------------------------------- bodies
 -- A body = skeleton, proportions and attachment frames. Class (Light / Medium / Heavy) is NOT stored here.
+-- fit = which fitted variant of a cosmetic the body wears (AppearanceSchema.variant). presentation and frame are
+-- descriptive only. pending = listed in the menu but not selectable until its display mesh exists and is approved.
 C.DefaultBody = "neto_ref"
 C.Bodies = {
+	-- Modular Character Foundation v1 (owner directive 2026-12-06): the two original default characters, Medium frame.
+	-- Rows only: display meshes come from Session 3 and need the owner's approval before any upload.
+	fem_medium = { id = "fem_medium", name = "FEMININE // MEDIUM", presentation = "feminine", frame = "medium", fit = "f", fpBody = "Medium", pending = true,
+		note = "Original WORLD.EXE default character. Local development; display mesh not integrated yet." },
+	masc_medium = { id = "masc_medium", name = "MASCULINE // MEDIUM", presentation = "masculine", frame = "medium", fit = "m", fpBody = "Medium", pending = true,
+		note = "Original WORLD.EXE default character. Local development; display mesh not integrated yet." },
 	neto_ref = {
-		id = "neto_ref", name = "REFERENCE // NETO",
+		id = "neto_ref", name = "REFERENCE // NETO", fit = "neto",
 		note = "Credited reference display (Neto model created by @evanciao). Local prototype only. Not a production WORLD.EXE body.",
 		rig = "NetoRigData", -- R15 joint layout used for attachment frames
 		fpBody = "NetoRef", -- PR #30 FPAnimConfig.Bodies entry with the matching arm proportions
@@ -87,7 +100,7 @@ C.Skins = {
 local CYAN, AMBER, EMBER, VIOLET = rgb(46, 232, 222), rgb(255, 172, 72), rgb(235, 120, 50), rgb(170, 110, 255)
 local function ways(list) -- { {name, primary, accent, fp?} }
 	local out = {}
-	for _, w in ipairs(list) do table.insert(out, { name = w[1], primary = w[2], accent = w[3], fp = w[4] }) end
+	for _, w in ipairs(list) do table.insert(out, { id = C.slug(w[1]), name = w[1], primary = w[2], accent = w[3], fp = w[4] }) end
 	return out
 end
 
@@ -137,7 +150,7 @@ local ITEMS = {
 			P("Head", "Block", 0.5, 0.025, 0.035, cf(0, 0.18, -0.535), "accent", NEON),
 		} },
 	--------------------------------------------------------------------------------------------------------- upper
-	{ id = "upper.sleeves_flare", slot = "upper", name = "SLEEVES // FLARE", temp = true, hides = { "arms_upper", "arms_lower" },
+	{ id = "upper.sleeves_flare", slot = "outerwear", name = "SLEEVES // FLARE", temp = true, hides = { "arms_upper", "arms_lower" },
 		colorways = ways({ { "SIGNAL", rgb(62, 70, 84), CYAN, { sleeve = "light_std" } }, { "FIELD", rgb(96, 104, 84), AMBER, { sleeve = "medium_std" } },
 			{ "EMBER", rgb(104, 86, 70), EMBER, { sleeve = "heavy_std" } } }),
 		fp = { sleeve = "light_std" },
@@ -146,14 +159,14 @@ local ITEMS = {
 			P("LeftLowerArm", "Cylinder", 0.8, 0.36, 0.36, cf(0, 0.02, 0, 0, 0, 90)),
 			P("LeftLowerArm", "Cylinder", 0.07, 0.4, 0.4, cf(0, -0.36, 0, 0, 0, 90), "accent"),
 		}) },
-	{ id = "upper.sleeves_crop", slot = "upper", name = "SLEEVES // CROP", temp = true, hides = { "arms_upper" },
+	{ id = "upper.sleeves_crop", slot = "outerwear", name = "SLEEVES // CROP", temp = true, hides = { "arms_upper" },
 		colorways = ways({ { "SLATE", rgb(70, 74, 82), CYAN }, { "BONE", rgb(200, 196, 184), EMBER } }),
 		fp = { sleeve = "short" },
 		pieces = both({
 			P("LeftUpperArm", "Cylinder", 0.6, 0.42, 0.42, cf(0, 0.07, 0, 0, 0, 90)),
 			P("LeftUpperArm", "Cylinder", 0.06, 0.45, 0.45, cf(0, -0.24, 0, 0, 0, 90), "accent"),
 		}) },
-	{ id = "upper.vest_uplink", slot = "upper", name = "VEST // UPLINK", temp = true, hides = { "torso" },
+	{ id = "upper.vest_uplink", slot = "outerwear", name = "VEST // UPLINK", temp = true, hides = { "torso" },
 		colorways = ways({ { "NAVY", rgb(28, 40, 58), CYAN }, { "OLIVE", rgb(72, 80, 58), AMBER } }),
 		fp = { sleeve = "none" },
 		pieces = join({
@@ -329,9 +342,9 @@ if extra then
 		local function v3(t) return Vector3.new(t[1], t[2], t[3]) end
 		local function c3(t) return if type(t) == "table" then rgb(t[1], t[2], t[3]) else t end
 		for _, src in ipairs(list) do
-			local item = { id = src.id, slot = src.slot, name = src.name, temp = true, hides = src.hides, conflicts = src.conflicts, fp = src.fp, fpNote = src.fpNote, colorways = {}, pieces = {} }
+			local item = { id = src.id, slot = if src.slot == "upper" then "outerwear" else src.slot, name = src.name, temp = true, hides = src.hides, conflicts = src.conflicts, fp = src.fp, fpNote = src.fpNote, colorways = {}, pieces = {} }
 			for _, w in ipairs(src.colorways or {}) do
-				table.insert(item.colorways, { name = w.name, primary = c3(w.primary), accent = c3(w.accent), fp = w.fp })
+				table.insert(item.colorways, { id = w.id or C.slug(w.name), name = w.name, primary = c3(w.primary), accent = c3(w.accent), fp = w.fp })
 			end
 			for _, p in ipairs(src.pieces or {}) do
 				local r = p.rot or { 0, 0, 0 }
@@ -350,8 +363,28 @@ if extra then
 		warn("[Catalog] CosmeticPiecesS3 could not be read: " .. tostring(list))
 	end
 end
+-- Modular Character Foundation v1: default outfit items (data rows; fitted geometry arrives from Session 3)
+local mcf = script.Parent:FindFirstChild("CosmeticDefaultsMCF")
+if mcf then
+	local ok, list = pcall(require, mcf)
+	if ok and type(list) == "table" then
+		for _, it in ipairs(list) do add(it, "MCF") end
+	else
+		warn("[Catalog] CosmeticDefaultsMCF could not be read: " .. tostring(list))
+	end
+end
 for _, list in pairs(C.BySlot) do
 	table.sort(list, function(a, b) return a.name < b.name end)
+end
+-- every colourway has a stable id that is unique inside its item
+for id, item in pairs(C.Items) do
+	local seen = {}
+	for _, w in ipairs(item.colorways or {}) do
+		w.id = w.id or C.slug(w.name or "default")
+		if seen[w.id] then warn("[Catalog] " .. id .. ": colourway id " .. w.id .. " is used twice") end
+		seen[w.id] = true
+	end
+	item.availability = item.availability or (if item.temp then "test" else "default")
 end
 
 return C
