@@ -47,7 +47,12 @@ function B.Start(deps)
 	B.Active = true
 
 	-- DFX.Start() (called by DFXClient) creates CoreRoundFx.DFX; before that DFX has nowhere to put parts
+	-- Facility presentation preset "legacy" (Session 4's A/B switch): the bridge steps aside and the placeholders run,
+	-- exactly as without DFX. Read on every call, so the preset can change during Play.
 	local function ready(): boolean
+		if workspace:GetAttribute("FAC_PresentationPreset") == "legacy" then
+			return false
+		end
 		local root = workspace:FindFirstChild("CoreRoundFx")
 		return root ~= nil and root:FindFirstChild("DFX") ~= nil
 	end

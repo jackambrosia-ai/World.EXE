@@ -10,7 +10,9 @@
 --     through the facility controls, then reset the facility so health pools take the new maximum.
 --   * Scope: structure interaction only. Player damage, recoil, movement, cooldowns and hit volumes are not here.
 --
--- Readers: CCDestruct (health, resistance), CCWeapons (bullet scale), CCKit (structure damage of gadgets / abilities).
+-- Readers: CCWeapons (bullet scale), CCKit (structure damage of gadgets / abilities), and CCDestruct for resistance
+-- (Session 4 file: it must read resistance through T.Breakable() for the resist overrides to act; presets that need
+-- this carry needsDestruct = true and T.List() reports it).
 local ClassKit = require(script.Parent:WaitForChild("ClassKit"))
 
 local T = {}
@@ -43,24 +45,16 @@ T.Presets = {
 		summary = "One use finishes what it now misses by a hair: one detonator opens a weak wall (was 299 of 300), a mine opens the floor under it (was 250 of 260), one Shockwave opens a door (was 144 of 160).",
 		struct = { remote_det = 3.0, mine = 2.2 },
 		resist = { door = { shockwave = 1.35 } },
+		needsDestruct = true,
 	},
-	{
-		id = "tough",
-		label = "C  Tougher structures",
-		summary = "All structure health x1.5. For whole wall and floor bays: breaching takes a second tool or a second use.",
-		hpScale = 1.5,
-	},
-	{
-		id = "soft",
-		label = "D  Softer structures",
-		summary = "All structure health x0.7. Fast, frequent breaching.",
-		hpScale = 0.7,
-	},
+	-- Whole-facility health scale (tougher / softer structures) is NOT a preset here: Session 4 owns it as the
+	-- facility durability presets (CCDestruct.Configure hpScale: Fragile x0.5, Baseline, Sturdy x2). One switch only.
 	{
 		id = "bullets_chip",
-		label = "E  Bullets chip walls",
+		label = "C  Bullets chip walls",
 		summary = "Weak walls take 15 % of bullet damage (baseline: none). Sustained fire can finish a wall; about 100 LMG rounds for a fresh one.",
 		resist = { weak_wall = { bullet = 0.15 } },
+		needsDestruct = true,
 	},
 }
 
@@ -91,7 +85,7 @@ end
 function T.List()
 	local out = {}
 	for _, p in T.Presets do
-		table.insert(out, { id = p.id, label = p.label, summary = p.summary })
+		table.insert(out, { id = p.id, label = p.label, summary = p.summary, needsDestruct = p.needsDestruct == true })
 	end
 	return out
 end

@@ -58,9 +58,11 @@ Bullets, shots to break a fresh structure (magazine size in brackets):
 |---|---|---|---|
 | `baseline` | A Baseline | Nothing | The reference |
 | `near_miss` | B Near-miss fix | Detonator structure multiplier 2.6 → 3.0; mine 2 → 2.2; door resistance to Shockwave 1.2 → 1.35 | One use finishes what it now misses by a hair. Smallest possible change |
-| `tough` | C Tougher structures | All structure health × 1.5 | If whole bays as one pool open too fast |
-| `soft` | D Softer structures | All structure health × 0.7 | If breaching feels rare or slow |
-| `bullets_chip` | E Bullets chip walls | Weak walls take 15 % of bullet damage (was none) | Gives every class a slow way through a wall; about 100 LMG rounds for a fresh one |
+| `bullets_chip` | C Bullets chip walls | Weak walls take 15 % of bullet damage (was none) | Gives every class a slow way through a wall; about 100 LMG rounds for a fresh one |
+
+Tougher or softer structures overall are not presets here. Session 4 owns that switch as the facility durability presets (Fragile × 0.5, Baseline, Sturdy × 2), so there is one control for it.
+
+Resistance changes (the door part of B, and all of C) act only once `CCDestruct` reads resistance through `CombatTuning.Breakable()`. That file is Session 4's; the change is requested. Until it lands, B changes the detonator and mine only and C does nothing.
 
 Each preset is a single switch, so comparisons stay clean. They are not meant to be combined.
 
