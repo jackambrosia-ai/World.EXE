@@ -160,6 +160,17 @@ The contract is in `side-session-notes/.../dfx-interfaces-S4-v2.md` and has been
   - all 17 legacy `Fx.Sound` names run without error.
 - **Group break on screen:** a group broken by the server shows on the client as 4 member breaks.
 
+**After Session 2 accepted v2:**
+- **Untagged containers are now handled.** CCDestruct registers every `DFX_Group` container at `Init()`, tagged or not, so a not-yet-approved group never shows overlapping authored stages.
+  - Its stage folders are snapshotted while all stages are still in Workspace, then hidden.
+  - Test: an untagged test group with `Intact` / `DFX_Damaged` / `DFX_Broken` folders:
+    - its damaged and broken stages were hidden at start;
+    - a 500-point blast did nothing to it;
+    - Verify = 0.
+- **Open items (not built):**
+  - S2's Collapse preview also removes non-group anchors (bay 5 nave vault and roof meshes near D04). A server-driven version would need a separate map hook, not a group.
+  - S2's `Map_SelfState` must be `false` before the server starts, so that no map script moves stage folders before `CCDestruct.Init()`.
+
 ## 10. Evidence
 
 - Videos (game audio): `evidence/video/DFX_01_materials_damage_break.mp4`, `DFX_02_corruption_repair_collapse.mp4`, `DFX_03_impacts_explosions_quality_simcollapse.mp4`.
