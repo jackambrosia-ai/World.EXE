@@ -48,6 +48,7 @@ t1:SetAttribute("DFX_Material", "stone+wood")
 t1:SetAttribute("DFX_Desc", "test wall bay: 3 stone blocks under a wood lintel")
 t1:SetAttribute("DFX_Alt", "test only: the ordinary route is the open lane at x 90")
 t1:SetAttribute("DFX_TestOnly", true)
+t1:SetAttribute("DFX_DamagedMode", "overlay") -- the crack panel sits ON the intact blocks
 t1.Parent = row
 member(part(t1, "Block_L", Vector3.new(4, 8, 1.4), Vector3.new(66, 4, -70), STONE, Enum.Material.Cobblestone))
 member(part(t1, "Block_M", Vector3.new(4, 8, 1.4), Vector3.new(70, 4, -70), STONE:Lerp(Color3.new(1, 1, 1), 0.05), Enum.Material.Cobblestone))
@@ -78,6 +79,47 @@ for i = -1, 1 do
 end
 part(row, "T02_Support_L", Vector3.new(1, 6, 10), Vector3.new(64, 3, -84), Color3.fromRGB(78, 74, 70), Enum.Material.Concrete):SetAttribute("DFX_Anchor", true)
 part(row, "T02_Support_R", Vector3.new(1, 6, 10), Vector3.new(76, 3, -84), Color3.fromRGB(78, 74, 70), Enum.Material.Concrete):SetAttribute("DFX_Anchor", true)
+
+-- T03: an UNTAGGED group in Session 2's layout (Intact / DFX_Damaged / DFX_Broken saved at authored, overlapping values)
+local function slab(parent, name, pos, size, col)
+	return part(parent, name, size, pos, col, Enum.Material.WoodPlanks)
+end
+local t3 = Instance.new("Model")
+t3.Name = "T03_Untagged"
+t3:SetAttribute("DFX_Group", "T03")
+t3:SetAttribute("CC_Kind", "barricade")
+t3:SetAttribute("DFX_Material", "wood")
+t3:SetAttribute("DFX_Alt", "test only")
+t3:SetAttribute("DFX_TestOnly", true)
+for _, f in { "Intact", "DFX_Damaged", "DFX_Broken" } do
+	local fo = Instance.new("Folder")
+	fo.Name = f
+	fo.Parent = t3
+end
+slab(t3.Intact, "Barricade", Vector3.new(90, 1.5, -70), Vector3.new(6, 3, 1), WOOD)
+slab(t3.DFX_Damaged, "Barricade_Dmg", Vector3.new(90, 1.5, -70), Vector3.new(6, 3, 1), WOOD:Lerp(Color3.new(0, 0, 0), 0.25))
+slab(t3.DFX_Broken, "Barricade_Rubble", Vector3.new(90, 0.5, -70), Vector3.new(6, 1, 2), WOOD:Lerp(Color3.new(0, 0, 0), 0.4))
+t3.Parent = row
+
+-- T04: a TAGGED door in Session 2's layout with a REPLACEMENT damaged stage (default mode): at damaged the intact door
+-- hides and the splintered door (own collision, queryable) takes the hits
+local t4 = Instance.new("Model")
+t4.Name = "T04_Door"
+t4:SetAttribute("DFX_Group", "T04")
+t4:SetAttribute("CC_Kind", "door")
+t4:SetAttribute("DFX_Material", "wood")
+t4:SetAttribute("DFX_Alt", "test only: side lane at x 110")
+t4:SetAttribute("DFX_TestOnly", true)
+for _, f in { "Intact", "DFX_Damaged", "DFX_Broken" } do
+	local fo = Instance.new("Folder")
+	fo.Name = f
+	fo.Parent = t4
+end
+member(slab(t4.Intact, "Door", Vector3.new(100, 4, -70), Vector3.new(4, 8, 0.6), WOOD))
+slab(t4.DFX_Damaged, "Door_Splintered_L", Vector3.new(99, 4, -70), Vector3.new(2, 8, 0.6), WOOD:Lerp(Color3.new(0, 0, 0), 0.25))
+slab(t4.DFX_Damaged, "Door_Splintered_R", Vector3.new(101.2, 3, -70), Vector3.new(1.6, 6, 0.6), WOOD:Lerp(Color3.new(0, 0, 0), 0.25))
+slab(t4.DFX_Broken, "Door_Hinge_Stub", Vector3.new(98.3, 4, -70), Vector3.new(0.6, 8, 0.6), WOOD:Lerp(Color3.new(0, 0, 0), 0.4))
+t4.Parent = row
 
 row.Parent = bay
 return "RowE ok"

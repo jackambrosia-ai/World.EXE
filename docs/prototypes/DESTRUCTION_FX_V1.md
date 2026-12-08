@@ -171,6 +171,22 @@ The contract is in `side-session-notes/.../dfx-interfaces-S4-v2.md` and has been
   - S2's Collapse preview also removes non-group anchors (bay 5 nave vault and roof meshes near D04). A server-driven version would need a separate map hook, not a group.
   - S2's `Map_SelfState` must be `false` before the server starts, so that no map script moves stage folders before `CCDestruct.Init()`.
 
+**v2.1, after Session 1's review:**
+- **Fix 1, stage hits:**
+  - A `DFX_Damaged` stage now replaces the intact members by default; `DFX_DamagedMode = "overlay"` keeps them visible.
+  - Direct hits and Box hits on damaged-stage parts count against the group.
+  - Test on T04, a replacement door with 160 HP:
+    - a 90 explosive hit on the intact door leaves 25 HP; the door hides and the splintered halves show with collision;
+    - a 20 hit on a splintered half deals 30 and breaks the group;
+    - after reset, a rampage box over the hidden door hits the stage once (-10);
+    - hits on the broken-stage stub deal 0.
+- **Fix 2, reset during collapse:** reset counter added. Test: Reset 0.7 s into a 3-plank collapse leaves all planks intact 2 s later.
+- **Requests 3 to 5:**
+  - contract text added: `CollapseGroup` is a tool only, and `collapsing` is a state;
+  - an unknown `CC_Kind` logs a warning (seen in the console);
+  - the legacy `cc_break` / `cc_crack` payloads carry `group` and `quiet`.
+- Verify = 0 after every reset.
+
 ## 10. Evidence
 
 - Videos (game audio): `evidence/video/DFX_01_materials_damage_break.mp4`, `DFX_02_corruption_repair_collapse.mp4`, `DFX_03_impacts_explosions_quality_simcollapse.mp4`.

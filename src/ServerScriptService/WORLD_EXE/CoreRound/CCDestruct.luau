@@ -44,6 +44,7 @@ local snap: { [BasePart]: any } = {}
 -- groups (v2): id -> { id, box (container or nil), members = { BasePart }, kind, max, hp, state, folders = { [BasePart]: props } }
 local groups: { [string]: any } = {}
 local groupOfPart: { [BasePart]: any } = {}
+local resetGen = 0 -- fix 2: a pending CollapseGroup sequence stops when Reset() runs
 
 local function dfxOn(): boolean
 	return workspace:GetAttribute("WORLD_EXE_DFX") == true
@@ -154,14 +155,27 @@ local function boxFolders(box: Instance?)
 	return box:FindFirstChild("DFX_Damaged"), box:FindFirstChild("DFX_Broken")
 end
 
+-- damaged-stage part -> its group (fix 1: a direct hit on damaged-stage geometry damages the group)
+local stageOf: { [BasePart]: any } = {}
+
 local function snapBoxFolders(G)
+	if G.folders then
+		for d in G.folders do
+			stageOf[d] = nil
+		end
+	end
 	G.folders = {}
+	G.dmgParts = {}
 	local dF, bF = boxFolders(G.box)
 	for _, f in { dF or false, bF or false } do
 		if f then
 			for _, d in f:GetDescendants() do
 				if d:IsA("BasePart") then
 					G.folders[d] = snapPart(d)
+					if f == dF then
+						stageOf[d] = G
+						table.insert(G.dmgParts, d)
+					end
 				end
 			end
 		end
@@ -170,15 +184,61 @@ local function snapBoxFolders(G)
 	applyFolderT(G.folders, bF, false)
 end
 
+local function newGroup(gid: string, box: Instance?, kind: any, where: string)
+	if typeof(kind) ~= "string" or not B.Resist[kind] then
+		-- fix 4: never fall back silently
+		local msg = string.format("[CCDestruct] group %s: CC_Kind %s missing or unknown on %s; using weak_wall (%d HP)", gid, tostring(kind), where, B.Hp.weak_wall)
+		warn(msg)
+		log({ kind = "dfx_warn", msg = msg, group = gid })
+		kind = "weak_wall"
+	end
+	local mode = box and box:GetAttribute("DFX_DamagedMode")
+	local G = { id = gid, box = box, members = {}, kind = kind, max = B.Hp[kind], state = "intact", overlay = mode == "overlay" }
+	G.hp = G.max
+	groups[gid] = G
+	snapBoxFolders(G)
+	return G
+end
+
+-- state attributes on the container, every member and every damaged-stage part (only for groups with tagged members:
+-- an untagged group must not look breakable to S1's client checks)
 local function mirror(G)
+	if #G.members == 0 then
+		return
+	end
 	local list = table.clone(G.members)
 	if G.box then
 		table.insert(list, G.box)
+	end
+	for _, d in G.dmgParts do
+		table.insert(list, d)
+		d:SetAttribute("CC_Kind", G.kind)
 	end
 	for _, x in list do
 		x:SetAttribute("CC_State", G.state)
 		x:SetAttribute("CC_HpNow", G.hp)
 		x:SetAttribute("CC_Hp", G.max)
+	end
+end
+
+-- hide a member without changing its state attributes (replacement damaged stage; broken)
+local function hideMember(p: BasePart)
+	p.CanCollide = false
+	p.CanQuery = false
+	p.CanTouch = false
+	p.Transparency = 1
+	p.CastShadow = false
+	local s = snap[p]
+	if s then
+		for d in s.desc do
+			if d.Parent then
+				if d:IsA("Decal") or d:IsA("Texture") then
+					d.Transparency = 1
+				else
+					d.Enabled = false
+				end
+			end
+		end
 	end
 end
 
@@ -211,14 +271,7 @@ function D.Init(ctx)
 		if not d:IsA("BasePart") then
 			local gid = d:GetAttribute("DFX_Group")
 			if typeof(gid) == "string" and gid ~= "" and not groups[gid] then
-				local kind = d:GetAttribute("CC_Kind")
-				if typeof(kind) ~= "string" or not B.Resist[kind] then
-					kind = "weak_wall"
-				end
-				local G = { id = gid, box = d, members = {}, kind = kind, max = B.Hp[kind], state = "intact" }
-				G.hp = G.max
-				groups[gid] = G
-				snapBoxFolders(G)
+				newGroup(gid, d, d:GetAttribute("CC_Kind"), d:GetFullName())
 			end
 		end
 	end
@@ -247,14 +300,7 @@ function D.Prepare(p: Instance)
 	if gid then
 		local G = groups[gid]
 		if not G then
-			local kind = (box and box:GetAttribute("CC_Kind")) or p:GetAttribute("CC_Kind")
-			if typeof(kind) ~= "string" or not B.Resist[kind] then
-				kind = "weak_wall"
-			end
-			G = { id = gid, box = box, members = {}, kind = kind, max = B.Hp[kind], state = "intact" }
-			G.hp = G.max
-			groups[gid] = G
-			snapBoxFolders(G)
+			G = newGroup(gid, box, (box and box:GetAttribute("CC_Kind")) or p:GetAttribute("CC_Kind"), (box or p):GetFullName())
 		end
 		if not groupOfPart[p] then
 			groupOfPart[p] = G
@@ -338,8 +384,17 @@ function D.GroupOf(p: Instance?): string?
 	return G and G.id
 end
 
+-- damaged-stage parts of a group with tagged members count as breakable (they resolve to the group)
+local function stageGroup(p: Instance?)
+	local G = p and stageOf[p :: any]
+	if G and #G.members > 0 then
+		return G
+	end
+	return nil
+end
+
 function D.IsBreakable(p: Instance?): boolean
-	return p ~= nil and CollectionService:HasTag(p, TAG)
+	return p ~= nil and (CollectionService:HasTag(p, TAG) or stageGroup(p) ~= nil)
 end
 
 function D.Broken(p: Instance?): boolean
@@ -369,22 +424,9 @@ end
 local function breakPart(p: BasePart, cat: string, by: string?, origin: Vector3?, quiet: boolean?)
 	p:SetAttribute("CC_State", "broken")
 	p:SetAttribute("CC_HpNow", 0)
-	p.CanCollide = false
-	p.CanQuery = false
-	p.CanTouch = false
-	p.Transparency = 1
-	p.CastShadow = false
+	hideMember(p)
 	local s = snap[p]
 	if s then
-		for d in s.desc do
-			if d.Parent then
-				if d:IsA("Decal") or d:IsA("Texture") then
-					d.Transparency = 1
-				else
-					d.Enabled = false
-				end
-			end
-		end
 		local dmgF, brkF = stateFolders(p)
 		applyFolder(p, dmgF, false)
 		applyFolder(p, brkF, true)
@@ -392,20 +434,30 @@ local function breakPart(p: BasePart, cat: string, by: string?, origin: Vector3?
 	if dfxOn() then
 		fire("dfx_state", payload(p, "broken", cat, origin, quiet))
 	else
-		fire("cc_break", { part = p, pos = p.Position, size = p.Size, cf = p.CFrame, color = s and s.part.Color or p.Color, kind = p:GetAttribute("CC_Kind"), cat = cat })
+		-- fix 5: legacy payload carries the group and quiet flag so S1's placeholder plays once per group
+		fire("cc_break", { part = p, pos = p.Position, size = p.Size, cf = p.CFrame, color = s and s.part.Color or p.Color, kind = p:GetAttribute("CC_Kind"), cat = cat, group = groupOfPart[p] and groupOfPart[p].id, quiet = quiet })
 	end
 	log({ kind = "break", part = p.Name, cat = cat, by = by })
 end
 
-local function crackPart(p: BasePart, cat: string, origin: Vector3?, quiet: boolean?)
+-- replaced = true: the group's DFX_Damaged stage REPLACES this member (member hidden; client plays the crack burst only)
+local function crackPart(p: BasePart, cat: string, origin: Vector3?, quiet: boolean?, replaced: boolean?)
 	p:SetAttribute("CC_State", "damaged")
 	applyFolder(p, p:FindFirstChild("DFX_Damaged"), true)
+	if replaced then
+		hideMember(p)
+	end
 	if dfxOn() then
-		fire("dfx_state", payload(p, "damaged", cat, origin, quiet))
+		local e = payload(p, "damaged", cat, origin, quiet)
+		e.replaced = replaced
+		fire("dfx_state", e)
 	else
-		local c0 = snap[p] and snap[p].part.Color or p.Color
-		p.Color = c0:Lerp(Color3.new(0.12, 0.1, 0.1), 0.45)
-		fire("cc_crack", { part = p, pos = p.Position })
+		if not replaced then
+			local c0 = snap[p] and snap[p].part.Color or p.Color
+			p.Color = c0:Lerp(Color3.new(0.12, 0.1, 0.1), 0.45)
+		end
+		local G = groupOfPart[p]
+		fire("cc_crack", { part = p, pos = p.Position, group = G and G.id, quiet = quiet })
 	end
 end
 
@@ -442,9 +494,11 @@ local function damageGroup(G, amount: number, cat: string, by: string?, origin: 
 			G.state = "damaged"
 			local dF = boxFolders(G.box)
 			applyFolderT(G.folders, dF, true)
+			-- default: a DFX_Damaged stage REPLACES the intact members; DFX_DamagedMode = "overlay" keeps them visible
+			local replaced = #G.dmgParts > 0 and not G.overlay
 			for i, m in G.members do
 				if m.Parent then
-					crackPart(m, cat, origin, i > 1)
+					crackPart(m, cat, origin, i > 1, replaced)
 				end
 			end
 		end
@@ -455,6 +509,10 @@ end
 
 -- returns the damage applied (after resistance)
 function D.Damage(p: Instance?, amount: number, cat: string, by: string?, origin: Vector3?): number
+	local SG = stageGroup(p)
+	if SG then
+		return damageGroup(SG, amount, cat, by, origin) -- fix 1: hit on damaged-stage geometry
+	end
 	if not p or not D.IsBreakable(p) or not p:IsA("BasePart") or D.Broken(p) then
 		return 0
 	end
@@ -531,14 +589,22 @@ end
 function D.Box(cf: CFrame, size: Vector3, amount: number, cat: string, by: string?): number
 	local op = OverlapParams.new()
 	op.FilterType = Enum.RaycastFilterType.Include
-	op.FilterDescendantsInstances = CollectionService:GetTagged(TAG)
+	local filter = CollectionService:GetTagged(TAG)
+	for _, G in groups do
+		if #G.members > 0 and G.state == "damaged" then
+			for _, d in G.dmgParts do
+				table.insert(filter, d) -- a replacement damaged stage is what the box can touch now
+			end
+		end
+	end
+	op.FilterDescendantsInstances = filter
 	local n = 0
 	local seen = {} -- (v2) one hit per group
 	for _, p in workspace:GetPartBoundsInBox(cf, size, op) do
-		if not snap[p] and p:IsA("BasePart") then
+		if not snap[p] and not stageOf[p] and p:IsA("BasePart") then
 			D.Prepare(p)
 		end
-		local G = groupOfPart[p]
+		local G = groupOfPart[p] or stageOf[p]
 		if G then
 			if seen[G] then
 				continue
@@ -579,6 +645,7 @@ function D.CollapseGroup(group: string, cat: string?, stagger: number?, origin: 
 		return a.Position.Y > b.Position.Y
 	end)
 	local st = stagger or 0.12
+	local gen = resetGen
 	if dfxOn() and #list > 0 then
 		local parts = {}
 		for _, p in list do
@@ -589,12 +656,15 @@ function D.CollapseGroup(group: string, cat: string?, stagger: number?, origin: 
 	task.spawn(function()
 		task.wait(0.45) -- readable warning before the first piece goes
 		for _, p in list do
+			if gen ~= resetGen then
+				return
+			end
 			if p.Parent and not D.Broken(p) then
 				breakPart(p, cat or "collapse", "collapse", origin)
 			end
 			task.wait(st)
 		end
-		if G and G.state == "broken" then
+		if G and G.state == "broken" and gen == resetGen then
 			local dF, bF = boxFolders(G.box)
 			applyFolderT(G.folders, dF, false)
 			applyFolderT(G.folders, bF, true)
@@ -604,6 +674,7 @@ function D.CollapseGroup(group: string, cat: string?, stagger: number?, origin: 
 end
 
 function D.Reset()
+	resetGen += 1
 	local n = 0
 	for _, p in CollectionService:GetTagged(TAG) do
 		if p:IsA("BasePart") then
