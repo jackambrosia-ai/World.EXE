@@ -1,6 +1,6 @@
 --!nonstrict
 -- DFX (client, Session 4 Destruction FX v1): material-specific destruction presentation, impacts and explosions.
--- PRESENTATION ONLY. Every instance made here lives in Workspace.DFX_Client, is anchored, CanCollide / CanQuery /
+-- PRESENTATION ONLY. Every instance made here lives in Fx.Folder().DFX (Workspace.CoreRoundFx.DFX), is anchored, CanCollide / CanQuery /
 -- CanTouch = false and never replicates. Server state and collision belong to CCDestruct.
 --
 -- Styles:  physical   - material debris (stone, concrete, wood, glass, metal), dust, sparks, remnant edges
@@ -16,7 +16,43 @@ local Sfx = require(script.Parent:WaitForChild("Sfx"))
 local DFX = {}
 DFX.QualityName = "High"
 DFX.Q = P.Quality.High
-DFX.Shake = function(_amt: number) end -- set by the client runner (routes to the combat camera shake)
+-- v2 (S1 change 3): DFX never moves the camera. It REQUESTS shake; S1's single capped camera system decides.
+local shakeFns: { (number, Vector3?) -> () } = {}
+function DFX.OnShake(fn: (number, Vector3?) -> ()): () -> ()
+	table.insert(shakeFns, fn)
+	return function()
+		local i = table.find(shakeFns, fn)
+		if i then
+			table.remove(shakeFns, i)
+		end
+	end
+end
+DFX.Shake = function(amt: number, pos: Vector3?)
+	if amt <= 0 then
+		return
+	end
+	amt = math.min(amt, P.ShakeCap)
+	for _, fn in shakeFns do
+		task.spawn(fn, amt, pos)
+	end
+end
+-- v2 (S1 change 5): one quality source. DFX.Quality() / QualityTier() / QualityChanged + LocalPlayer attribute DFX_Quality
+local qualityEvent = Instance.new("BindableEvent")
+DFX.QualityChanged = qualityEvent.Event
+function DFX.Quality(): string
+	return DFX.QualityName
+end
+function DFX.QualityTier(): string
+	return if DFX.QualityName == "High" or DFX.QualityName == "Medium" then "high" else "low"
+end
+local FxMod: any = nil
+local function fxm(): any
+	if FxMod == nil then
+		local m = script.Parent.Parent:FindFirstChild("Fx")
+		FxMod = if m then require(m :: ModuleScript) else false
+	end
+	return FxMod
+end
 
 local GRAV = 92 -- studs/s^2 for cosmetic debris (reads heavier than real scale at this stud size)
 local folder: Folder
@@ -461,7 +497,9 @@ local function presentDamaged(e)
 	if prof.sparks then
 		emit("spark_" .. e.mat, prof.sparks.n * 0.3, ip, nil, sparkSetup(prof.sparks.color, prof.sparks.life, prof.sparks.speed))
 	end
-	Sfx.Play(prof.snd.damaged, e.pos, { volume = 0.8 })
+	if not e.quiet then
+		Sfx.Play(prof.snd.damaged, e.pos, { volume = 0.8 })
+	end
 end
 
 ---------------------------------------------------------------------------------------------------------- broken: physical
@@ -703,7 +741,9 @@ local function presentBrokenPhysical(e, s: PartFx, noRemnants: boolean?)
 	if not noRemnants then
 		buildRemnants(e, s, prof)
 	end
-	Sfx.Play(prof.snd.broken, e.pos)
+	if not e.quiet then
+		Sfx.Play(prof.snd.broken, e.pos)
+	end
 end
 
 ---------------------------------------------------------------------------------------------------------- broken: corruption
@@ -953,6 +993,9 @@ function DFX.OnState(e)
 	stats.events += 1
 	local p: BasePart = e.part
 	if e.state == "damaged" then
+		if p then
+			pf(p).damaged = true
+		end
 		presentDamaged(e)
 	elseif e.state == "broken" and p then
 		local s = pf(p)
@@ -1021,12 +1064,45 @@ end
 
 ---------------------------------------------------------------------------------------------------------- impacts / explosions
 local holes: { BasePart } = {}
-function DFX.Impact(pos: Vector3, normal: Vector3, hitPart: BasePart?, _weapon: string?)
+-- v2 (S1 change 2): opts = { own: boolean?, kind: "world"|"body"|"head"|"muzzle_blocked", material: string? }
+function DFX.Impact(pos: Vector3, normal: Vector3?, hitPart: BasePart?, _weapon: string?, opts: any?)
+	local o = opts or {}
+	local kind = o.kind or "world"
+	if kind == "body" or kind == "head" then
+		return -- characters: no surface mark or chips; hit sounds belong to hit_confirm
+	end
+	local cam = workspace.CurrentCamera
+	if not normal then
+		local back = if cam then (cam.CFrame.Position - pos) else Vector3.new(0, 1, 0)
+		normal = if back.Magnitude > 1e-3 then back.Unit else Vector3.new(0, 1, 0)
+	end
+	local n: Vector3 = normal :: Vector3
+	if not hitPart and not o.material then
+		local hit = workspace:Raycast(pos + n * 0.5, -n * 1.5, rp)
+		if hit then
+			hitPart = hit.Instance :: BasePart
+			n = hit.Normal
+			pos = hit.Position
+		end
+	end
 	local mat = "stone"
-	if hitPart then
+	if typeof(o.material) == "string" and P.Materials[o.material] then
+		mat = o.material
+	elseif hitPart then
 		mat = hitPart:GetAttribute("DFX_Material") or P.FromEnum(hitPart.Material)
+		mat = string.split(mat, "+")[1]
 	end
 	local prof = P.Materials[mat] or P.Materials.stone
+	local vol = if o.own == false then 0.45 else 0.7
+	if kind == "muzzle_blocked" then
+		if prof.dust then
+			local d = prof.dust
+			emit("dust_" .. mat, 2, pos, n, dustSetup(d.color, d.size * 0.25, d.life * 0.4, d.alpha, d.drift))
+		end
+		Sfx.Play(prof.snd.hit, pos, { volume = vol * 0.6 })
+		return
+	end
+	normal = n
 	-- bullet mark (pooled, max 40)
 	if DFX.Q.cracks then
 		local h = newPart(Enum.PartType.Cylinder)
@@ -1057,7 +1133,48 @@ function DFX.Impact(pos: Vector3, normal: Vector3, hitPart: BasePart?, _weapon: 
 		q.Size = if prof.fine.splinter then Vector3.new(r * 0.5, r * 0.5, r * 4) else Vector3.one * r
 		spawnPiece(q, pos + normal * 0.1, (normal + Vector3.new(math.random() - 0.5, math.random(), math.random() - 0.5)).Unit * 18, 0.8, 0.2, 14, nil, nil)
 	end
-	Sfx.Play(prof.snd.hit, pos, { volume = 0.7 })
+	Sfx.Play(prof.snd.hit, pos, { volume = vol })
+end
+
+-- v2 (S1 change 4): entry points for S1's destruct_break / destruct_crack hooks.
+-- info = { part, pos, cf, size, color, kind (CC_Kind), cat, material (Enum.Material or name) }. Idempotent: if the server
+-- already sent dfx_state for this part, the call does nothing.
+local function fromInfo(info: any, state: string)
+	local p: BasePart? = info.part
+	local matName = (p and p:GetAttribute("DFX_Material")) or nil
+	if typeof(matName) ~= "string" then
+		local m = info.material
+		matName = if typeof(m) == "EnumItem" then P.FromEnum(m) elseif typeof(m) == "string" and P.Materials[m] then m else "concrete"
+	end
+	matName = string.split(matName, "+")[1]
+	return {
+		part = p,
+		state = state,
+		pos = info.pos or (p and p.Position),
+		cf = info.cf or (p and p.CFrame),
+		size = info.size or (p and p.Size),
+		color = info.color or (p and p.Color),
+		material = if typeof(info.material) == "EnumItem" then info.material elseif p then p.Material else Enum.Material.Concrete,
+		mat = matName,
+		style = (p and p:GetAttribute("DFX_Style")) or "physical",
+		kind = info.kind,
+		cat = info.cat,
+		quiet = info.quiet,
+	}
+end
+function DFX.Break(info: any)
+	local p = info and info.part
+	if not p or (parts[p] and parts[p].broken) then
+		return
+	end
+	DFX.OnState(fromInfo(info, "broken"))
+end
+function DFX.Crack(info: any)
+	local p = info and info.part
+	if not p or (parts[p] and (parts[p].damaged or parts[p].broken)) then
+		return
+	end
+	DFX.OnState(fromInfo(info, "damaged"))
 end
 
 local scorches: { BasePart } = {}
@@ -1163,7 +1280,7 @@ function DFX.Explosion(pos: Vector3, radius: number, kind: string?)
 		local d = (cam.CFrame.Position - pos).Magnitude
 		local k = math.clamp(1 - d / (radius * 3), 0, 1)
 		if k > 0 then
-			DFX.Shake(math.min(P.ShakeCap, 0.5 * k) * DFX.Q.shake)
+			DFX.Shake(math.min(P.ShakeCap, 0.5 * k) * DFX.Q.shake, pos) -- a request only (OnShake listeners)
 		end
 		local id = if kind == "rpg" then "exp_rpg" elseif kind == "mine" then "exp_mine" else "exp_grenade"
 		if d > 160 then
@@ -1190,6 +1307,11 @@ function DFX.SetQuality(name: string)
 	if lp then
 		lp:SetAttribute("DFX_Quality", name)
 	end
+	local F = fxm()
+	if F then
+		F.Reduced = (name == "Low" or name == "Minimal") -- the old Reduced Effects switch follows the one source
+	end
+	qualityEvent:Fire(name)
 	return true
 end
 
@@ -1198,11 +1320,23 @@ function DFX.Counts()
 end
 
 function DFX.Start()
-	folder = workspace:FindFirstChild("DFX_Client") :: Folder?
+	-- v2 (S1 change 6): every DFX part lives under Fx.Folder() (workspace.CoreRoundFx), which S1's raycasts exclude
+	local F = fxm()
+	local root: Instance? = F and F.Folder and F.Folder()
+	if not root then
+		root = workspace:FindFirstChild("CoreRoundFx")
+		if not root then
+			local f = Instance.new("Folder")
+			f.Name = "CoreRoundFx" -- Fx.Start() adopts this folder by name
+			f.Parent = workspace
+			root = f
+		end
+	end
+	folder = (root :: Instance):FindFirstChild("DFX") :: Folder?
 	if not folder then
 		folder = Instance.new("Folder")
-		folder.Name = "DFX_Client"
-		folder.Parent = workspace
+		folder.Name = "DFX"
+		folder.Parent = root
 	end
 	emitHost = Instance.new("Part")
 	emitHost.Name = "DFX_EmitHost"

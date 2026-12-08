@@ -47,6 +47,12 @@ bf.OnInvoke = function(op, a, b, c, d, e)
 		return D.Reset()
 	elseif op == "Verify" then
 		return D.Verify()
+	elseif op == "Groups" then
+		return D.Groups()
+	elseif op == "Area" then
+		return D.Area(a, b, c, d or "explosive", "test")
+	elseif op == "Box" then
+		return D.Box(a, b, c, d or "rampage", "test")
 	elseif op == "Stats" then
 		return D.Stats()
 	elseif op == "ServerBenchStart" then

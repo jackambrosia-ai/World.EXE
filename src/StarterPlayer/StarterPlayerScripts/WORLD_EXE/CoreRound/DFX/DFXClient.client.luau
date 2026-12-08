@@ -25,14 +25,12 @@ local okC, C = false, nil
 if ccMod then
 	okC, C = pcall(require, ccMod)
 end
-DFX.Shake = function(a: number)
-	if a <= 0 then
-		return
-	end
+-- TEST BRIDGE in Session 4's place only: at integration S1's CombatFx bridge owns this connection.
+DFX.OnShake(function(a: number)
 	if okC and C and C.Shake then
 		C.Shake(math.min(a, P.ShakeCap))
 	end
-end
+end)
 
 -- status label (prototype: makes recordings self-describing)
 local gui = Instance.new("ScreenGui")
