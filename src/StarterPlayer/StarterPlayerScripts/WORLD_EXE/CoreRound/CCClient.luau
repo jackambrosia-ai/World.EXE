@@ -14,6 +14,11 @@ local ContextActionService = game:GetService("ContextActionService")
 local CoreRound = game:GetService("ReplicatedStorage"):WaitForChild("WORLD_EXE"):WaitForChild("CoreRound")
 local ClassKit = require(CoreRound:WaitForChild("ClassKit"))
 local CoreConfig = require(CoreRound:WaitForChild("CoreConfig"))
+-- Combat Polish v1: every effect / sound goes through CombatFx hooks (Session 4 overrides them); the HUD is CombatHud
+local CombatFx = require(script.Parent:WaitForChild("CombatFx"))
+local CombatFxDefault = require(script.Parent:WaitForChild("CombatFxDefault"))
+local HUD = require(script.Parent:WaitForChild("CombatHud"))
+local emit = CombatFx.Emit
 
 local player = Players.LocalPlayer
 local C = {}
@@ -161,62 +166,10 @@ local function recoilClear()
 end
 
 ---------------------------------------------------------------------------------------------------------- HUD
-local gui, hp, hpText, ammoText, nameText, specBox, gBoxes, status, hitMark, cross, feed, hurtFlash, reloadBar
-local function mk(class, props, parent)
-	local i = Instance.new(class)
-	for k, v in props do
-		i[k] = v
-	end
-	i.Parent = parent
-	return i
-end
-
-local function box(name, x)
-	local f = mk("Frame", { Name = name, Size = UDim2.fromOffset(118, 46), Position = UDim2.new(0.5, x, 1, -64), BackgroundColor3 = Color3.fromRGB(14, 18, 24), BackgroundTransparency = 0.25, BorderSizePixel = 0 }, gui)
-	local fill = mk("Frame", { Name = "Fill", Size = UDim2.fromScale(0, 1), BackgroundColor3 = Color3.fromRGB(70, 90, 110), BackgroundTransparency = 0.4, BorderSizePixel = 0 }, f)
-	local key = mk("TextLabel", { Name = "Key", Size = UDim2.fromOffset(20, 16), Position = UDim2.fromOffset(4, 2), BackgroundTransparency = 1, TextColor3 = Color3.fromRGB(255, 220, 140), Font = Enum.Font.GothamBold, TextSize = 12, Text = "" }, f)
-	local label = mk("TextLabel", { Name = "Label", Size = UDim2.new(1, -8, 0, 18), Position = UDim2.fromOffset(4, 4), BackgroundTransparency = 1, TextColor3 = Color3.new(1, 1, 1), Font = Enum.Font.GothamBold, TextSize = 12, TextXAlignment = Enum.TextXAlignment.Right, Text = "" }, f)
-	local sub = mk("TextLabel", { Name = "Sub", Size = UDim2.new(1, -8, 0, 18), Position = UDim2.fromOffset(4, 24), BackgroundTransparency = 1, TextColor3 = Color3.fromRGB(190, 220, 235), Font = Enum.Font.Code, TextSize = 13, TextXAlignment = Enum.TextXAlignment.Right, Text = "" }, f)
-	return { frame = f, fill = fill, key = key, label = label, sub = sub }
-end
-
-local function buildHud()
-	gui = mk("ScreenGui", { Name = "CC_Hud", ResetOnSpawn = false, IgnoreGuiInset = true, DisplayOrder = 5 }, player:WaitForChild("PlayerGui"))
-	local hpFrame = mk("Frame", { Size = UDim2.fromOffset(260, 16), Position = UDim2.new(0.5, -400, 1, -46), BackgroundColor3 = Color3.fromRGB(14, 18, 24), BackgroundTransparency = 0.2, BorderSizePixel = 0 }, gui)
-	hp = mk("Frame", { Size = UDim2.fromScale(1, 1), BackgroundColor3 = Color3.fromRGB(235, 235, 235), BorderSizePixel = 0 }, hpFrame)
-	hpText = mk("TextLabel", { Size = UDim2.new(1, 0, 0, 18), Position = UDim2.fromOffset(0, -20), BackgroundTransparency = 1, TextColor3 = Color3.new(1, 1, 1), Font = Enum.Font.GothamBold, TextSize = 14, TextXAlignment = Enum.TextXAlignment.Left, Text = "" }, hpFrame)
-	nameText = mk("TextLabel", { Size = UDim2.fromOffset(260, 18), Position = UDim2.new(0.5, -400, 1, -86), BackgroundTransparency = 1, TextColor3 = Color3.fromRGB(150, 220, 255), Font = Enum.Font.GothamBold, TextSize = 13, TextXAlignment = Enum.TextXAlignment.Left, Text = "" }, gui)
-	ammoText = mk("TextLabel", { Size = UDim2.fromOffset(160, 40), Position = UDim2.new(0.5, 240, 1, -70), BackgroundTransparency = 1, TextColor3 = Color3.new(1, 1, 1), Font = Enum.Font.GothamBlack, TextSize = 30, TextXAlignment = Enum.TextXAlignment.Right, Text = "" }, gui)
-	reloadBar = mk("Frame", { Size = UDim2.fromOffset(0, 4), Position = UDim2.new(0.5, 240, 1, -26), BackgroundColor3 = Color3.fromRGB(255, 220, 140), BorderSizePixel = 0 }, gui)
-	specBox = box("Spec", -126)
-	gBoxes = { box("G1", -2), box("G2", 122) }
-	specBox.key.Text = "Q"
-	gBoxes[1].key.Text = "E"
-	gBoxes[2].key.Text = "F"
-	status = mk("TextLabel", { Size = UDim2.fromOffset(420, 30), Position = UDim2.new(0.5, -210, 0.62, 0), BackgroundTransparency = 1, TextColor3 = Color3.fromRGB(255, 230, 90), Font = Enum.Font.GothamBlack, TextSize = 22, TextStrokeTransparency = 0.4, Text = "" }, gui)
-	cross = mk("Frame", { Size = UDim2.fromOffset(4, 4), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), BackgroundColor3 = Color3.new(1, 1, 1), BorderSizePixel = 0 }, gui)
-	cross:SetAttribute("Gap", 8)
-	for i, v in { Vector2.new(0, -1), Vector2.new(0, 1), Vector2.new(-1, 0), Vector2.new(1, 0) } do
-		mk("Frame", { Name = "T" .. i, Size = if v.X == 0 then UDim2.fromOffset(2, 7) else UDim2.fromOffset(7, 2), AnchorPoint = Vector2.new(0.5, 0.5), BackgroundColor3 = Color3.new(1, 1, 1), BorderSizePixel = 0 }, cross):SetAttribute("Dir", v)
-	end
-	hitMark = mk("TextLabel", { Size = UDim2.fromOffset(120, 40), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 0, 0.5, -34), BackgroundTransparency = 1, TextColor3 = Color3.new(1, 1, 1), Font = Enum.Font.GothamBlack, TextSize = 20, TextStrokeTransparency = 0.3, TextTransparency = 1, Text = "" }, gui)
-	feed = mk("TextLabel", { Size = UDim2.fromOffset(360, 80), Position = UDim2.new(1, -370, 0, 240), BackgroundTransparency = 1, TextColor3 = Color3.new(1, 1, 1), Font = Enum.Font.Code, TextSize = 13, TextXAlignment = Enum.TextXAlignment.Right, TextYAlignment = Enum.TextYAlignment.Top, Text = "" }, gui)
-	hurtFlash = mk("Frame", { Size = UDim2.fromScale(1, 1), BackgroundColor3 = Color3.fromRGB(200, 20, 20), BackgroundTransparency = 1, BorderSizePixel = 0, ZIndex = 0 }, gui)
-end
-
-local hitT, hitColor = -10, Color3.new(1, 1, 1)
-local function showHit(text: string, color: Color3)
-	hitMark.Text = text
-	hitColor = color
-	hitT = os.clock()
-end
-local feedLines = {}
-local function addFeed(s: string)
-	table.insert(feedLines, 1, s)
-	while #feedLines > 5 do
-		table.remove(feedLines)
-	end
-	feed.Text = table.concat(feedLines, "\n")
+-- Combat Polish v1: the HUD moved to CombatHud (HUD.Update / Hit / Hurt / Feed / Banner). Highlights (reveals, disrupted
+-- outlines) are parented to HUD.WorldGui().
+local function showHit(kind: string, dmg: number?, target: any)
+	HUD.Hit(kind, dmg, target)
 end
 
 ---------------------------------------------------------------------------------------------------------- weapon
@@ -251,15 +204,6 @@ end
 local tracerParams = RaycastParams.new()
 tracerParams.FilterType = Enum.RaycastFilterType.Exclude
 
-local function tracer(from: Vector3, to: Vector3, color: Color3, width: number)
-	local dist = (to - from).Magnitude
-	if dist < 0.5 then
-		return
-	end
-	local mid = (from + to) / 2
-	Fx.Play(Enum.PartType.Block, CFrame.lookAt(mid, to), color, Vector3.new(width, width, dist), Vector3.new(width * 0.3, width * 0.3, dist), 0.07, 0.2, 1)
-end
-
 local function tryFire()
 	local def = weaponDef()
 	local c, hum = char()
@@ -273,7 +217,7 @@ local function tryFire()
 	local _, noWeapon = disrupted()
 	if noWeapon then
 		if t - lastLocalFire > 0.4 then
-			Fx.Sound("deny")
+			emit("ability_deny", { id = def.id, why = "disrupted" })
 			lastLocalFire = t
 		end
 		return
@@ -284,7 +228,7 @@ local function tryFire()
 	end
 	if predAmmo <= 0 then
 		if t - lastLocalFire > 0.3 then
-			Fx.Sound("empty")
+			emit("weapon_dry", { weapon = def.id })
 			lastLocalFire = t
 			d.send("cc_reload", {})
 		end
@@ -310,12 +254,14 @@ local function tryFire()
 	-- Use the first-person proxy's barrel tip instead, with a flash and tracer scaled to the proxy (presentation only).
 	local fpMuzzle = VM and VM.Muzzle and VM.Muzzle()
 	local m = fpMuzzle or muzzle()
-	if m then
-		local k = if fpMuzzle then 0.18 else 1
-		tracer(m, to, def.fx.tracer, if fpMuzzle then 0.05 else 0.12)
-		Fx.Play(Enum.PartType.Ball, CFrame.new(m), Color3.fromRGB(255, 230, 160), Vector3.one * 0.6 * def.fx.flash * k, Vector3.one * 1.2 * def.fx.flash * k, 0.05, 0.1, 1)
+	emit("weapon_fire", { weapon = def.id, own = true, fp = fpMuzzle ~= nil, muzzle = m, to = to, ads = ads, shot = patIndex, model = c })
+	if hit then
+		-- own shots: the impact is presented at the predicted point (it carries the surface material and normal); the
+		-- server's cc_shot echo is used for other players' shots only
+		local hm = hit.Instance:FindFirstAncestorOfClass("Model")
+		local body = hm ~= nil and (hm:GetAttribute("CR_Dummy") == true or hm:FindFirstChildOfClass("Humanoid") ~= nil)
+		emit("weapon_impact", { weapon = def.id, own = true, pos = hit.Position, normal = hit.Normal, material = hit.Material, instance = hit.Instance, kind = if body then "body" else "world" })
 	end
-	Fx.Sound("throw", nil, def.fx.sound / 1.7)
 end
 
 local function setAds(on: boolean)
@@ -324,6 +270,10 @@ local function setAds(on: boolean)
 	end
 	ads = on
 	d.send("cc_ads", { on = on })
+	local def = weaponDef()
+	if def then
+		emit("weapon_ads", { weapon = def.id, on = on })
+	end
 end
 
 ---------------------------------------------------------------------------------------------------------- abilities
@@ -347,7 +297,7 @@ function C.Ability(): string
 	end
 	local dis = disrupted()
 	if dis then
-		Fx.Sound("deny")
+		emit("ability_deny", { id = kit.spec, why = "disrupted" })
 		return "disrupted"
 	end
 	local c, hum, root = char()
@@ -360,7 +310,7 @@ function C.Ability(): string
 	flat = if flat.Magnitude > 0.1 then flat.Unit else Vector3.new(0, 0, -1)
 	if kit.spec == "shockwave" then
 		if now() < (player:GetAttribute("CC_SpecReadyAt") or 0) then
-			Fx.Sound("deny")
+			emit("ability_deny", { id = kit.spec, why = "cooldown" })
 			return "cooldown"
 		end
 		specSeq += 1
@@ -382,7 +332,7 @@ function C.Ability(): string
 			return "slam"
 		end
 		if state ~= "" or now() < (player:GetAttribute("CC_SpecReadyAt") or 0) then
-			Fx.Sound("deny")
+			emit("ability_deny", { id = kit.spec, why = "cooldown" })
 			return "cooldown"
 		end
 		local h = groundHeight()
@@ -395,7 +345,7 @@ function C.Ability(): string
 			VM.Present("ability", "slam")
 			return "slam"
 		elseif airborne then
-			Fx.Sound("deny")
+			emit("ability_deny", { id = kit.spec, why = "too_low" })
 			return "too_low"
 		end
 		specSeq += 1
@@ -430,7 +380,7 @@ function C.Gadget(slot: number, down: boolean)
 	gDown[slot] = nil
 	local dis = disrupted()
 	if dis then
-		Fx.Sound("deny")
+		emit("ability_deny", { id = id, why = "disrupted" })
 		return true
 	end
 	specSeq += 1
@@ -452,6 +402,8 @@ function C.Gadget(slot: number, down: boolean)
 	d.send("cc_gadget", { slot = slot, n = specSeq, origin = origin, dir = dir, hold = hold })
 	if usable then
 		VM.Present("gadget", if id == "remote_det" and hold then "remote_det_hold" else id)
+	else
+		emit("ability_deny", { id = id, why = "not_ready" })
 	end
 	return true
 end
@@ -482,7 +434,7 @@ local function padCheck()
 				end
 				Movement.Impulse(h + Vector3.new(0, J.LaunchUp, 0), 0.8, "jump_pad")
 				d.send("cc_pad_use", { id = p:GetAttribute("CC_Id") })
-				Fx.Sound("pad")
+				emit("jump_pad_launch", { pos = p.Position, model = c, own = true })
 				return
 			end
 		end
@@ -502,7 +454,7 @@ local function reveal(models, untilT)
 				hl.OutlineColor = Color3.fromRGB(255, 70, 70)
 				hl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
 				hl.Adornee = m
-				hl.Parent = gui
+				hl.Parent = HUD.WorldGui()
 				r = { hl = hl, untilT = untilT }
 				reveals[m] = r
 			end
@@ -514,84 +466,77 @@ end
 local statusHl = {} -- model -> Highlight (disrupted characters, everyone sees)
 
 ---------------------------------------------------------------------------------------------------------- effects
-local debrisLive = 0
+-- Server events -> HUD calls + CombatFx hooks. No effect or sound is drawn here (CombatFxDefault / Session 4 do that).
+local function nearMe(pos: Vector3, dist: number): boolean
+	local _, _, root = char()
+	return root ~= nil and (root.Position - pos).Magnitude < dist
+end
+local function displayName(m): string
+	if m == nil then
+		return "?"
+	end
+	if m == player.Character then
+		return "YOU"
+	end
+	-- never print an account name: other players show as OPERATOR; dummies keep their yard names
+	if Players:GetPlayerFromCharacter(m) then
+		return "OPERATOR"
+	end
+	return m.Name
+end
+
 local function onEvent(kind: string, e)
 	if kind == "cc_shot" then
-		if e.model ~= player.Character then
-			local def = ClassKit.Weapons[e.weapon]
-			tracer(e.from, e.to, def and def.fx.tracer or Color3.new(1, 1, 1), 0.1)
-			Fx.Sound("throw", e.from, (def and def.fx.sound or 3) / 1.7)
+		local own = e.model == player.Character
+		if not own then
+			emit("weapon_fire", { weapon = e.weapon, own = false, fp = false, muzzle = e.from, to = e.to, ads = false, shot = 0, model = e.model })
 		end
-		if e.kind == "world" or e.kind == "muzzle_blocked" then
-			Fx.Play(Enum.PartType.Ball, CFrame.new(e.to), Color3.fromRGB(255, 240, 200), Vector3.one * 0.3, Vector3.one * 0.8, 0.12, 0.2, 1)
+		if not own then
+			emit("weapon_impact", { weapon = e.weapon, own = false, pos = e.to, kind = e.kind })
 		end
 	elseif kind == "cc_hit" then
 		if C.LabHook then
 			C.LabHook("hit", e)
 		end
 		if e.stun then
-			showHit(if e.applied then "DISRUPTED" else "RESISTED", Color3.fromRGB(190, 120, 255))
-			Fx.Sound("zap")
+			showHit(if e.applied then "stun" else "resist")
+			if e.applied then
+				emit("hit_stun", { target = e.target })
+			else
+				emit("hit_blocked", { why = "resisted" })
+			end
 		elseif e.immune then
-			showHit("IMMUNE", Color3.fromRGB(190, 120, 255))
-		elseif e.kill then
-			showHit("ELIMINATED " .. tostring(e.dmg), Color3.fromRGB(255, 70, 60))
-			Fx.Sound("kill")
+			showHit("immune")
+			emit("hit_blocked", { why = "immune" })
 		else
-			showHit((if e.head then "HEAD " else "") .. tostring(e.dmg), if e.head then Color3.fromRGB(255, 210, 60) else Color3.new(1, 1, 1))
-			Fx.Sound(if e.head then "hit_head" else "hit_body")
+			showHit(if e.kill then "kill" elseif e.head then "head" else "body", e.dmg, e.target)
+			emit("hit_confirm", { dmg = e.dmg, head = e.head == true, kill = e.kill == true, target = e.target, cause = e.cause })
 		end
 	elseif kind == "cc_hurt" then
-		hurtFlash.BackgroundTransparency = 0.72
+		HUD.Hurt(e.dmg or 0, e.from)
+		emit("hurt", { dmg = e.dmg, from = e.from, cause = e.cause })
 	elseif kind == "cc_kill" then
-		local by = e.by and e.by.Name or "?"
-		local v = e.victim and e.victim.Name or "?"
-		if e.by == player.Character then
-			by = "YOU"
-		end
-		if e.victim == player.Character then
-			v = "YOU"
-		end
-		addFeed(string.format("%s  [%s]  %s", by, string.upper(tostring(e.cause)), v))
+		HUD.Feed(displayName(e.by), tostring(e.cause), displayName(e.victim))
+		emit("kill", { victim = e.victim, by = e.by, cause = e.cause, own = e.by == player.Character, ownDeath = e.victim == player.Character })
 	elseif kind == "cc_knock" then
 		Movement.Impulse(e.v, 0.6, "knock_" .. tostring(e.cause))
 	elseif kind == "cc_boom" then
-		local col = Color3.fromRGB(255, 160, 60)
-		Fx.Play(Enum.PartType.Ball, CFrame.new(e.pos), col, Vector3.one * 2, Vector3.one * e.radius * 2, 0.35, 0.25, 1)
-		Fx.Burst(e.pos, Color3.fromRGB(255, 220, 120), 4)
-		Fx.Sound(if e.radius >= 12 then "boom" else "boom_small", e.pos)
-		local _, _, root = char()
-		if root and not Fx.Reduced and (root.Position - e.pos).Magnitude < e.radius * 2.5 then
-			C.Shake(0.6)
-		end
+		emit("explosion", { pos = e.pos, radius = e.radius, cause = e.cause, near = nearMe(e.pos, e.radius * 2.5) })
 	elseif kind == "cc_break" then
-		if not Fx.Reduced or debrisLive < 10 then
-			local B = ClassKit.Breakable
-			local n = math.min(if Fx.Reduced then 3 else B.DebrisPerBreak, B.DebrisBudget - debrisLive)
-			for _ = 1, n do
-				local cf = e.cf * CFrame.new((math.random() - 0.5) * e.size.X, (math.random() - 0.5) * e.size.Y, (math.random() - 0.5) * e.size.Z)
-				local vel = Vector3.new(math.random() - 0.5, math.random() * 0.8, math.random() - 0.5) * 30
-				local s = Vector3.new(0.6 + math.random() * 1.2, 0.5 + math.random(), 0.4 + math.random() * 0.6)
-				Fx.Play(Enum.PartType.Block, cf, e.color, s, s * 0.6, B.DebrisSeconds * 0.3, 0, 1, Enum.Material.Concrete, vel)
-				debrisLive += 1
-				task.delay(B.DebrisSeconds * 0.3, function()
-					debrisLive -= 1
-				end)
-			end
-		end
-		Fx.Burst(e.pos, Color3.fromRGB(200, 190, 170), 3)
-		Fx.Sound("block", e.pos, 0.6)
+		local part = e.part
+		emit("destruct_break", { part = part, pos = e.pos, cf = e.cf, size = e.size, color = e.color, kind = e.kind, cat = e.cat, material = typeof(part) == "Instance" and part:IsA("BasePart") and part.Material or nil })
 	elseif kind == "cc_crack" then
-		Fx.Burst(e.pos, Color3.fromRGB(150, 140, 130), 1.5)
+		local part = e.part
+		emit("destruct_crack", { part = part, pos = e.pos, material = typeof(part) == "Instance" and part:IsA("BasePart") and part.Material or nil })
 	elseif kind == "cc_reveal" then
 		reveal(e.models, e.untilT)
 	elseif kind == "cc_scanned" then
 		C.Banner("SCANNED - YOU ARE REVEALED", Color3.fromRGB(255, 90, 90), 1.6)
-		Fx.Sound("pulse")
+		emit("scanned", {})
 	elseif kind == "cc_status" then
 		if e.kind == "disrupted" then
 			C.Banner("DISRUPTED", Color3.fromRGB(190, 120, 255), e.untilT - now())
-			Fx.Sound("zap")
+			emit("disrupted", { seconds = e.untilT - now() })
 		end
 	elseif kind == "cc_end" then
 		if e.what == "rampage" then
@@ -609,71 +554,50 @@ end
 
 function C.Fx(e)
 	local k = e.kind
+	local own = e.model ~= nil and e.model == player.Character
 	if k == "shockwave_windup" then
 		local root = e.model and e.model:FindFirstChild("HumanoidRootPart")
 		if root then
-			Fx.Ring(root.Position - Vector3.new(0, 2.8, 0), Vector3.new(0, 1, 0), Color3.fromRGB(120, 200, 255), 9, e.windup)
-			Fx.Play(Enum.PartType.Ball, CFrame.new(root.Position), Color3.fromRGB(120, 200, 255), Vector3.one * 7, Vector3.one * 3, e.windup, 0.6, 0.9)
+			emit("shockwave_windup", { model = e.model, pos = root.Position, windup = e.windup, own = own })
 		end
 	elseif k == "shockwave" then
-		Fx.Sound("shockwave", e.origin)
-		local steps = if Fx.Reduced then 3 else 6
-		for i = 1, steps do
-			task.delay(e.travel * (i - 1) / steps, function()
-				local dist = e.range * i / steps
-				local pos = e.origin + e.dir * dist
-				local width = 2 * dist * math.tan(math.rad(e.half)) + 3
-				Fx.Play(Enum.PartType.Block, CFrame.lookAt(pos, pos + e.dir), Color3.fromRGB(140, 210, 255), Vector3.new(width, 5, 0.6), Vector3.new(width * 1.05, 6, 0.3), 0.18, 0.35, 1)
-			end)
-		end
+		emit("shockwave", { model = e.model, origin = e.origin, dir = e.dir, range = e.range, half = e.half, travel = e.travel, own = own })
 	elseif k == "rampage_start" then
-		Fx.Sound("rampage", nil)
+		emit("rampage_start", { model = e.model, dir = e.dir, own = own })
 	elseif k == "slam_start" then
-		Fx.Sound("rampage", nil, 0.8)
+		emit("slam_start", { model = e.model, own = own })
 	elseif k == "slam" then
-		Fx.Ring(e.pos + Vector3.new(0, 0.3, 0), Vector3.new(0, 1, 0), Color3.fromRGB(255, 170, 70), e.radius * 2, 0.4)
-		Fx.Burst(e.pos, Color3.fromRGB(255, 200, 120), 5)
-		Fx.Sound("boom", e.pos, 0.7)
-		local _, _, root = char()
-		if root and not Fx.Reduced and (root.Position - e.pos).Magnitude < e.radius * 2 then
-			C.Shake(0.8)
-		end
+		emit("slam", { model = e.model, pos = e.pos, radius = e.radius, own = own, near = nearMe(e.pos, e.radius * 2) })
 	elseif k == "stun_beam" then
 		-- v1.2a presentation fix (mechanics unchanged): the beam starts at the shooter's chest, which in first person
 		-- sits just under the camera, so the 0.25-wide beam drew a large pink flare over the shooter's view; the hit
 		-- burst at the target's chest did the same on the target's own screen.
-		--   shooter (me, first person): start at the proxy barrel tip, thin beam.
+		--   shooter (me, first person): start at the view-model barrel tip, thin beam.
 		--   target (me): stop the beam short of my camera and skip the burst (DISRUPTED banner + zap still play).
 		local from, to, width = e.from, e.to, 0.25
-		local mine = e.model ~= nil and e.model == player.Character
-		local fpMuzzle = mine and VM and VM.Muzzle and VM.Muzzle()
+		local fpMuzzle = own and VM and VM.Muzzle and VM.Muzzle()
 		if fpMuzzle then
 			from, width = fpMuzzle, 0.06
 		end
-		local cam = workspace.CurrentCamera
 		local hitMe = e.hit and e.target ~= nil and e.target == player.Character
-		if hitMe and cam then
-			local d = to - from
-			local stop = math.max(0, d.Magnitude - 3)
-			to = from + (if d.Magnitude > 0 then d.Unit else Vector3.zero) * stop
+		if hitMe then
+			local dv = to - from
+			local stop = math.max(0, dv.Magnitude - 3)
+			to = from + (if dv.Magnitude > 0 then dv.Unit else Vector3.zero) * stop
 		end
-		tracer(from, to, Color3.fromRGB(190, 120, 255), width)
-		if e.hit and not hitMe then
-			Fx.Burst(e.to, Color3.fromRGB(190, 120, 255), if mine and fpMuzzle then 1.5 else 2.5)
-		end
-		Fx.Sound("zap", e.from)
+		emit("stun_beam", { model = e.model, from = from, to = to, width = width, hit = e.hit == true, burst = e.hit == true and not hitMe, own = own })
 	elseif k == "pulse" then
-		Fx.Play(Enum.PartType.Ball, CFrame.new(e.pos), Color3.fromRGB(80, 220, 160), Vector3.one * 2, Vector3.one * e.radius * 2, 0.6, 0.6, 1, Enum.Material.ForceField)
-		Fx.Sound("pulse", e.pos)
+		emit("tracking_pulse", { pos = e.pos, radius = e.radius })
 	elseif k == "mine_trigger" then
-		Fx.Sound("beep", e.pos)
-		Fx.Burst(e.pos, Color3.fromRGB(255, 60, 50), 1.5)
+		emit("mine_trigger", { pos = e.pos })
 	elseif k == "pad" then
-		Fx.Ring(e.pos + Vector3.new(0, 0.4, 0), Vector3.new(0, 1, 0), Color3.fromRGB(120, 255, 160), 8, 0.3)
+		if not own then -- the local player's own launch was already presented at the predicted moment (padCheck)
+			emit("jump_pad_launch", { pos = e.pos, model = e.model, own = false })
+		end
 	elseif k == "rpg_launch" then
-		Fx.Sound("boom_small", e.pos, 1.4)
+		emit("rpg_launch", { pos = e.pos, dir = e.dir, model = e.model, own = own })
 	elseif k == "gadget_gone" then
-		Fx.Burst(e.pos, Color3.fromRGB(180, 180, 180), 1)
+		emit("gadget_gone", { pos = e.pos, what = e.what, why = e.why })
 	end
 end
 
@@ -682,11 +606,8 @@ function C.Shake(a: number)
 	shakeAmt = math.max(shakeAmt, a)
 end
 
-local bannerUntil = 0
 function C.Banner(text: string, color: Color3, secs: number)
-	status.Text = text
-	status.TextColor3 = color
-	bannerUntil = os.clock() + secs
+	HUD.Banner(text, color, secs)
 end
 
 ---------------------------------------------------------------------------------------------------------- per frame
@@ -698,19 +619,23 @@ local function fmtReady(readyAt: number): string?
 	return nil
 end
 
+-- one ability tile: state "ready" | "active" | "cooldown" | "empty" | "blocked", frac = cooldown fill 0..1
+local GADGET_CFG = { stun_gun = ClassKit.StunGun, jump_pad = ClassKit.JumpPad, tracking_grenade = ClassKit.Tracking, rpg = ClassKit.Rpg }
+local hudS = { slots = { {}, {}, {} } }
+local wasReloading = false
 local function updateHud(dt)
 	local c, hum = char()
 	local kit = C.Kit()
-	gui.Enabled = kit ~= nil
+	local S = hudS
+	S.on = kit ~= nil and c ~= nil
 	if not kit or not c then
+		HUD.Update(S, dt)
 		return
 	end
-	local class = player:GetAttribute("MF_Class") or "?"
-	local hpN = c:GetAttribute("CC_Hp") or (hum and hum.Health) or 0
-	local max = c:GetAttribute("CC_MaxHp") or 1
-	hp.Size = UDim2.fromScale(math.clamp(hpN / max, 0, 1), 1)
-	hpText.Text = string.format("%s  %d / %d", string.upper(class), hpN, max)
-	nameText.Text = string.format("%s  ·  %s  ·  %s / %s", ClassKit.Names[kit.weapon], ClassKit.Names[kit.spec], ClassKit.Names[kit.gadgets[1]], ClassKit.Names[kit.gadgets[2]])
+	local dis = disrupted()
+	S.class = player:GetAttribute("MF_Class") or "?"
+	S.hp = c:GetAttribute("CC_Hp") or (hum and hum.Health) or 0
+	S.max = c:GetAttribute("CC_MaxHp") or 1
 	-- ammo (predicted; resynced from the server when not firing)
 	local def = weaponDef()
 	local srvAmmo = player:GetAttribute("CC_Ammo") or 0
@@ -718,88 +643,105 @@ local function updateHud(dt)
 		predAmmo = srvAmmo
 	end
 	local ru = player:GetAttribute("CC_ReloadUntil") or 0
-	if def then
-		ammoText.Text = string.format("%d / %d", predAmmo, def.mag)
-		if now() < ru then
-			local f = 1 - (ru - now()) / def.reload
-			reloadBar.Size = UDim2.fromOffset(160 * math.clamp(f, 0, 1), 4)
-			ammoText.Text = "RELOAD"
-		else
-			reloadBar.Size = UDim2.fromOffset(0, 4)
+	S.weaponId = def and def.id
+	S.weaponName = def and string.upper(def.name) or ""
+	S.ammo = predAmmo
+	S.mag = def and def.mag or 0
+	local reloading = def ~= nil and now() < ru
+	S.reloadFrac = if reloading then math.clamp(1 - (ru - now()) / def.reload, 0, 1) else nil
+	if reloading ~= wasReloading then
+		wasReloading = reloading
+		if not reloading then
+			predAmmo = srvAmmo -- the magazine is full the moment the server reload ends (no stale low count for a frame)
+			S.ammo = predAmmo
+		end
+		if def then
+			emit(if reloading then "weapon_reload_start" else "weapon_reload_end", { weapon = def.id, seconds = if reloading then ru - now() else nil })
 		end
 	end
 	-- specialization
+	local slot = S.slots[1]
 	local specState = player:GetAttribute("CC_SpecState") or ""
-	specBox.label.Text = ClassKit.Names[kit.spec]
+	slot.id, slot.name, slot.maxStock, slot.stock = kit.spec, string.upper(ClassKit.Names[kit.spec]), nil, nil
 	if kit.spec == "grapple" then
 		local r = (player:GetAttribute("MF_GrappleReadyAt") or 0) - now()
-		specBox.sub.Text = if r > 0 and r < 100 then string.format("%.1fs", r) elseif r >= 100 then "ACTIVE" else "READY"
-		specBox.fill.Size = UDim2.fromScale(if r > 0 and r < 100 then 1 - r / 7.5 else 1, 1)
+		slot.state = if r >= 100 then "active" elseif r > 0 then "cooldown" else "ready"
+		slot.seconds = if r > 0 and r < 100 then r else nil
+		slot.frac = if r > 0 and r < 100 then 1 - r / 7.5 else 1
+		slot.text = if r >= 100 then "ATTACHED" elseif r > 0 then "" else "READY"
 	else
 		local ra = player:GetAttribute("CC_SpecReadyAt") or 0
 		local cd = if kit.spec == "shockwave" then ClassKit.Shockwave.Cooldown else ClassKit.Rampage.Cooldown
 		local left = ra - now()
-		specBox.sub.Text = if specState ~= "" then string.upper(specState) elseif left > 0 and left < 100 then string.format("%.1fs", left) else "READY"
-		specBox.fill.Size = UDim2.fromScale(if left > 0 and left < 100 then 1 - left / cd else 1, 1)
+		local cooling = left > 0 and left < 100
+		slot.state = if specState ~= "" then "active" elseif cooling then "cooldown" else "ready"
+		slot.seconds = if cooling and specState == "" then left else nil
+		slot.frac = if cooling then 1 - left / cd else 1
+		slot.text = if specState ~= "" then string.upper(specState) elseif cooling then "" else "READY"
+		if kit.spec == "rampage" and specState == "charge" then
+			slot.text = "Q: SLAM"
+		end
+	end
+	if dis then
+		slot.state, slot.text = "blocked", "BLOCKED"
 	end
 	-- gadgets
-	for slot = 1, 2 do
-		local b = gBoxes[slot]
-		local id = kit.gadgets[slot]
-		b.label.Text = ClassKit.Names[id]
-		local stock = player:GetAttribute("CC_G" .. slot .. "Stock") or 0
-		local placed = player:GetAttribute("CC_G" .. slot .. "Placed") or 0
-		local ready = player:GetAttribute("CC_G" .. slot .. "Ready") or 0
-		local regen = player:GetAttribute("CC_G" .. slot .. "Regen") or 0
+	for g = 1, 2 do
+		local b = S.slots[g + 1]
+		local id = kit.gadgets[g]
+		b.id, b.name = id, string.upper(ClassKit.Names[id])
+		local stock = player:GetAttribute("CC_G" .. g .. "Stock") or 0
+		local placed = player:GetAttribute("CC_G" .. g .. "Placed") or 0
+		local ready = player:GetAttribute("CC_G" .. g .. "Ready") or 0
+		local regen = player:GetAttribute("CC_G" .. g .. "Regen") or 0
 		if id == "remote_det" or id == "explosive_mine" then
-			local r = fmtReady(regen)
-			b.sub.Text = string.format("%d left  %d set%s", stock, placed, if r then "  +" .. r else "")
-			b.fill.Size = UDim2.fromScale(stock / 2, 1)
+			local cfg = if id == "remote_det" then ClassKit.RemoteDet else ClassKit.Mine
+			local left = regen - now()
+			b.maxStock, b.stock = cfg.Stock, stock
+			b.state = if stock > 0 then "ready" else "empty"
+			b.seconds = if stock <= 0 and left > 0 then left else nil
+			b.frac = if stock <= 0 and left > 0 then 1 - left / cfg.Regen else 1
+			if id == "remote_det" then
+				b.text = if placed > 0 then string.format("%d SET · HOLD", placed) elseif stock > 0 then "READY" else ""
+				if placed > 0 and stock <= 0 then
+					b.state = "active" -- nothing left to throw, but the placed charges can still be detonated
+				end
+			else
+				b.text = if placed > 0 then string.format("%d ARMED", placed) elseif stock > 0 then "READY" else ""
+			end
 		else
-			local r = fmtReady(ready)
-			b.sub.Text = r or (if placed > 0 then "SET" else "READY")
-			local cfg = ({ stun_gun = ClassKit.StunGun, jump_pad = ClassKit.JumpPad, tracking_grenade = ClassKit.Tracking, rpg = ClassKit.Rpg })[id]
+			local cfg = GADGET_CFG[id]
 			local left = ready - now()
-			b.fill.Size = UDim2.fromScale(if left > 0 and cfg then 1 - left / cfg.Cooldown else 1, 1)
+			b.maxStock, b.stock = nil, nil
+			b.state = if left > 0 then "cooldown" else "ready"
+			b.seconds = if left > 0 then left else nil
+			b.frac = if left > 0 and cfg then 1 - left / cfg.Cooldown else 1
+			b.text = if left > 0 then (if placed > 0 then "PLACED" else "") elseif placed > 0 then "PLACED" else "READY"
+		end
+		if dis then
+			b.state, b.text = "blocked", "BLOCKED"
 		end
 	end
-	-- status banner
-	local dis = disrupted()
+	-- status line
 	local imm = c:GetAttribute("CC_ImmuneUntil") or 0
-	if os.clock() > bannerUntil then
-		if dis then
-			status.Text = string.format("DISRUPTED %.1f", (c:GetAttribute("CC_DisruptUntil") or 0) - now())
-			status.TextColor3 = Color3.fromRGB(190, 120, 255)
-		elseif now() < imm then
-			status.Text = "DAMAGE IMMUNE"
-			status.TextColor3 = Color3.fromRGB(190, 120, 255)
-		else
-			status.Text = ""
-		end
+	if dis then
+		S.statusText = string.format("DISRUPTED %.1f", (c:GetAttribute("CC_DisruptUntil") or 0) - now())
+	elseif now() < imm then
+		S.statusText = "DAMAGE IMMUNE"
+	else
+		S.statusText = ""
 	end
 	-- crosshair: tick gap from the weapon's current spread estimate (degrees -> pixels)
-	-- v1.1: hidden while aiming down the FP proxy sight (the sight is the reticle; the hip ticks overlapped it)
-	cross.Visible = not (def and def.recoil.model and adsW > 0.6 and player.CameraMode == Enum.CameraMode.LockFirstPerson)
+	-- v1.1: hidden while aiming down the FP sight (the sight is the reticle; the hip ticks overlapped it)
+	S.crossVisible = not (def and def.recoil.model and adsW > 0.6 and player.CameraMode == Enum.CameraMode.LockFirstPerson)
 	if def then
 		local _, h2, root = char()
 		local v = root and root.AssemblyLinearVelocity or Vector3.zero
 		local cone = ClassKit.Spread(def, ads and adsW > 0.6, Vector3.new(v.X, 0, v.Z).Magnitude, h2 and h2.FloorMaterial == Enum.Material.Air, 0)
 		local cam = workspace.CurrentCamera
-		local px = math.tan(math.rad(cone)) / math.tan(math.rad(cam.FieldOfView / 2)) * (cam.ViewportSize.Y / 2)
-		local gap = math.clamp(px, 3, 80)
-		for _, t in cross:GetChildren() do
-			local dir = t:GetAttribute("Dir")
-			if dir then
-				t.Position = UDim2.new(0.5, dir.X * (gap + 4), 0.5, dir.Y * (gap + 4))
-			end
-		end
+		S.crossGap = math.tan(math.rad(cone)) / math.tan(math.rad(cam.FieldOfView / 2)) * (cam.ViewportSize.Y / 2)
 	end
-	-- hit marker fade
-	local hk = math.clamp((os.clock() - hitT) / 0.45, 0, 1)
-	hitMark.TextTransparency = hk
-	hitMark.TextStrokeTransparency = 0.3 + 0.7 * hk
-	hitMark.TextColor3 = hitColor
-	hurtFlash.BackgroundTransparency = math.min(1, hurtFlash.BackgroundTransparency + dt * 1.5)
+	HUD.Update(S, dt)
 	-- reveal highlights expire
 	for m, r in reveals do
 		if now() > r.untilT or not m.Parent then
@@ -833,7 +775,7 @@ local function updateHud(dt)
 				hl.OutlineColor = Color3.fromRGB(230, 200, 255)
 				hl.DepthMode = Enum.HighlightDepthMode.Occluded
 				hl.Adornee = m
-				hl.Parent = gui
+				hl.Parent = HUD.WorldGui()
 				statusHl[m] = hl
 			end
 		end
@@ -874,7 +816,10 @@ function C.Start(deps)
 	d = deps
 	Fx = deps.fx
 	Movement = deps.movement
-	buildHud()
+	CombatFxDefault.Start({ fx = Fx, shake = function(a)
+		C.Shake(a)
+	end })
+	HUD.Start({ emit = emit })
 	Movement.SetCombatHooks({
 		adsFov = function(): number?
 			local def = weaponDef()
@@ -926,8 +871,7 @@ function C.Start(deps)
 	end, false, PRIORITY, Enum.UserInputType.MouseButton2, Enum.KeyCode.ButtonL2)
 	ContextActionService:BindActionAtPriority("CC_Reload", function(_, state)
 		if state == Enum.UserInputState.Begin and weaponDef() then
-			d.send("cc_reload", {})
-			Fx.Sound("reload")
+			d.send("cc_reload", {}) -- the reload sound follows the server reload start (hook weapon_reload_start)
 		end
 		return Enum.ContextActionResult.Sink
 	end, false, PRIORITY, Enum.KeyCode.R, Enum.KeyCode.ButtonY)
@@ -966,6 +910,10 @@ function C.Start(deps)
 	player:GetAttributeChangedSignal("CC_Weapon"):Connect(function()
 		trigger = false
 		recoilClear()
+		local w = player:GetAttribute("CC_Weapon")
+		if w then
+			emit("weapon_equip", { weapon = w })
+		end
 	end)
 	VM = require(script.Parent:WaitForChild("CCViewModel"))
 	VM.Start({
@@ -1075,6 +1023,7 @@ function C.Start(deps)
 		if blinkT > 0.08 then
 			blinkT = 0
 			gadgetVisuals()
+			CombatFx.SetQuality(if Fx.Reduced then "low" else "high")
 		end
 		updateHud(dt)
 	end)
@@ -1167,13 +1116,28 @@ function C.Test(op: string, a, b)
 	elseif op == "VMCoverage" then
 		return VM.Coverage(a, b)
 	elseif op == "Hud" then
-		return { hp = hpText.Text, ammo = ammoText.Text, spec = specBox.sub.Text, g1 = gBoxes[1].sub.Text, g2 = gBoxes[2].sub.Text, status = status.Text, hit = hitMark.Text, reveals = (function()
-			local n = 0
-			for _ in reveals do
-				n += 1
+		local snap = HUD.Snapshot()
+		local n = 0
+		for _ in reveals do
+			n += 1
+		end
+		snap.reveals = n
+		return snap
+	elseif op == "HudOpt" then -- presentation options: a = name, b = value
+		if HUD.Opt[a] ~= nil then
+			HUD.Opt[a] = b
+		end
+		return HUD.Opt
+	elseif op == "FxTrace" then -- a = true: record hook names fired since the last call (Studio checks)
+		if a == true and not CombatFx.Trace then
+			C._trace = {}
+			CombatFx.Trace = function(name)
+				C._trace[name] = (C._trace[name] or 0) + 1
 			end
-			return n
-		end)() }
+		end
+		local out = C._trace or {}
+		C._trace = {}
+		return out
 	end
 	return "unknown"
 end
