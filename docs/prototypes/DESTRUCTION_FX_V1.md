@@ -118,7 +118,49 @@ The full text is in `side-session-notes/.../dfx-interfaces-S4-PROPOSAL.md`.
 - The CCClient legacy break path is still in S1's file. In DFX mode it is bypassed by event gating, not removed.
 - Lessons for the vault have not been written yet; lesson ids are needed from the coordinator.
 
-## 9. Evidence
+## 9. Interfaces v2 (after S1 and S2 replied)
+
+The contract is in `side-session-notes/.../dfx-interfaces-S4-v2.md` and has been sent to the coordinator.
+
+**Implemented on this branch.** No S1 or S2 file or place was edited.
+- **Groups (`DFX_Group`): a PROPOSED GAMEPLAY RULE that needs owner approval.**
+  - A group has one HP pool equal to its kind's existing `ClassKit.Breakable.Hp`.
+  - Damaged and broken apply to the whole group.
+  - Area and Box hits count once per group.
+  - Container stage folders `DFX_Damaged` / `DFX_Broken` hold the authored stage geometry.
+  - `CC_State`, `CC_HpNow` and `CC_Hp` are mirrored on the container and every member.
+  - A `main+secondary` group material is resolved per member.
+- **Hook API changes for S1:**
+  - `DFX.Impact` takes an `opts` argument (`own`, `kind`, `material`).
+  - `DFX.Explosion` no longer moves the camera; it calls `DFX.OnShake` listeners instead.
+  - New `DFX.Break` / `DFX.Crack` entry points, which do nothing on a repeat call.
+  - One quality source: `DFX.Quality()`, `QualityTier()` and `QualityChanged`, plus the `DFX_Quality` attribute; `Fx.Reduced` follows it.
+  - All DFX parts now live under `Fx.Folder().DFX`.
+
+**Test-only bay row.** `tools/studio/coreround/dfx_21_group_test.luau` adds two groups laid out the way S2 will author them:
+- T01: a wall bay of 3 stone blocks and a wood lintel, with a crack panel and a rubble heap as stage geometry;
+- T02: a floor bay of 3 planks.
+
+**Measured in solo Studio Play:**
+- **Material per member:** the blocks resolve to stone and the lintel to wood.
+- **One pool per hit:** a 60-point blast covering all four members takes 60 off the pool once; a rampage box takes 200 once.
+- **Damaged stage:** at 40/300 the whole group is damaged and the crack panel shows.
+- **Broken stage:**
+  - every member is broken (no collision, hidden);
+  - the rubble heap shows with its collision;
+  - the crack panel is hidden again.
+- **Collapse:** `CollapseGroup("T02")` breaks all 3 planks in sequence.
+- **Reset:** `Verify()` = **0 mismatches**, and the stage parts are hidden again.
+- **Client API:**
+  - the debris folder is `Workspace.CoreRoundFx.DFX`;
+  - an explosion moves the camera 0 studs and sends one shake request (0.17);
+  - all 4 impact kinds and the no-part form run without error;
+  - a repeated `Break` adds nothing;
+  - quality Low gives tier "low", the signal fires and `Fx.Reduced` = true;
+  - all 17 legacy `Fx.Sound` names run without error.
+- **Group break on screen:** a group broken by the server shows on the client as 4 member breaks.
+
+## 10. Evidence
 
 - Videos (game audio): `evidence/video/DFX_01_materials_damage_break.mp4`, `DFX_02_corruption_repair_collapse.mp4`, `DFX_03_impacts_explosions_quality_simcollapse.mp4`.
 - Sheets: `evidence/sheet01_materials.jpg`, `sheet02_corruption_collapse.jpg`, `sheet03_impacts_explosions.jpg`.
