@@ -62,7 +62,7 @@ Bullets, shots to break a fresh structure (magazine size in brackets):
 
 Tougher or softer structures overall are not presets here. Session 4 owns that switch as the facility durability presets (Fragile × 0.5, Baseline, Sturdy × 2), so there is one control for it.
 
-Resistance changes (the door part of B, and all of C) act only once `CCDestruct` reads resistance through `CombatTuning.Breakable()`. That file is Session 4's; the change is requested. Until it lands, B changes the detonator and mine only and C does nothing.
+Resistance changes (the door part of B, and all of C) act because `CCDestruct` reads resistance through `CombatTuning.Breakable()` at damage time (Session 4, commit `eac9bf9`).
 
 Each preset is a single switch, so comparisons stay clean. They are not meant to be combined.
 
@@ -99,14 +99,18 @@ about feel.
 | Remote Detonator stuck to a fresh weak wall, baseline | Wall left on 4.2 of 300 (calculated: 1) | PASSED, near miss confirmed |
 | Same, candidate B | Wall breaks | PASSED |
 | Explosive Mine on a floor tile, enemy trigger, baseline | Tile left on 14.4 of 260 (calculated: 10) | PASSED, near miss confirmed |
-| Same, candidate B | Not run. 245.6 measured × 1.1 = 270, above 260 | NOT TESTED (calculated) |
-| Shockwave on a door, baseline | Door on 141.2 after 3 AR shots, then broke: 144 applied | PASSED. A fresh door (160) was not run |
-| Door resistance part of B, and candidate C | Need `CCDestruct` to read resistance through `CombatTuning` | NOT TESTED (requested from Session 4) |
+| Same, candidate B | Tile breaks | PASSED |
+| Shockwave on a fresh door, baseline | Door left on 16.0 of 160, as calculated | PASSED, near miss confirmed |
+| Same, candidate B | Door breaks | PASSED |
+| LMG on a weak wall, candidate C | 21 shots did 63 damage (3.0 per shot; 100 shots for a fresh wall); HUD total 63 | PASSED |
 | RPG direct hit on a fresh weak wall | Breaks in one rocket | PASSED. The earlier clip 05 result was not reproduced |
 | Rampage charge through a weak wall | Wall breaks, charge continues | PASSED |
 | LMG on a weak wall | 12 shots, no damage, HUD shows NO EFFECT | PASSED |
 | AR on a door | 6.25 per shot; HUD marker total 19 after 3 shots (18.75) | PASSED |
 | LMG on cover | 20 damage from a 1 s burst of 10 shots | PASSED (not every shot hit the cover) |
 | Preset switch back to `baseline` | `CombatTuning.Diff()` empty, wall health as before | PASSED |
-| Stun Gun, slam against structures, SMG tables | Not run | NOT TESTED |
+| Stun Gun on a barricade | No structure damage | PASSED |
+| SMG on a fresh barricade | Broke in about 1.3 s (table: 17 shots, 1.1 s; background Studio runs at 15 fps) | PASSED |
+| Slam against structures | Not run | NOT TESTED |
+| The same checks inside the six facility areas | Not run: needs a Studio window on the facility place | NOT TESTED |
 | Group pools (one blast across one bay counts once) | Not run: the yard has no groups | NOT TESTED, facility only |

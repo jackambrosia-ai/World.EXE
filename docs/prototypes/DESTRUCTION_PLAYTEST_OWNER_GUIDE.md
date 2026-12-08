@@ -1,7 +1,7 @@
 # Destruction and class kit playtest: owner guide (combat part)
 
-Session 1, 2026-12-08. Session 4 adds the facility part: the areas, the reset and inspect controls, and what to look at
-in the destruction itself.
+Session 1, 2026-12-08. Session 4's part is `DESTRUCTION_FACILITY_V1.md`: the areas, the reset and inspect controls, the
+collapse tests and the performance results.
 
 **Place:** Session 4's `WorldEXE_CoreRound_DestructionFacility_v1.rbxlx`. Press Play (solo).
 
@@ -9,7 +9,7 @@ Nothing here is approved balance. Every switch below is a temporary comparison. 
 
 ## 1. Pick a class
 
-Use the "Class" row of the facility panel (F8). Each class has its fixed kit:
+Use the "Class" row of the test panel (F8, on the left). Each class has its fixed kit:
 
 | Class | Weapon | Ability (Q) | Gadget 1 | Gadget 2 |
 |---|---|---|---|---|
@@ -21,7 +21,16 @@ The HUD is the one from Combat Polish v1, unchanged except for one addition (sec
 
 ## 2. What to try, in about 15 minutes
 
-Reset the area between tries so each one starts on fresh structures.
+Travel from the hub pads. Reset the area between tries so each one starts on fresh structures.
+
+| Area | Use it for |
+|---|---|
+| A1 Materials | How each material reacts to each weapon |
+| A2 Breaching | Walls, doors, barricaded windows: the detonator, RPG, Shockwave and Rampage tries below |
+| A3 Floors & vertical | Mines, slams and RPGs on floors |
+| A4 Firing range | Bullets on structures at distance |
+| A5 Combat building | Everything together in a furnished building |
+| A6 Controlled collapse | Session 4's manual collapse tests; no kit needed |
 
 1. **Heavy.** Fire one RPG at a weak wall, then one at a floor from below. Charge through a wall with Rampage. Slam on
    an upper floor. Place a mine on a floor and lure a dummy onto it.
@@ -39,16 +48,13 @@ Question: is this useful, or is it noise?
 
 ## 4. Tuning comparisons
 
-Set these on the facility panel ("Tuning" row), or ask for them to be set.
+Set these on the test panel ("Combat tuning" row). A change resets the whole facility.
 
 | Preset | What changes | Try |
 |---|---|---|
 | A Baseline | Nothing. Class Combat v1 values | First |
 | B Near-miss fix | One detonator opens a weak wall (baseline leaves it on about 4 of 300 health). One mine opens the floor under it (baseline leaves about 14 of 260). One Shockwave opens a door (baseline leaves 16 of 160) | Light detonator on a wall, Heavy mine on a floor, Medium Shockwave on a door |
 | C Bullets chip walls | Weak walls take 15 % of bullet damage. About 100 LMG rounds open a fresh one | Any weapon on a weak wall |
-
-The door part of B, and all of C, work only once Session 4 has made one small change in its destruction code. If the
-panel marks them "not available", skip them.
 
 Tougher or softer structures overall: use Session 4's durability presets (Fragile, Baseline, Sturdy).
 
@@ -84,4 +90,5 @@ Questions:
   `GADGET_PRESENTATION_REQUIREMENTS_V1.md`.
 - Shockwave and Rampage have no body animation yet.
 - All checks so far used scripted input with one player. They say nothing about feel.
-- Not tested: two or more players, the Stun Gun against structures, group health pools with real weapons.
+- The combat checks were run on the Class Test Yard structures, not yet inside the six facility areas.
+- Not tested: two or more players, the slam against structures, group health pools with real weapons.
