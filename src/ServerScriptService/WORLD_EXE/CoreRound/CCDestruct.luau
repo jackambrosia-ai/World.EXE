@@ -33,6 +33,12 @@ local CoreRound = game:GetService("ReplicatedStorage"):WaitForChild("WORLD_EXE")
 local ClassKit = require(CoreRound:WaitForChild("ClassKit"))
 local DFXProfiles = require(CoreRound:WaitForChild("DFXProfiles"))
 local B = ClassKit.Breakable
+-- S1 tuning lab: resistance is read through CombatTuning at damage time (identical to ClassKit outside a tune-lab place)
+local CombatTuning = require(CoreRound:WaitForChild("CombatTuning"))
+local function resist(kind: string, cat: string): number
+	local row = CombatTuning.Breakable().Resist[kind]
+	return row and row[cat] or 0
+end
 
 local D = {}
 local TAG = "CC_Breakable"
@@ -496,7 +502,7 @@ local function damageGroup(G, amount: number, cat: string, by: string?, origin: 
 	if G.state == "broken" then
 		return 0
 	end
-	local res = B.Resist[G.kind] and B.Resist[G.kind][cat] or 0
+	local res = resist(G.kind, cat)
 	local dmg = amount * res
 	if dmg <= 0 then
 		return 0
@@ -539,7 +545,7 @@ function D.Damage(p: Instance?, amount: number, cat: string, by: string?, origin
 		return damageGroup(G, amount, cat, by, origin)
 	end
 	local kind = p:GetAttribute("CC_Kind")
-	local res = B.Resist[kind] and B.Resist[kind][cat] or 0
+	local res = resist(kind, cat)
 	local dmg = amount * res
 	if dmg <= 0 then
 		return 0

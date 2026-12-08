@@ -84,10 +84,10 @@ P.Collapse = {
 -- Effects quality. Budgets are per client. "debris" scales piece counts; "maxLive" caps simultaneous cosmetic pieces;
 -- "near"/"far" are distance LOD bands (studs): full detail inside near, x0.5 to far, x0.2 beyond (min 1 piece).
 P.Quality = {
-	High = { remnantMax = 500, frameBudgetMs = 4.0, debris = 1.0, fine = 1.0, particles = 1.0, maxLive = 220, remnants = true, cracks = true, shake = 1.0, lights = true, landSounds = true, near = 70, far = 180, voxelMax = 64 },
-	Medium = { remnantMax = 300, frameBudgetMs = 3.0, debris = 0.7, fine = 0.6, particles = 0.7, maxLive = 140, remnants = true, cracks = true, shake = 0.8, lights = true, landSounds = true, near = 55, far = 140, voxelMax = 36 },
-	Low = { remnantMax = 0, frameBudgetMs = 2.0, debris = 0.4, fine = 0.25, particles = 0.4, maxLive = 70, remnants = false, cracks = true, shake = 0.5, lights = false, landSounds = false, near = 40, far = 100, voxelMax = 16 },
-	Minimal = { remnantMax = 0, frameBudgetMs = 1.2, debris = 0.15, fine = 0, particles = 0.2, maxLive = 25, remnants = false, cracks = false, shake = 0, lights = false, landSounds = false, near = 30, far = 70, voxelMax = 6 },
+	High = { overlayMax = 1200, remnantMax = 500, frameBudgetMs = 4.0, debris = 1.0, fine = 1.0, particles = 1.0, maxLive = 220, remnants = true, cracks = true, shake = 1.0, lights = true, landSounds = true, near = 70, far = 180, voxelMax = 64 },
+	Medium = { overlayMax = 700, remnantMax = 300, frameBudgetMs = 3.0, debris = 0.7, fine = 0.6, particles = 0.7, maxLive = 140, remnants = true, cracks = true, shake = 0.8, lights = true, landSounds = true, near = 55, far = 140, voxelMax = 36 },
+	Low = { overlayMax = 300, remnantMax = 0, frameBudgetMs = 2.0, debris = 0.4, fine = 0.25, particles = 0.4, maxLive = 70, remnants = false, cracks = true, shake = 0.5, lights = false, landSounds = false, near = 40, far = 100, voxelMax = 16 },
+	Minimal = { overlayMax = 0, remnantMax = 0, frameBudgetMs = 1.2, debris = 0.15, fine = 0, particles = 0.2, maxLive = 25, remnants = false, cracks = false, shake = 0, lights = false, landSounds = false, near = 30, far = 70, voxelMax = 6 },
 }
 P.QualityOrder = { "High", "Medium", "Low", "Minimal" }
 

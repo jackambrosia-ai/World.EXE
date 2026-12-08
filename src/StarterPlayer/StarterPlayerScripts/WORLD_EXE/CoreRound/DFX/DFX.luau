@@ -363,6 +363,9 @@ end
 
 ---------------------------------------------------------------------------------------------------------- damaged state
 local function crackLine(list, fcf: CFrame, depth: number, from: Vector2, to: Vector2, w: number, color: Color3, mat: Enum.Material, transp: number)
+	if stats.overlays >= (DFX.Q.overlayMax or math.huge) then
+		return -- facility v1: crack/dent overlays are capped per quality level (stress test reached 2,300 at High)
+	end
 	local a = fcf * Vector3.new(from.X, from.Y, -depth / 2 - 0.015)
 	local b = fcf * Vector3.new(to.X, to.Y, -depth / 2 - 0.015)
 	local len = (b - a).Magnitude
@@ -460,7 +463,7 @@ local function presentDamaged(e)
 				end
 			end
 		end
-		for _ = 1, c.pits do
+		for _ = 1, if stats.overlays >= (DFX.Q.overlayMax or math.huge) then 0 else c.pits do
 			local q = newPart(if c.dents then Enum.PartType.Cylinder else Enum.PartType.Block)
 			local r = if c.dents then 0.35 + math.random() * 0.45 else 0.25 + math.random() * 0.35
 			q.Material = e.material or Enum.Material.Slate
