@@ -33,15 +33,33 @@ local function group(name: string): SoundGroup
 	return g
 end
 
-local live: { { s: Sound, id: string, t: number, holder: Instance } } = {}
+type Voice = { s: Sound, id: string, t: number, holder: Instance, pos: boolean, gen: number }
+local live: { Voice } = {}
 local lastVariant: { [string]: number } = {}
+
+-- Sound pooling (facility v1): voices are reused instead of created/destroyed per shot.
+-- Positional voices = Attachment + Sound parked under Terrain; 2D voices = Sound under SoundService.
+local freePos: { Voice } = {}
+local free2D: { Voice } = {}
+Sfx.Created = 0
+Sfx.Reused = 0
+
+local function release(v: Voice)
+	v.gen += 1
+	v.s:Stop()
+	if v.pos then
+		table.insert(freePos, v)
+	else
+		table.insert(free2D, v)
+	end
+end
 
 local function cleanup()
 	for i = #live, 1, -1 do
 		local v = live[i]
 		if not v.s.IsPlaying and os.clock() - v.t > 0.1 then
-			v.holder:Destroy()
 			table.remove(live, i)
+			release(v)
 		end
 	end
 end
@@ -55,9 +73,35 @@ local function steal(id: string?)
 		end
 	end
 	if idx then
-		live[idx].holder:Destroy()
+		local v = live[idx]
 		table.remove(live, idx)
+		release(v)
 	end
+end
+
+local function acquire(pos: boolean): Voice
+	local list = pos and freePos or free2D
+	local v = table.remove(list)
+	if v and v.s.Parent then
+		Sfx.Reused += 1
+		return v
+	end
+	Sfx.Created += 1
+	local s = Instance.new("Sound")
+	if pos then
+		local a = Instance.new("Attachment")
+		a.Name = "DFX_Voice"
+		s.Parent = a
+		a.Parent = workspace.Terrain
+		return { s = s, id = "", t = 0, holder = a, pos = true, gen = 0 }
+	end
+	s.Name = "DFX_Voice"
+	s.Parent = SoundService
+	return { s = s, id = "", t = 0, holder = s, pos = false, gen = 0 }
+end
+
+function Sfx.PoolSize(): number
+	return #freePos + #free2D + #live
 end
 
 local function listener(): Vector3?
@@ -100,30 +144,32 @@ function Sfx.Play(id: string, at: Vector3?, opts: Opts?): Sound?
 		k = k % #files + 1
 	end
 	lastVariant[id] = k
-	local s = Instance.new("Sound")
+	local v = acquire(at ~= nil)
+	local s = v.s
 	s.SoundId = ROOT .. files[k]
+	s.TimePosition = 0
 	s.Volume = (def.vol or 0.6) * (o.volume or 1)
 	s.PlaybackSpeed = (o.pitch or 1) * (1 + (math.random() * 2 - 1) * (def.pj or 0.04))
 	s.SoundGroup = group(def.group or "fx")
-	local holder: Instance = s
 	if at then
-		local a = Instance.new("Attachment")
-		a.WorldPosition = at
+		(v.holder :: Attachment).WorldPosition = at
 		s.RollOffMode = Enum.RollOffMode.InverseTapered
 		s.RollOffMinDistance = def.rmin or 10
 		s.RollOffMaxDistance = maxDist
-		s.Parent = a
-		a.Parent = workspace.Terrain
-		holder = a
-	else
-		s.Parent = SoundService
 	end
 	s:Play()
-	table.insert(live, { s = s, id = id, t = os.clock(), holder = holder })
+	v.id = id
+	v.t = os.clock()
+	table.insert(live, v)
 	Sfx.Played += 1
+	local gen = v.gen
 	task.delay((def.len or 2) / s.PlaybackSpeed + 0.3, function()
-		if holder.Parent then
-			holder:Destroy()
+		if v.gen == gen then
+			local i = table.find(live, v)
+			if i then
+				table.remove(live, i)
+			end
+			release(v)
 		end
 	end)
 	return s

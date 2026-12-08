@@ -154,7 +154,7 @@ local function sfx(): any
 end
 
 function Fx.Sound(name: string, at: Vector3?, pitch: number?)
-	if workspace:GetAttribute("WORLD_EXE_DFX") == true then
+	if workspace:GetAttribute("WORLD_EXE_DFX") == true and workspace:GetAttribute("FAC_PresentationPreset") ~= "legacy" then
 		local S = sfx()
 		if S and S.Mode == "new" then
 			local id = S.FromLegacy(name, at, pitch)

@@ -45,9 +45,13 @@ local snap: { [BasePart]: any } = {}
 local groups: { [string]: any } = {}
 local groupOfPart: { [BasePart]: any } = {}
 local resetGen = 0 -- fix 2: a pending CollapseGroup sequence stops when Reset() runs
+-- facility v1 test presets (NOT approved rules): groups = true -> one HP pool per DFX_Group (proposed rule);
+-- groups = false -> every tagged part keeps its own HP (original per-part baseline). hpScale multiplies max HP.
+local cfg = { groups = true, hpScale = 1 }
 
 local function dfxOn(): boolean
-	return workspace:GetAttribute("WORLD_EXE_DFX") == true
+	-- facility v1: presentation preset "legacy" = the original placeholder events (cc_break / cc_crack) for A/B
+	return workspace:GetAttribute("WORLD_EXE_DFX") == true and workspace:GetAttribute("FAC_PresentationPreset") ~= "legacy"
 end
 
 local DESC_PROPS = {
@@ -193,7 +197,7 @@ local function newGroup(gid: string, box: Instance?, kind: any, where: string)
 		kind = "weak_wall"
 	end
 	local mode = box and box:GetAttribute("DFX_DamagedMode")
-	local G = { id = gid, box = box, members = {}, kind = kind, max = B.Hp[kind], state = "intact", overlay = mode == "overlay" }
+	local G = { id = gid, box = box, members = {}, parts = {}, gen = 0, kind = kind, max = B.Hp[kind] * cfg.hpScale, state = "intact", overlay = mode == "overlay" }
 	G.hp = G.max
 	groups[gid] = G
 	snapBoxFolders(G)
@@ -296,15 +300,19 @@ function D.Prepare(p: Instance)
 	if not p:IsA("BasePart") then
 		return
 	end
+	-- facility v1: remember the authored CC_Hp override once (group mode overwrites CC_Hp with the pool size)
+	if p:GetAttribute("CC_HpBase") == nil then
+		local a = p:GetAttribute("CC_Hp")
+		p:SetAttribute("CC_HpBase", (typeof(a) == "number" and a > 0) and a or 0)
+	end
 	local gid, box = groupKey(p)
 	if gid then
 		local G = groups[gid]
 		if not G then
 			G = newGroup(gid, box, (box and box:GetAttribute("CC_Kind")) or p:GetAttribute("CC_Kind"), (box or p):GetFullName())
 		end
-		if not groupOfPart[p] then
-			groupOfPart[p] = G
-			table.insert(G.members, p)
+		if not table.find(G.parts, p) then
+			table.insert(G.parts, p)
 		end
 		local mk = p:GetAttribute("CC_Kind")
 		if mk ~= nil and mk ~= G.kind then
@@ -316,23 +324,30 @@ function D.Prepare(p: Instance)
 		if box and p:GetAttribute("DFX_Style") == nil and box:GetAttribute("DFX_Style") ~= nil then
 			p:SetAttribute("DFX_Style", box:GetAttribute("DFX_Style"))
 		end
-		if not snap[p] then
-			takeSnapshot(p)
-			local dmgF, brkF = stateFolders(p)
-			applyFolder(p, dmgF, false)
-			applyFolder(p, brkF, false)
+		if cfg.groups then
+			if not groupOfPart[p] then
+				groupOfPart[p] = G
+				table.insert(G.members, p)
+			end
+			if not snap[p] then
+				takeSnapshot(p)
+				local dmgF, brkF = stateFolders(p)
+				applyFolder(p, dmgF, false)
+				applyFolder(p, brkF, false)
+			end
+			mirror(G)
+			return
 		end
-		mirror(G)
-		return
+		-- per-part baseline: the member falls through and gets its own HP (container stages stay hidden)
 	end
 	local kind = p:GetAttribute("CC_Kind")
 	if typeof(kind) ~= "string" or not B.Resist[kind] then
 		kind = "weak_wall"
 		p:SetAttribute("CC_Kind", kind)
 	end
-	local max = p:GetAttribute("CC_Hp")
-	if typeof(max) ~= "number" or max <= 0 then
-		max = B.Hp[kind]
+	local base = p:GetAttribute("CC_HpBase")
+	local max = ((typeof(base) == "number" and base > 0) and base or B.Hp[kind]) * cfg.hpScale
+	if p:GetAttribute("CC_Hp") ~= max then
 		p:SetAttribute("CC_Hp", max)
 	end
 	local m = p:GetAttribute("DFX_Material")
@@ -417,7 +432,7 @@ local function payload(p: BasePart, state: string, cat: string?, origin: Vector3
 		kind = p:GetAttribute("CC_Kind"),
 		cat = cat,
 		origin = origin,
-		group = p:GetAttribute("DFX_Group"),
+		group = groupOfPart[p] and groupOfPart[p].id, -- nil in the per-part preset (each part presents alone)
 	}
 end
 
@@ -623,16 +638,19 @@ end
 function D.CollapseGroup(group: string, cat: string?, stagger: number?, origin: Vector3?): number
 	local list = {}
 	local G = groups[group]
-	for _, p in (G and G.members or {}) do
-		if not D.Broken(p) and p:IsDescendantOf(workspace) then
+	-- facility v1: G.parts = every tagged part of the group in both durability presets (members is empty per-part)
+	for _, p in (G and G.parts or {}) do
+		if not D.Broken(p) and p:IsDescendantOf(workspace) and p:GetAttribute("CC_State") ~= "collapsing" then
 			table.insert(list, p)
 		end
 	end
 	if G and #list > 0 then
 		-- the group is spent from now on (no further damage); its members disappear in sequence
-		G.state = "broken"
-		G.hp = 0
-		mirror(G)
+		if #G.members > 0 then
+			G.state = "broken"
+			G.hp = 0
+			mirror(G)
+		end
 		for _, p in list do
 			p:SetAttribute("CC_State", "collapsing")
 		end
@@ -646,6 +664,7 @@ function D.CollapseGroup(group: string, cat: string?, stagger: number?, origin: 
 	end)
 	local st = stagger or 0.12
 	local gen = resetGen
+	local ggen = G and G.gen or 0
 	if dfxOn() and #list > 0 then
 		local parts = {}
 		for _, p in list do
@@ -656,15 +675,15 @@ function D.CollapseGroup(group: string, cat: string?, stagger: number?, origin: 
 	task.spawn(function()
 		task.wait(0.45) -- readable warning before the first piece goes
 		for _, p in list do
-			if gen ~= resetGen then
-				return
+			if gen ~= resetGen or (G and G.gen ~= ggen) then
+				return -- full reset or area reset during the sequence
 			end
-			if p.Parent and not D.Broken(p) then
+			if p.Parent and p:GetAttribute("CC_State") == "collapsing" then
 				breakPart(p, cat or "collapse", "collapse", origin)
 			end
 			task.wait(st)
 		end
-		if G and G.state == "broken" and gen == resetGen then
+		if G and G.state == "broken" and #G.members > 0 and gen == resetGen and G.gen == ggen then
 			local dF, bF = boxFolders(G.box)
 			applyFolderT(G.folders, dF, false)
 			applyFolderT(G.folders, bF, true)
@@ -673,45 +692,135 @@ function D.CollapseGroup(group: string, cat: string?, stagger: number?, origin: 
 	return #list
 end
 
+local function resetPart(p: BasePart)
+	local s = snap[p]
+	if s then
+		for k, v in s.part do
+			p[k] = v
+		end
+		for d, v in s.desc do
+			if d.Parent then
+				for k, val in v do
+					d[k] = val
+				end
+			end
+		end
+		local dmgF, brkF = stateFolders(p)
+		applyFolder(p, dmgF, false)
+		applyFolder(p, brkF, false)
+	end
+	p:SetAttribute("CC_HpNow", p:GetAttribute("CC_Hp"))
+	p:SetAttribute("CC_State", "intact")
+end
+
+local function resetGroup(G)
+	G.gen += 1
+	G.state = "intact"
+	G.hp = G.max
+	local dF, bF = boxFolders(G.box)
+	applyFolderT(G.folders, dF, false)
+	applyFolderT(G.folders, bF, false)
+	mirror(G)
+end
+
 function D.Reset()
 	resetGen += 1
 	local n = 0
 	for _, p in CollectionService:GetTagged(TAG) do
 		if p:IsA("BasePart") then
-			local s = snap[p]
-			if s then
-				for k, v in s.part do
-					p[k] = v
-				end
-				for d, v in s.desc do
-					if d.Parent then
-						for k, val in v do
-							d[k] = val
-						end
-					end
-				end
-				local dmgF, brkF = stateFolders(p)
-				applyFolder(p, dmgF, false)
-				applyFolder(p, brkF, false)
-			end
-			p:SetAttribute("CC_HpNow", p:GetAttribute("CC_Hp"))
-			p:SetAttribute("CC_State", "intact")
+			resetPart(p)
 			n += 1
 		end
 	end
 	for _, G in groups do
-		G.state = "intact"
-		G.hp = G.max
-		local dF, bF = boxFolders(G.box)
-		applyFolderT(G.folders, dF, false)
-		applyFolderT(G.folders, bF, false)
-		mirror(G)
+		resetGroup(G)
 	end
 	fire("cc_reset", {})
 	if dfxOn() then
 		fire("dfx_reset", {})
 	end
 	return n
+end
+
+-- facility v1: exact reset of one area (every tagged part under root, every group with a container or part under root).
+-- Collapse sequences of those groups stop; other areas keep their state.
+function D.ResetIn(root: Instance): number
+	local n = 0
+	for _, p in CollectionService:GetTagged(TAG) do
+		if p:IsA("BasePart") and p:IsDescendantOf(root) then
+			resetPart(p)
+			n += 1
+		end
+	end
+	for _, G in groups do
+		local inside = G.box ~= nil and (G.box == root or G.box:IsDescendantOf(root))
+		if not inside then
+			for _, p in G.parts do
+				if p:IsDescendantOf(root) then
+					inside = true
+					break
+				end
+			end
+		end
+		if inside then
+			resetGroup(G)
+		end
+	end
+	fire("cc_reset", { root = root })
+	if dfxOn() then
+		fire("dfx_reset", { root = root })
+	end
+	return n
+end
+
+-- facility v1: switch durability preset (test-only). Restores everything exactly, then re-registers every tagged part
+-- under the new mode / scale. c = { groups: boolean?, hpScale: number? }
+function D.Configure(c: { groups: boolean?, hpScale: number? })
+	D.Reset()
+	if c.groups ~= nil then
+		cfg.groups = c.groups
+	end
+	if typeof(c.hpScale) == "number" and c.hpScale > 0 then
+		cfg.hpScale = c.hpScale
+	end
+	table.clear(groupOfPart)
+	for _, G in groups do
+		G.members = {}
+		G.parts = {}
+		G.max = B.Hp[G.kind] * cfg.hpScale
+		G.hp = G.max
+		G.state = "intact"
+	end
+	for _, p in CollectionService:GetTagged(TAG) do
+		if p:IsA("BasePart") then
+			p:SetAttribute("CC_HpNow", nil)
+			D.Prepare(p)
+			if p:GetAttribute("CC_HpNow") == nil or groupOfPart[p] then
+				p:SetAttribute("CC_State", "intact")
+			end
+		end
+	end
+	for _, G in groups do
+		if #G.members == 0 then
+			-- per-part preset: clear stale pool attributes from the container and its damaged-stage parts
+			local list = table.clone(G.dmgParts)
+			if G.box then
+				table.insert(list, G.box)
+			end
+			for _, x in list do
+				x:SetAttribute("CC_State", nil)
+				x:SetAttribute("CC_HpNow", nil)
+				x:SetAttribute("CC_Hp", nil)
+			end
+		end
+		mirror(G)
+	end
+	log({ kind = "dfx_config", groups = cfg.groups, hpScale = cfg.hpScale })
+	return D.Config()
+end
+
+function D.Config(): { groups: boolean, hpScale: number }
+	return { groups = cfg.groups, hpScale = cfg.hpScale }
 end
 
 -- test helper: every property that differs from the snapshot (empty list = exact restore)
@@ -759,7 +868,7 @@ function D.Groups(): { [string]: any }
 		for _ in G.folders do
 			n += 1
 		end
-		out[id] = { kind = G.kind, hp = G.hp, max = G.max, state = G.state, members = #G.members, stageParts = n }
+		out[id] = { kind = G.kind, hp = G.hp, max = G.max, state = G.state, members = #G.members, parts = #G.parts, stageParts = n, pooled = #G.members > 0 }
 	end
 	return out
 end

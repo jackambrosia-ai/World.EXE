@@ -62,7 +62,7 @@ local function handle(kind: string, e)
 	if kind == "dfx_state" then
 		DFX.OnState(e)
 	elseif kind == "dfx_reset" then
-		DFX.OnReset()
+		DFX.OnReset(e and e.root)
 	elseif kind == "dfx_collapse_warn" then
 		DFX.CollapseWarn(e)
 	elseif kind == "dfx_boom" then

@@ -1036,8 +1036,13 @@ function DFX.OnState(e)
 	stats.handlerMax = math.max(stats.handlerMax, ms)
 end
 
-function DFX.OnReset()
+-- root (facility v1): reset only parts under that instance (area reset); nil = everything
+function DFX.OnReset(root: Instance?)
 	for p, s in parts do
+		if root and not p:IsDescendantOf(root) then
+			continue
+		end
+		parts[p] = nil
 		clearList(s.overlays, "overlays")
 		clearList(s.remnants, "remnants")
 		if s.color0 and p.Parent then
@@ -1067,7 +1072,6 @@ function DFX.OnReset()
 			end
 		end
 	end
-	table.clear(parts)
 	for _, b in warnBoxes do
 		b:Destroy()
 	end
