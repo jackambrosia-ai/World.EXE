@@ -204,6 +204,24 @@ end
 function D.Init(ctx)
 	fire = ctx.fire
 	log = ctx.log
+	-- (v2) every group container is registered FIRST, tagged members or not: its stage folders are snapshotted at their
+	-- authored values and hidden. Untagged (not yet approved) groups therefore never show overlapping stages, and the
+	-- snapshot is taken while every stage is still in Workspace (before any map-side state switch could move it).
+	for _, d in workspace:GetDescendants() do
+		if not d:IsA("BasePart") then
+			local gid = d:GetAttribute("DFX_Group")
+			if typeof(gid) == "string" and gid ~= "" and not groups[gid] then
+				local kind = d:GetAttribute("CC_Kind")
+				if typeof(kind) ~= "string" or not B.Resist[kind] then
+					kind = "weak_wall"
+				end
+				local G = { id = gid, box = d, members = {}, kind = kind, max = B.Hp[kind], state = "intact" }
+				G.hp = G.max
+				groups[gid] = G
+				snapBoxFolders(G)
+			end
+		end
+	end
 	for _, p in CollectionService:GetTagged(TAG) do
 		D.Prepare(p)
 	end
