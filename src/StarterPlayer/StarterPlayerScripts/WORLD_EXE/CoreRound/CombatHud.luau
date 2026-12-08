@@ -250,6 +250,10 @@ function H.Hit(kind: string, dmg: number?, target: any)
 		hitColor, hitSize, hitLife = COL.head, 14, 0.3
 	elseif kind == "stun" or kind == "resist" or kind == "immune" then
 		hitColor, hitSize, hitLife = COL.blocked, 12, 0.4
+	elseif kind == "struct" then -- own bullet damaged a breakable structure
+		hitColor, hitSize, hitLife = Color3.fromRGB(190, 205, 220), 9, 0.2
+	elseif kind == "struct_none" then -- the structure ignores bullets
+		hitColor, hitSize, hitLife = COL.blocked, 8, 0.3
 	else
 		hitColor, hitSize, hitLife = Color3.new(1, 1, 1), 12, 0.25
 	end
@@ -259,13 +263,15 @@ function H.Hit(kind: string, dmg: number?, target: any)
 		lastHitText = "RESISTED"
 	elseif kind == "immune" then
 		lastHitText = "IMMUNE"
+	elseif kind == "struct_none" then
+		lastHitText = "NO EFFECT"
 	else
 		if t - dmgT > 1.0 or target ~= dmgTarget then
 			dmgSum = 0
 		end
 		dmgTarget = target
 		dmgSum += dmg or 0
-		lastHitText = (if kind == "kill" then "ELIMINATED " elseif kind == "head" then "HEAD " else "") .. tostring(dmgSum)
+		lastHitText = (if kind == "kill" then "ELIMINATED " elseif kind == "head" then "HEAD " else "") .. tostring(math.floor(dmgSum + 0.5))
 		if kind == "kill" then
 			dmgSum, dmgTarget = 0, nil
 		end

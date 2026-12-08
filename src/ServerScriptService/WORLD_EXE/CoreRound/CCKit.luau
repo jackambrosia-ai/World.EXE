@@ -6,6 +6,7 @@
 local Players = game:GetService("Players")
 local CoreRound = game:GetService("ReplicatedStorage"):WaitForChild("WORLD_EXE"):WaitForChild("CoreRound")
 local ClassKit = require(CoreRound:WaitForChild("ClassKit"))
+local CombatTuning = require(CoreRound:WaitForChild("CombatTuning")) -- structure-damage A/B presets; baseline = ClassKit
 local CCHit = require(CoreRound:WaitForChild("CCHit"))
 local CCDestruct = require(script.Parent:WaitForChild("CCDestruct"))
 
@@ -385,7 +386,7 @@ local function shockwave(a, payload)
 				end
 			end
 		end
-		local structs = CCDestruct.Box(CFrame.lookAt(origin + flat * (S.Range * 0.5), origin + flat * S.Range), Vector3.new(S.Range * 0.9, 8, S.Range), ClassKit.Breakable.ShockwaveDamage, "shockwave", a.name)
+		local structs = CCDestruct.Box(CFrame.lookAt(origin + flat * (S.Range * 0.5), origin + flat * S.Range), Vector3.new(S.Range * 0.9, 8, S.Range), CombatTuning.Breakable().ShockwaveDamage, "shockwave", a.name)
 		ctx.fireAll("cc_fx", { kind = "shockwave", model = a.model, origin = origin, dir = flat, range = S.Range, half = S.HalfAngle, travel = S.TravelSeconds })
 		ctx.log({ kind = "shockwave", player = a.name, hits = hits, props = props, structs = structs })
 	end)
@@ -542,7 +543,7 @@ local function rampageStep(a)
 			end
 		end
 		local cf = CFrame.lookAt(root.Position + rp.dir * (R.StructureReach * 0.5 + 1), root.Position + rp.dir * 10)
-		rp.structs += CCDestruct.Box(cf, Vector3.new(5, 6.5, R.StructureReach), ClassKit.Breakable.RampageDamage, "rampage", a.name)
+		rp.structs += CCDestruct.Box(cf, Vector3.new(5, 6.5, R.StructureReach), CombatTuning.Breakable().RampageDamage, "rampage", a.name)
 	elseif rp.mode == "slam" then
 		if t - rp.t0 > R.SlamTimeout then
 			return endRampage(a, "no_landing", 0.5)
@@ -575,7 +576,7 @@ local function rampageStep(a)
 					end
 				end
 			end
-			rp.structs += CCDestruct.Area(pos, R.SlamRadius * 0.55, ClassKit.Breakable.SlamDamage, "slam", a.name)
+			rp.structs += CCDestruct.Area(pos, R.SlamRadius * 0.55, CombatTuning.Breakable().SlamDamage, "slam", a.name)
 			ctx.fireAll("cc_fx", { kind = "slam", model = a.model, pos = pos, radius = R.SlamRadius })
 			endRampage(a, "landed")
 		end
@@ -643,7 +644,7 @@ local function remoteDet(a, g, payload)
 			if t >= o.armAt then
 				local pos = o.part.Position
 				removeObj(o, "detonated")
-				CC.Explode(pos, C.Radius, C.Damage, a, "remote_det", { minFrac = C.MinDamageFrac, selfScale = C.SelfScale, structCat = "explosive", structDamage = C.Damage * 2.6 })
+				CC.Explode(pos, C.Radius, C.Damage, a, "remote_det", { minFrac = C.MinDamageFrac, selfScale = C.SelfScale, structCat = "explosive", structDamage = C.Damage * CombatTuning.Struct("remote_det") })
 				n += 1
 			end
 		end
@@ -910,7 +911,7 @@ local function projectileStep(o, dt: number)
 		local at = pos + step.Unit * hitAD
 		local R = ClassKit.Rpg
 		removeObj(o, "impact")
-		CC.Explode(at, R.Radius, R.Damage, owner, "rpg", { minFrac = R.MinDamageFrac, selfScale = R.SelfScale, direct = hitA, directBonus = R.DirectBonus, structCat = "rpg", structDamage = R.Damage * 3 })
+		CC.Explode(at, R.Radius, R.Damage, owner, "rpg", { minFrac = R.MinDamageFrac, selfScale = R.SelfScale, direct = hitA, directBonus = R.DirectBonus, structCat = "rpg", structDamage = R.Damage * CombatTuning.Struct("rpg_blast_actor") })
 		return
 	end
 	if w then
@@ -918,8 +919,8 @@ local function projectileStep(o, dt: number)
 			local R = ClassKit.Rpg
 			removeObj(o, "impact")
 			-- direct structure hit: full RPG structure damage on that part, then the blast
-			CCDestruct.Damage(w.Instance, R.Damage * 3, "rpg", owner and owner.name)
-			CC.Explode(w.Position + w.Normal * 0.5, R.Radius, R.Damage, owner, "rpg", { minFrac = R.MinDamageFrac, selfScale = R.SelfScale, structCat = "rpg", structDamage = R.Damage * 2 })
+			CCDestruct.Damage(w.Instance, R.Damage * CombatTuning.Struct("rpg_direct"), "rpg", owner and owner.name)
+			CC.Explode(w.Position + w.Normal * 0.5, R.Radius, R.Damage, owner, "rpg", { minFrac = R.MinDamageFrac, selfScale = R.SelfScale, structCat = "rpg", structDamage = R.Damage * CombatTuning.Struct("rpg_blast_wall") })
 		else
 			-- tracking grenade sticks where it lands, then pulses
 			part.CFrame = CFrame.new(w.Position + w.Normal * 0.45)
@@ -1007,7 +1008,7 @@ function K.Update(dt: number)
 				elseif t >= o.triggerAt then
 					local pos = o.part.Position
 					removeObj(o, "exploded")
-					CC.Explode(pos, M.Radius, M.Damage, owner, "explosive_mine", { minFrac = M.MinDamageFrac, selfScale = 0, structCat = "explosive", structDamage = M.Damage * 2 })
+					CC.Explode(pos, M.Radius, M.Damage, owner, "explosive_mine", { minFrac = M.MinDamageFrac, selfScale = 0, structCat = "explosive", structDamage = M.Damage * CombatTuning.Struct("mine") })
 				end
 			end
 		elseif o.kind == "jump_pad" then

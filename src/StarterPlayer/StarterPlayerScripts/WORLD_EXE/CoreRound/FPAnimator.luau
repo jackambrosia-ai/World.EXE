@@ -74,6 +74,11 @@ function A.Play(kind: string, name: string, dur: number?, id: string?): boolean
 		table.insert(fading, cur)
 	end
 	cur = { kind = kind, name = name, clip = clip, t = 0, w = 0, dur = dur or (if type(clip.dur) == "number" then clip.dur else 1), id = id, fired = {}, fade = Cfg.FadeOut }
+	-- A/B candidate "release sync" (presentation only, tuning lab places only): start just before the release pose
+	local rel = Cfg.Release and Cfg.Release[name]
+	if rel and workspace:GetAttribute("WORLD_EXE_TuneLab") == true and workspace:GetAttribute("CC_FpReleaseSync") == true then
+		cur.t = math.max(0, rel - Cfg.ReleaseLead / cur.dur)
+	end
 	return true
 end
 

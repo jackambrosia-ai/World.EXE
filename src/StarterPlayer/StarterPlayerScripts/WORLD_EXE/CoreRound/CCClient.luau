@@ -17,6 +17,7 @@ local CoreConfig = require(CoreRound:WaitForChild("CoreConfig"))
 -- Combat Polish v1: every effect / sound goes through CombatFx hooks (Session 4 overrides them); the HUD is CombatHud
 local CombatFx = require(script.Parent:WaitForChild("CombatFx"))
 local CombatFxDefault = require(script.Parent:WaitForChild("CombatFxDefault"))
+local CombatFxDfxBridge = require(script.Parent:WaitForChild("CombatFxDfxBridge"))
 local HUD = require(script.Parent:WaitForChild("CombatHud"))
 local emit = CombatFx.Emit
 
@@ -520,6 +521,9 @@ local function onEvent(kind: string, e)
 		emit("kill", { victim = e.victim, by = e.by, cause = e.cause, own = e.by == player.Character, ownDeath = e.victim == player.Character })
 	elseif kind == "cc_knock" then
 		Movement.Impulse(e.v, 0.6, "knock_" .. tostring(e.cause))
+	elseif kind == "cc_struct" then
+		-- own bullet on a breakable: small marker with the running damage, or NO EFFECT when the kind ignores bullets
+		HUD.Hit(if (e.dmg or 0) > 0 then "struct" else "struct_none", e.dmg, e.group or e.part)
 	elseif kind == "cc_boom" then
 		emit("explosion", { pos = e.pos, radius = e.radius, cause = e.cause, near = nearMe(e.pos, e.radius * 2.5) })
 	elseif kind == "cc_break" then
@@ -817,6 +821,10 @@ function C.Start(deps)
 	Fx = deps.fx
 	Movement = deps.movement
 	CombatFxDefault.Start({ fx = Fx, shake = function(a)
+		C.Shake(a)
+	end })
+	-- Session 4's presentation replaces the impact and explosion placeholders when Workspace.WORLD_EXE_DFX is on
+	CombatFxDfxBridge.Start({ shake = function(a)
 		C.Shake(a)
 	end })
 	HUD.Start({ emit = emit })
@@ -1138,6 +1146,8 @@ function C.Test(op: string, a, b)
 		local out = C._trace or {}
 		C._trace = {}
 		return out
+	elseif op == "FxBridge" then -- bridge state and counters (Studio checks: no double presentation)
+		return { active = CombatFxDfxBridge.Active, stats = table.clone(CombatFxDfxBridge.Stats) }
 	end
 	return "unknown"
 end
