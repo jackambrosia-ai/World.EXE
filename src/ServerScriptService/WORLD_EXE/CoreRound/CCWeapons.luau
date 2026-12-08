@@ -13,6 +13,7 @@
 -- ported). With authored breakables only, a wall that broke < 1 RTT ago can still block a shot.
 local CoreRound = game:GetService("ReplicatedStorage"):WaitForChild("WORLD_EXE"):WaitForChild("CoreRound")
 local ClassKit = require(CoreRound:WaitForChild("ClassKit"))
+local CombatTuning = require(CoreRound:WaitForChild("CombatTuning")) -- structure-damage A/B presets; baseline = ClassKit
 local CCHit = require(CoreRound:WaitForChild("CCHit"))
 local CCDestruct = require(script.Parent:WaitForChild("CCDestruct"))
 
@@ -222,7 +223,10 @@ local function shoot(a, payload)
 	elseif result == "GADGET" and gadget then
 		CC.DamageGadget(gadget, def.damage, a)
 	elseif hit and CCDestruct.IsBreakable(hit.Instance) then
-		CCDestruct.Damage(hit.Instance, def.damage * ClassKit.Weapon.StructureBulletScale, "bullet", a.name)
+		local sd = CCDestruct.Damage(hit.Instance, def.damage * CombatTuning.BulletScale(), "bullet", a.name)
+		if a.player and ctx.fireTo then -- HUD feedback: did this shot damage the structure, or is it immune to bullets
+			ctx.fireTo(a.player, "cc_struct", { dmg = sd, part = hit.Instance, group = hit.Instance:GetAttribute("DFX_Group") })
+		end
 	end
 	SHOTLOG[#SHOTLOG + 1] = { t = t, shooter = a.name, weapon = def.id, result = result, dmg = dmgDone, cone = cone, back = t - viewT, d = (endPos - origin).Magnitude, target = bestA and bestA.name, ammo = w.ammo }
 	if #SHOTLOG > 600 then

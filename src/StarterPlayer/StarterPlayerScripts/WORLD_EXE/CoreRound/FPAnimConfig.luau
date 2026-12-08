@@ -401,6 +401,13 @@ C.Clips = {
 	},
 }
 
+-- Release point of each gadget clip (normalised clip time at which the hand lets go / the trigger breaks).
+-- Used by: (1) the presentation-only A/B candidate "release sync" (Workspace.CC_FpReleaseSync == true in a tuning
+-- lab place: the clip starts ReleaseLead seconds before this point, because the server applies the gadget at the
+-- key press); (2) documentation of the timing a server-side release-timed candidate would need (NOT built).
+C.Release = { g_throw = 0.44, g_toss = 0.46, g_place = 0.54, g_detonate = 0.42, g_stun = 0.16, g_rpg = 0.2 }
+C.ReleaseLead = 0.05
+
 -- which clip presents which gadget / ability result (CCClient reports these ids)
 C.Present = {
 	gadget = {
