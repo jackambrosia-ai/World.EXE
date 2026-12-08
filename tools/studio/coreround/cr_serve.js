@@ -38,4 +38,4 @@ http.createServer((q, r) => {
     return send(200, fs.readFileSync(p));
   }
   send(404, "not found");
-}).listen(8791, "127.0.0.1", () => console.log("coreround serve ready 8791 " + SRC));
+}).listen(Number(process.env.CR_PORT || 8791), "127.0.0.1", () => console.log("coreround serve ready " + (process.env.CR_PORT || 8791) + " " + SRC));

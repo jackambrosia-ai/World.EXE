@@ -141,7 +141,32 @@ local SOUNDS = {
 Fx.Play = play -- Three-Class Combat: the same pooled animated parts for its effects
 
 -- pitch: optional multiplier on the sound's base playback speed (charge ticks rise in pitch)
+-- Destruction FX v1 (Session 4): when Workspace.WORLD_EXE_DFX is on and the A/B mode is "new", legacy names are
+-- routed to the local sound-design bank (DFX/Sfx). Unknown names, or mode "old", keep the original placeholders.
+local sfxMod: any = nil
+local function sfx(): any
+	if sfxMod == nil then
+		local f = script.Parent:FindFirstChild("DFX")
+		local m = f and f:FindFirstChild("Sfx")
+		sfxMod = if m then require(m :: ModuleScript) else false
+	end
+	return sfxMod
+end
+
 function Fx.Sound(name: string, at: Vector3?, pitch: number?)
+	if workspace:GetAttribute("WORLD_EXE_DFX") == true then
+		local S = sfx()
+		if S and S.Mode == "new" then
+			local id = S.FromLegacy(name, at, pitch)
+			if id then
+				S.Play(id, at)
+				return
+			end
+			if name == "block" then
+				return -- breakables now sound through DFX by material
+			end
+		end
+	end
 	local def = SOUNDS[name]
 	if not def then
 		return

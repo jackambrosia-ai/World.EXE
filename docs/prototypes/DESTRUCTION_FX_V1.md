@@ -1,0 +1,126 @@
+# Destruction, VFX and Sound v1 (Session 4 prototype)
+
+Date: 2026-12-07. Branch `proto/destruction-fx-v1` (from PR #30 head `aea4d2c`). The place is an isolated local copy, `C:\WORLD.EXE-Art\DestructionFX\place\WorldEXE_CoreRound_DestructionFX_v1.rbxlx`.
+Nothing was uploaded, published or merged, and no paid services were used. All testing was **solo Studio Play** (no multi-client session).
+
+## 1. Review of CCDestruct and Fx (before)
+
+| Area | Finding |
+|---|---|
+| State model | `CC_Breakable` + `CC_Kind`: intact, damaged (the server darkens Color, which replicates to everyone), broken (CanCollide, CanQuery and CanTouch off, Transparency 1). The model was sound, and the server stays authoritative. |
+| Reset | It **did not restore the original state**: it forced CanQuery and CanTouch to true and decal Transparency to 0, and ignored Textures, lights, Material and CastShadow. A part authored with CanTouch=false or a 0.3 decal came back different. |
+| Break visuals | CCClient `cc_break` spawned unanchored Concrete cubes for every material, with one "block" sound. There was no per-material identity, no budget and no quality setting. |
+| Fx sounds | All sounds were pitch-shifted Roblox built-in `rbxasset://sounds/*` placeholders. Guns used the "throw" sound at a different pitch per weapon, and grapple used it too. |
+| Cost risk | Several breaks in one frame spawned all their debris at once. There was no pooling. |
+
+## 2. What was built
+
+- **Server (`CCDestruct.luau`, rewritten; S4-owned).**
+  - It takes a snapshot of every breakable at registration: Transparency, Color, Material, CanCollide, CanQuery, CanTouch and CastShadow, plus descendant Decal/Texture Transparency and SurfaceGui/Light/Particle/Beam/Trail Enabled.
+  - `Reset()` restores that snapshot exactly. `Verify()` lists any mismatch, and gives **0 mismatches after reset** on all 48 bay breakables, including the five probe parts with non-default originals.
+  - Optional authored `DFX_Damaged` / `DFX_Broken` folders are shown or hidden.
+  - `CollapseGroup(group, cat, stagger, origin)` warns 0.45 s ahead (`dfx_collapse_warn`), then breaks the parts in order: `DFX_Order`, then top-down.
+  - In DFX mode the server sends one `dfx_state` event per change (part, state, material, style, cause, origin, group) and **no longer changes visuals itself**. Collision and query stay on the server, and every visual is client-side. With the gate off, the legacy events and behaviour are unchanged.
+- **Profiles (`DFXProfiles.luau`).** Five material profiles (stone, concrete, wood, glass, metal), each covering chunk size and count, fine debris, dust, sparks, remnant style, crack style and sound ids. Also a corruption palette, collapse sounds and four quality levels.
+- **Client (`DFX/DFX.luau` + `DFXClient.client.luau`).**
+  - Debris is pooled and anchored, with kinematic flight. It is never physics-simulated, so it cannot desync or block players. Particles come from pooled emitters using `Emit(n)`.
+  - The event queue drains under a per-frame time budget, so a burst of events is spread over a few frames instead of spiking one.
+  - Damaged state:
+    - stone and concrete get random-walk cracks;
+    - wood gets straight grain splits;
+    - metal gets scratches and a dent with a lit rim;
+    - glass gets a star crack with rings.
+  - Broken state:
+    - concrete gets jagged remnant edges with rebar;
+    - wood gets plank stubs with splinters;
+    - glass gets wedge shards;
+    - metal gets bent flaps with a short hot tear line;
+    - stone gets jagged edges.
+  - Remnants are built only on edges that touch other collidable geometry, so freestanding walls leave no floating frames.
+  - Bullet impacts leave material marks (cap 40) with dust, sparks, chips and a hit sound.
+  - Explosions show a short neon core, a light, a ground ring, a capped scorch decal (12 max, 8 s fade), fire/smoke/spark bursts, capped shake, and a distant-boom variant beyond 160 studs.
+- **Sound (`DFX/Sfx.luau`, `SfxBank.luau`).**
+  - 64 ids and 145 original WAVs.
+  - Variants rotate without immediate repeats.
+  - Voices are limited per id and globally, sounds are distance-culled, and SoundGroups are set per category.
+  - `Fx.Sound` routes to the new bank, so existing weapon and ability calls get new sounds without being edited. F7 switches old and new for A/B listening.
+- **Test tools (Studio only).**
+  - `DFXTest.server.luau`: Blast, Hit, Impact, Collapse, Reset, Verify and bench operations.
+  - `tools/studio/coreround/dfx_20_build_bay.luau`: builds the test bay, which holds:
+    - the five material panels, each with a reset probe;
+    - corruption panels;
+    - a physical balcony collapse;
+    - a simulation-collapse crown;
+    - a field of 24 walls.
+
+## 3. Concepts shown
+
+| Concept | Look | Where |
+|---|---|---|
+| Physical destruction | Material-true debris, dust, cracks and remnants. The collapse warning is dust trickle, a creak and a small shake; slabs fall in order, then break up where they land. | `DFX_01`, `DFX_02` |
+| Reality corruption | The panel glitches into pixel-snapped voxel cubes, a few of them neon cyan or magenta, then reassembles in reverse on reset ("repair"). | `DFX_02` |
+| Simulation collapse | A wireframe flashing red and cyan warns first; the blocks lift and drift off-axis, scan slices pass through them, then they dissolve into pixels. | `DFX_02`, `DFX_03` |
+
+Shake is capped (`ShakeCap` 0.35), smoke is short-lived, and the scorch is small and light, following the brief ("clear, satisfying, no excessive shake or smoke").
+
+## 4. Effects quality settings
+
+| Level | Debris | Live pieces | Particles | Remnants | Cracks | Lights | Frame budget |
+|---|---|---|---|---|---|---|---|
+| High | 1.0 | 220 | full | up to 500 | yes | yes | 4.0 ms |
+| Medium | 0.7 | 140 | reduced | up to 300 | yes | yes | 3.0 ms |
+| Low | 0.4 | 70 | reduced | none | simple | no | 2.0 ms |
+| Minimal | 0.15 | 25 | minimal | none | none | no | 1.2 ms |
+
+F6 cycles through the levels in game. The levels are meant to become a player setting later; that menu belongs to S1's HUD and is not built here.
+
+## 5. Scalability test (8 simultaneous RPG blasts, 24 walls broken at once)
+
+| | High | Low | Minimal |
+|---|---|---|---|
+| Server `Area()` cost, all blasts | ~3 ms total | ~3 ms | ~3 ms |
+| Server Heartbeat max | 19-26 ms | 19-26 ms | 56 ms (one frame, unexplained) |
+| Client debris pieces | 189 | 49 | 24 |
+| Client remnants | 100 | 0 | 0 |
+| Particle emits | 426 | 90 | n/a |
+| Client handler time | 32.5 ms spread over 8 frames, max 2.4 ms per frame | 27 ms over 12 frames | 39.5 ms over 24 frames |
+
+- **Caveat 1: client frame times are not valid.** The Studio window was in the background, which caps it at about 15 fps. What was measured is the code's own time per frame, not the frame rate. A foreground, multi-client run is needed before any FPS claim. No mobile claim is made.
+- **Caveat 2: fixed costs per event dominate.** These are about 0.2 ms per sound start and raycasts at about 0.05 ms each, which is why Minimal is not cheaper overall. Next step: pool Sound objects.
+- The 56 ms server frame in the Minimal run needs a repeat before it is treated as real.
+
+## 6. Sound
+
+- Every sound is original procedural synthesis (`tools/audio/dfx_synth.py`). The per-file seed, generator, sha256 and licence are in `DFX_SOUND_SOURCES.md` and `C:\WORLD.EXE-Art\DestructionFX\audio\manifest.json`.
+- No uploads. Sounds are auditioned only from a local Studio content folder.
+- Audible A/B videos, recorded in game with game audio and captions saying which sound is OLD and which is NEW, are in `C:\WORLD.EXE-Art\DestructionFX\evidence\ab\`:
+  - `AB_01_weapons_hits.mp4`: SMG, AR and LMG bursts; reload; hit, head and kill.
+  - `AB_02_destruction_explosions.mp4`: the five material breaks; grenade and RPG.
+  - `AB_03_abilities_movement.mp4`: shockwave, rampage, jump pad, detonator, stun, slide and land, grapple.
+  - `AB_04_new_only_steps_objectives_ui.mp4`: footsteps for four surfaces, corruption, collapse, vault, core, uplink, collapse alert, UI. These had no placeholder before.
+- Note: the corner status label in the A/B videos reads "SOUND: NEW" throughout. The big caption is the right label for each half.
+- Mix note: the RPG explosion peaks at about 1.0 full scale in `AB_02`. Lower `exp_rpg` by about 2 dB in the next pass.
+
+## 7. Contracts proposed (awaiting coordinator agreement)
+
+The full text is in `side-session-notes/.../dfx-interfaces-S4-PROPOSAL.md`.
+
+- **A. S1 ↔ S4 hook API.** Weapons and abilities keep calling `Fx.Sound` and `Fx.*`. S4 adds `DFX.Impact(pos, normal, material, weapon)` and `DFX.Explosion(pos, radius, kind)` for S1 to call, and S1's HUD files are not edited. No S1 module was changed in this prototype.
+- **B. S2 ↔ S4 tagging and reset contract.**
+  - Breakables carry `CC_Breakable` with `CC_Kind`, optional `DFX_Material` (otherwise derived from Material), `DFX_Style` (physical, corruption or simulation), `DFX_Group`/`DFX_Order` for collapses, and optional `DFX_Damaged`/`DFX_Broken` child folders.
+  - The server snapshot covers everything S2 authors, so the Abbey's decals, lights and collision flags return exactly on reset.
+
+## 8. Limitations and open items
+
+- Solo Studio Play only. No 2+ client test, so replication of the `dfx_state` stream under load is unmeasured.
+- Client frame rate not measured (window in the background). Mobile not assessed.
+- Sounds play only in this Studio install (local content folder). A live game needs uploads, which need owner approval.
+- The CCClient legacy break path is still in S1's file. In DFX mode it is bypassed by event gating, not removed.
+- Lessons for the vault have not been written yet; lesson ids are needed from the coordinator.
+
+## 9. Evidence
+
+- Videos (game audio): `evidence/video/DFX_01_materials_damage_break.mp4`, `DFX_02_corruption_repair_collapse.mp4`, `DFX_03_impacts_explosions_quality_simcollapse.mp4`.
+- Sheets: `evidence/sheet01_materials.jpg`, `sheet02_corruption_collapse.jpg`, `sheet03_impacts_explosions.jpg`.
+- A/B audio: `evidence/ab/AB_01..04*.mp4`.
+- City tools index: `C:\WORLD.EXE-Art\Coordination\CITY_ARCHITECTURE_TOOLS_INDEX_2026-12-07.md` and snapshot `Backups\CityArchitectureTools_snapshot_2026-12-07.zip`.
