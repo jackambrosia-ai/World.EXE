@@ -136,11 +136,19 @@ option for the owner; nothing is applied.
 | Heartbeat step | 0.73 ms | 0.78 ms |
 | Physics step | 0.32 ms | 0.24 ms |
 | Total memory (Studio process tag) | 2,472 MB | 2,474 MB |
-| Frame time | **NOT VALID** | **NOT VALID** |
+| Frame time | see below | see below |
 
-Frame time could not be measured: Studio was in the background and throttles to 15 fps there (66.7 ms every frame, one
-224 ms spike at a class change). A valid number needs the window in the foreground, which needs the owner's OK.
-Render cost, multi-client and low-end devices: NOT TESTED.
+**Frame time, measured in the saved Combat Polish place with Studio in the foreground (owner's OK, 2026-12-07), solo:**
+
+| Run | Frames | Mean | Median | 95th | 99th | Worst |
+|---|---|---|---|---|---|---|
+| Idle, Heavy, 6 s | 368 | 16.67 ms (60 fps) | 16.65 | 19.13 | 20.32 | 21.95 ms |
+| Heavy: fire, reload, RPG, mine, Rampage, slam, 16 s | 966 | 16.67 ms (60 fps) | 16.47 | 19.01 | 19.73 | 21.15 ms |
+| Light: fire, reload, stun, charges + objective feed, 22 s (while recording) | 1,330 | 16.67 ms (60 fps) | 16.66 | 19.05 | 19.67 | 21.66 ms |
+
+PASSED for this machine: the frame rate sat on the 60 fps cap in all three runs, with no frame over 22 ms. Because the
+cap hides the headroom, this shows "no visible cost", not how much is spare. Multi-client, a full 12-player match and
+low-end devices: NOT TESTED. (The earlier background runs throttled to 15 fps and are not valid.)
 
 ## 7. Evidence
 
@@ -154,11 +162,15 @@ Folder `C:\WORLD.EXE-Art\CoreRound\CombatPolish\evidence\`.
 | `video\CP_VIDEO_04a_objective_hud_vault_core_uplink.mp4` | Objective HUD: vault, core, upload, contest, steal, rival score |
 | `video\CP_VIDEO_04b_objective_hud_collapse_and_result.mp4` | Own upload, score change, unstable, critical countdown, collapse, result screen |
 | `video\CP_VIDEO_05_heavy_destruction_interactions.mp4` | Bastion on a barricade, RPG and Rampage on a weak wall |
+| `video\CP_VIDEO_06_light_combat_with_objective_feed_foreground.mp4` | Foreground, 30 fps: Light weapon and kit with the objective feed running |
+| `video\CP_VIDEO_07_medium_weapon_and_kit_foreground.mp4` | Foreground, 30 fps: Medium weapon and kit |
+| `video\CP_VIDEO_08_heavy_weapon_and_kit_foreground.mp4` | Foreground, 30 fps: Heavy weapon and kit |
 | `stills\CP_01…`, `CP_02…` | First-person HUD with hit marker; result screen with a tie at the line |
 
-**The clips are real Play sessions with scripted input, about 10 frames per second, at most 30 s each** (the Studio
-capture tool's limits; the window was in the background). They show order, states and read-outs. They cannot show
-smoothness or feel. Proper 60 fps footage needs the foreground and the recorder, which needs the owner's OK.
+**All clips are real Play sessions with scripted input, at most 30 s each.** Clips 01 to 05 were recorded in the
+background at about 10 frames per second. Clips 06 to 08 were recorded in the foreground in the saved place and are
+30 frames per second, which is what the Studio capture tool writes; there is no 60 fps recording. They show order,
+states and read-outs. Scripted input cannot show feel.
 
 ## 8. Character scale and hitbox comparison, independent of cosmetics
 
@@ -169,10 +181,10 @@ bodies (base layer only) when they arrive.
 
 ## 9. Not done, and why
 
-- **Place not saved.** The work ran in my existing scratch Studio window. The isolated copy
-  `CombatPolish\place\WorldEXE_CoreRound_CombatPolish_v1.rbxlx` (start copy of FP Animation `54f08253…`, backup `00`)
-  has not been opened: opening Studio takes the screen focus, which needs the owner's OK.
-- **Frame time and 60 fps footage:** same reason.
+- **Place: DONE 2026-12-07 (owner's OK).** `CombatPolish\place\WorldEXE_CoreRound_CombatPolish_v1.rbxlx` now holds
+  this branch's code (58 files synced, no mismatches) and `Workspace.WORLD_EXE_MatchProto = true`. SHA-256
+  `046365f4…b71a`; backup `CombatPolish_01_code_synced_046365f4_2026-12-07.rbxlx`. Test helpers are not in the file.
+- **60 fps recording:** not available from the Studio capture tool (30 fps). A screen recorder would be needed.
 - **Sound and VFX integration with Session 4:** interface proposed, not yet answered.
 - **Abbey integration** (spawn and objective marker conventions with Session 2): not started; nothing to integrate yet.
 - **Rig and deformation checks on Session 3's revised bodies:** waiting for the bodies.

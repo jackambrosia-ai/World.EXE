@@ -143,7 +143,6 @@ function P.Perf(secs: number, fn: (() -> ())?)
 	local conn = RunService.RenderStepped:Connect(function(dt)
 		table.insert(dts, dt)
 	end)
-	local focused0 = game:GetService("UserInputService").WindowFocused
 	local unfocus = false
 	local fc = game:GetService("UserInputService").WindowFocusReleased:Connect(function()
 		unfocus = true
@@ -182,7 +181,9 @@ function P.Perf(secs: number, fn: (() -> ())?)
 		instWorkspace = count(workspace), instFx = fx and count(fx) or 0, instHud = count(plr.PlayerGui:FindFirstChild("CC_Hud") or Instance.new("Folder")),
 		instCamera = cam and count(cam) or 0,
 		heartbeatMs = Stats.HeartbeatTimeMs, physicsMs = Stats.PhysicsStepTimeMs,
-		windowFocused = (not unfocus) and focused0 ~= false,
+		-- true only means focus was not LOST during the run (the starting focus state cannot be read); also check
+		-- fpsMean: a background Studio window throttles to about 15 fps
+		windowFocusKept = not unfocus,
 	}
 end
 
