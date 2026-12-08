@@ -187,6 +187,8 @@ The contract is in `side-session-notes/.../dfx-interfaces-S4-v2.md` and has been
   - the legacy `cc_break` / `cc_crack` payloads carry `group` and `quiet`.
 - Verify = 0 after every reset.
 
+Contract (closed 2026-12-07): `docs/prototypes/DFX_INTERFACES_V2_1.md`. Two authoring rules added at closing: damaged-stage parts in a group container are authored `CanQuery = true`; stage parts directly on a single part are authored `CanQuery = false`.
+
 ## 10. Evidence
 
 - Videos (game audio): `evidence/video/DFX_01_materials_damage_break.mp4`, `DFX_02_corruption_repair_collapse.mp4`, `DFX_03_impacts_explosions_quality_simcollapse.mp4`.
