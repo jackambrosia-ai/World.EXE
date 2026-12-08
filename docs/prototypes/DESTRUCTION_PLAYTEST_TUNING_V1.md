@@ -3,8 +3,9 @@
 Session 1, 2026-12-08. **Nothing here is approved balance.** The baseline is Class Combat v1, unchanged. The
 candidates are temporary and only work in the destruction test facility. The owner chooses after play-testing.
 
-**Status of the numbers below: calculated from the tables in `ClassKit` and the server code. Not yet confirmed by
-running them in the facility.** Section 5 lists what still has to be checked in play.
+**Status of the numbers below: calculated from the tables in `ClassKit` and the server code. A sample was then
+measured in Studio Play with the real tools (section 6). The measured values agree with the tables; area damage lands
+a few points lower because a stuck charge or a mine sits a short distance from the surface.**
 
 ## 1. How the baseline is preserved
 
@@ -13,8 +14,7 @@ running them in the facility.** Section 5 lists what still has to be checked in 
   structures") are now read through `CombatTuning`, whose `baseline` preset returns exactly those literals.
 - A preset is only honoured when the place sets `Workspace.WORLD_EXE_TuneLab = true`. In every other place the answer
   is always the baseline.
-- The active preset is `Workspace.CC_TunePreset`. After changing it, reset the facility so health pools take the new
-  maximum. `CombatTuning.Diff()` lists every value the active preset changes.
+- The active preset is `Workspace.CC_TunePreset`. Structure multipliers apply on the next use; no reset is needed. `CombatTuning.Diff()` lists every value the active preset changes.
 - Scope: how weapons, abilities and gadgets act on **structures**. Player damage, recoil, cooldowns, movement and hit
   volumes are not part of any preset.
 
@@ -87,3 +87,26 @@ Those belong to a combat balance pass, and the directive asks only for destructi
 - Whether a detonator stuck to a wall really measures as contact (the table assumes it does).
 - Group pools: that one blast across several pieces of one bay counts once.
 - That switching preset and resetting changes the pools, and that `baseline` after a candidate restores every number.
+
+## 6. Measured in Studio Play, 2026-12-08
+
+Place: Session 1's Combat Polish copy with the shared-branch code synced in (not saved), Class Test Yard structures,
+per-part health, one player, scripted input. Session 4's facility was not yet available. Scripted input says nothing
+about feel.
+
+| Check | Result | Label |
+|---|---|---|
+| Remote Detonator stuck to a fresh weak wall, baseline | Wall left on 4.2 of 300 (calculated: 1) | PASSED, near miss confirmed |
+| Same, candidate B | Wall breaks | PASSED |
+| Explosive Mine on a floor tile, enemy trigger, baseline | Tile left on 14.4 of 260 (calculated: 10) | PASSED, near miss confirmed |
+| Same, candidate B | Not run. 245.6 measured × 1.1 = 270, above 260 | NOT TESTED (calculated) |
+| Shockwave on a door, baseline | Door on 141.2 after 3 AR shots, then broke: 144 applied | PASSED. A fresh door (160) was not run |
+| Door resistance part of B, and candidate C | Need `CCDestruct` to read resistance through `CombatTuning` | NOT TESTED (requested from Session 4) |
+| RPG direct hit on a fresh weak wall | Breaks in one rocket | PASSED. The earlier clip 05 result was not reproduced |
+| Rampage charge through a weak wall | Wall breaks, charge continues | PASSED |
+| LMG on a weak wall | 12 shots, no damage, HUD shows NO EFFECT | PASSED |
+| AR on a door | 6.25 per shot; HUD marker total 19 after 3 shots (18.75) | PASSED |
+| LMG on cover | 20 damage from a 1 s burst of 10 shots | PASSED (not every shot hit the cover) |
+| Preset switch back to `baseline` | `CombatTuning.Diff()` empty, wall health as before | PASSED |
+| Stun Gun, slam against structures, SMG tables | Not run | NOT TESTED |
+| Group pools (one blast across one bay counts once) | Not run: the yard has no groups | NOT TESTED, facility only |
