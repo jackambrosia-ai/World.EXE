@@ -996,7 +996,19 @@ function DFX.OnState(e)
 		if p then
 			pf(p).damaged = true
 		end
-		presentDamaged(e)
+		if e.replaced then
+			-- the map's DFX_Damaged stage replaced this member: no crack overlays on a hidden part, just the burst
+			local prof = P.Materials[e.mat] or P.Materials.stone
+			if prof.dust then
+				local d = prof.dust
+				emit("dust_" .. e.mat, 6, e.pos, nil, dustSetup(d.color, d.size, d.life, d.alpha, d.drift))
+			end
+			if not e.quiet then
+				Sfx.Play(prof.snd.damaged, e.pos, { volume = 0.8 })
+			end
+		else
+			presentDamaged(e)
+		end
 	elseif e.state == "broken" and p then
 		local s = pf(p)
 		s.broken = true
