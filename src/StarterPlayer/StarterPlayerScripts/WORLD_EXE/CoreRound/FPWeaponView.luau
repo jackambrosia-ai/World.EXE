@@ -18,6 +18,7 @@ local RunService = game:GetService("RunService")
 
 local CoreRound = ReplicatedStorage:WaitForChild("WORLD_EXE"):WaitForChild("CoreRound")
 local Data = require(CoreRound:WaitForChild("WeaponModelData"))
+local Equipment = require(CoreRound:WaitForChild("Equipment"))
 local MoveEvents = require(script.Parent:WaitForChild("MoveEvents"))
 local Cfg = require(script.Parent:WaitForChild("FPAnimConfig"))
 local Anim = require(script.Parent:WaitForChild("FPAnimator"))
@@ -47,6 +48,9 @@ local KICK_SCALE = 0.42 -- the proxy's part scale: keeps the recoil.model number
 local SOUND = { mag_out = { "empty", 0.7 }, mag_in = { "reload", 0.85 }, charge = { "reload", 1.35 }, equip = { "catch", 1.2 }, throw = { "throw", 1 }, place = { "place", 1 }, beep = { "beep", 1 } }
 
 local model, body, current
+-- Weapon Stage C: resolved equipment (Equipment.Resolve) and the fitted sight, rebuilt when the preference changes
+local res, sightKey, reticle = nil, nil, nil
+local sightAimW: Vector3?, reticleW: Vector3?, eyeRelief: number? = nil, nil, nil
 local joints = {} -- name -> { j = joint, c0 = base C0 }
 local shown = false
 local rigFor, camFor = nil, nil
@@ -78,9 +82,12 @@ local function build(id: string): boolean
 	end
 	current = id
 	joints = {}
-	local data = Data.ByWeapon[id]
 	local folder = ReplicatedStorage:FindFirstChild("WeaponModels")
-	local src = data and folder and folder:FindFirstChild(data.id:sub(1, 1):upper() .. data.id:sub(2))
+	local prefs = Equipment.Prefs(player, id)
+	res = Equipment.Resolve(id, prefs, folder)
+	sightKey = Equipment.Key(prefs)
+	sightAimW, reticleW, eyeRelief, reticle = nil, nil, nil, nil
+	local src = res and folder:FindFirstChild(res.modelName)
 	if not src then
 		return false
 	end
@@ -111,6 +118,7 @@ local function build(id: string): boolean
 	end
 	body.PivotOffset = CFrame.new(lens(body.PivotOffset.Position))
 	body.Anchored = true
+	V.FitSight(prefs)
 	return true
 end
 
@@ -126,6 +134,85 @@ local function setShown(on: boolean)
 	if not on then
 		propTip = nil
 	end
+end
+
+-- Weapon Stage C sight fitting (presentation only; the server never sees these parts).
+-- Optic: iron parts hidden, sight parts (native placeholder) placed so SightBase = the model's SightMount; the ADS aim
+-- point becomes SightMount + SightAim and the eye distance the sight's EyeRelief. Weapon frame -> body-local is
+-- PivotOffset + lens(p) (no rotation; WeaponModels convention: pivot = GripR).
+local function wToBody(p: Vector3): CFrame
+	return CFrame.new(body.PivotOffset.Position + lens(p))
+end
+function V.FitSight(prefs)
+	if not (res and model) then
+		return
+	end
+	local sight = res.sight
+	if sight.kind ~= "optic" then
+		return
+	end
+	local hide = {}
+	for _, n in res.iron or {} do
+		hide[n] = true
+	end
+	for _, p in model:GetDescendants() do
+		if p:IsA("BasePart") and (hide[p.Name] or p:GetAttribute("HideWithOptic")) then
+			p.Transparency = 1
+		end
+	end
+	local mount = res.mount
+	for _, spec in sight.parts do
+		local p = Instance.new("Part")
+		p.Name = spec[1]
+		p.Size = lens(spec[2])
+		p.Color, p.Material, p.Transparency = spec[4], Enum.Material[spec[5]], spec[6]
+		p.CanCollide, p.CanQuery, p.CanTouch, p.CastShadow, p.Anchored = false, false, false, false, false
+		p.CFrame = body.CFrame * wToBody(mount + spec[3])
+		local w = Instance.new("Weld")
+		w.Part0, w.Part1, w.C0 = body, p, wToBody(mount + spec[3])
+		w.Parent = p
+		p.Parent = model
+	end
+	sightAimW, reticleW, eyeRelief = mount + sight.SightAim, mount + sight.ReticleAnchor, sight.EyeRelief
+	local dot = Instance.new("Part")
+	dot.Name = "Reticle"
+	dot.Shape = Enum.PartType.Ball
+	dot.Size = Vector3.one * V.DotSize
+	dot.Material = Enum.Material.Neon
+	dot.Color = Equipment.Reticle.colours[prefs.colour] or Equipment.Reticle.colours.red
+	dot.Transparency = 1 - math.clamp(0.55 * (Equipment.Reticle.brightness[prefs.bright] or 1), 0, 1)
+	dot.CanCollide, dot.CanQuery, dot.CanTouch, dot.CastShadow, dot.Anchored = false, false, false, false, true
+	dot.Parent = model
+	reticle = { part = dot, alpha = dot.Transparency, window = sight.window }
+end
+-- The dot behaves like a red dot focused at infinity: it is drawn where the CAMERA CENTRE RAY crosses the lens plane,
+-- and only while that point is inside the lens window. So when it is visible it is on the shot line (0 deg) through
+-- movement, visual recoil and ADS blending; the window edge (not the dot) moves with the weapon. V.ReticleStat records
+-- the last check for the test hook.
+V.ReticleStat = nil
+function V.PlaceReticle(camCF: CFrame)
+	if not (reticle and reticleW and body) then
+		return
+	end
+	local anchor = body.CFrame * wToBody(reticleW)
+	local n = anchor.LookVector -- weapon -Z
+	local o, dir = camCF.Position, camCF.LookVector
+	local den = dir:Dot(n)
+	local shown = false
+	local off = math.huge
+	if math.abs(den) > 1e-4 then
+		local t = (anchor.Position - o):Dot(n) / den
+		if t > 0 then
+			local hit = o + dir * t
+			off = (hit - anchor.Position).Magnitude
+			if off <= reticle.window * V.Lens then
+				reticle.part.CFrame = CFrame.new(hit - dir * 0.002)
+				shown = true
+			end
+		end
+	end
+	reticle.part.Transparency = if shown then reticle.alpha else 1
+	V.ReticleStat = { shown = shown, offCentre = off, lensWindow = reticle.window * V.Lens }
 end
 
 function V.Hide()
@@ -287,7 +374,8 @@ function V.Start(deps)
 			Rig.Destroy()
 			V.Reset(true)
 		end
-		if current ~= def.id or not model or lensBuilt ~= V.Lens then
+		local pf = Equipment.Prefs(player, def.id)
+		if current ~= def.id or not model or lensBuilt ~= V.Lens or sightKey ~= Equipment.Key(pf) then
 			local sameWeapon = current == def.id and model ~= nil
 			setShown(false)
 			if not build(def.id) then
@@ -301,7 +389,7 @@ function V.Start(deps)
 			rigFor = c
 			V.Reset(true)
 		end
-		local data = Data.ByWeapon[def.id]
+		local data = (res and res.data) or Data.ByWeapon[def.id]
 		local cfg = Cfg.Weapons[def.id]
 		local preset = Cfg.Presets[V.PresetName]
 		Rig.Build((V.Cosmetics and V.Cosmetics.body) or data.class, V.Lens, V.Cosmetics)
@@ -420,8 +508,8 @@ function V.Start(deps)
 		end)
 
 		-- base pose: ADS puts AimSight on the view axis at the eye distance
-		local aim = lens(data.attachments.AimSight)
-		local adsGrip = Vector3.new(0, 0, -(cfg.adsEye or data.eyeBehindAimSight)) - aim
+		local aim = lens(sightAimW or data.attachments.AimSight)
+		local adsGrip = Vector3.new(0, 0, -(eyeRelief or cfg.adsEye or data.eyeBehindAimSight)) - aim
 		local hipW = 1 - e
 		local sp, sl, cr2 = cfg.sprint, cfg.slide, cfg.crouch
 		local hip = cfg.hip + preset.hip[def.id]
@@ -456,6 +544,7 @@ function V.Start(deps)
 
 		setShown(true)
 		model:PivotTo(grip)
+		V.PlaceReticle(camCF)
 
 		-- moving weapon parts (joint C0 offsets in the weapon frame, about the handoff pivots)
 		local trigPull = os.clock() - lastShotT < 0.09
