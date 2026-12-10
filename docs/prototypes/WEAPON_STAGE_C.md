@@ -37,3 +37,43 @@ Test place: `C:\WORLD.EXE-Art\CoreRound\WeaponStageC\place\WorldEXE_CoreRound_We
 - Material checks.
 - RPG loaded/unloaded states and ladder aim view (the `ammoParts` hook is reserved).
 - Red dot on the HK416 and M249. The Sextant stand-in has a built-in optic and the Bastion no rail, so the interface is reused only once the real models are in.
+
+## Stage C part 2: the four real guns (2026-12-10)
+
+**Uploads.**
+- 48 private assets: 4 Model containers and 44 meshes, no images. Owner approval in S1's session: "Yes, upload 48".
+- Log: `C:\WORLD.EXE-Art\CoreRound\WeaponStageC\UPLOAD_LOG_STAGE_C.md`.
+- An earlier try at the meshes-only path (EditableMesh → CreateAssetAsync) created 0 assets. Studio said the API is "not available yet".
+
+**Assembly.**
+- `tools/studio/coreround/wc_30_gen_model_data.js` generates `WeaponModelDataC.luau` from S4's `<KEY>_parts_sockets.json`.
+- Each container is loaded once in Edit and turned 180° about Y (the importer turns these files). The result is `ReplicatedStorage.WeaponModels.PMX / HK416 / M249 / RPG7`:
+  - Body = S4's anchor part; pivot = GripR;
+  - Welds;
+  - Attachments from S4's sockets, plus derived hand aliases (MagWell, MagGrip, ShoulderRef);
+  - colours and materials from MATERIAL_TABLE_S1;
+  - `HideWithOptic` on the iron parts; `Ammo` on the RPG warhead.
+- `Equipment.Resolve` now prefers the real model, and the stand-ins remain as fallback.
+
+**Real RPG prop.** `FPRig` uses `WeaponModels.RPG7` as the `rpg` hand prop when it exists. The launch tip is unchanged. The warhead hides from the clip's `prop.fire` time (0.2, visual only).
+
+| # | Test | Result |
+|---|---|---|
+| C10 | Assembly vs S4 data, 44 parts | PASS: position error ≤ 0.0001, size error ≤ 0.0001, pivot (0,0,0), look −Z on all 4 |
+| C11–13 | Materials, bright / dark, before (uniform #222326 Metal) / after (S4 table) | Stills C10–C13. After reads as separate parts in both lights; before is a silhouette |
+| C14 | RPG ladder sight line (eye 1.0 behind AimSight) | Still C14: rear ladder and front post line up |
+| C15 | RPG unloaded state (Ammo parts hidden) | Still C15: PASS |
+| C20 | PMX, red dot, ADS | Real model; 2 irons hidden; 5 sight parts; reticle max 0.020° over 60 frames; FOV 62 |
+| C21 | HK416, red dot, ADS + 12-round burst | Reticle max 0.020°; FOV 54; ADS cone 0.02 unchanged |
+| C22 | M249, red dot, ADS | Reticle max 0.000°; FOV 58. The M249 rear sight is part of its body mesh and stays visible under the optic (no separate iron part) |
+| C23 | RPG in hand (F) | Real model shown; loaded at 0.10 s, unloaded from 0.30 s, prop gone by 0.81 s |
+| — | Console | No runtime errors (one error came from my own test call, which had a wrong argument) |
+
+**Shot equivalence.** The sights are visual only and never touch the shooting code. Shots stay on the camera ray, and the reticle sits within 0.020° of that ray.
+
+**Open, by eye (not tuned; no balance values touched):**
+- Left-hand placement on the HK416 and M249 uses derived sockets. In stills C21 and C22 the hand sits slightly off the handguard.
+- The RPG mount was tuned for the old 2.7-stud primitive. The real tube is 4.66 studs long, so it fills the view during the clip.
+- Magazine reload animation: the real models have no "Mag" part under that name, so the mag does not move during reload.
+- Third person: the prototype has no third-person weapon display, so third-person positioning could not be checked.
+- `eyeBehindAimSight` copies the stand-in values.

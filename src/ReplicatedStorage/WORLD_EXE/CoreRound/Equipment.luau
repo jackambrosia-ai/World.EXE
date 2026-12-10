@@ -11,6 +11,7 @@
 local CoreRound = script.Parent
 local Sockets = require(CoreRound:WaitForChild("WeaponSockets"))
 local ModelData = require(CoreRound:WaitForChild("WeaponModelData"))
+local ModelDataC = require(CoreRound:WaitForChild("WeaponModelDataC")) -- Stage C guns (PMX, HK416, M249, RPG7)
 
 local E = {}
 
@@ -181,10 +182,11 @@ function E.Resolve(weaponId: string, prefs, folder)
 	local vis = E.Visual[vk]
 	local variant = vis.variants[prefs and prefs.variant or "base"] or vis.variants.base
 	local modelName = variant.model or vis.model
-	local real = folder and folder:FindFirstChild(modelName) and ModelData[modelName]
+	local realData = ModelDataC[modelName] or ModelData[modelName]
+	local real = folder and folder:FindFirstChild(modelName) and realData
 	local r = { def = def, visualKey = vk, variant = variant, sight = E.Sights[prefs and prefs.sight or "iron"] or E.Sights.iron }
 	if real then
-		r.modelName, r.data, r.standIn = modelName, ModelData[modelName], false
+		r.modelName, r.data, r.standIn = modelName, realData, false
 		local sk = Sockets[variant.sockets or vis.sockets]
 		r.mount = sk and sk.attachments.SightMount
 		r.iron = {}

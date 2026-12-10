@@ -476,6 +476,7 @@ function V.Start(deps)
 		table.clear(jr)
 		table.clear(jhide)
 		local propId = nil
+		local propLoaded = true -- Stage C: false from the clip's prop.fire time (warhead gone)
 		local shake = 0
 		Anim.Layers(function(clip, t, w, rec)
 			if clip.w then
@@ -501,6 +502,7 @@ function V.Start(deps)
 			end
 			if clip.prop and w > 0.5 and t >= clip.prop.from and t < clip.prop.to then
 				propId = if clip.prop.id == "$gadget" then rec.id else clip.prop.id
+				propLoaded = not (clip.prop.fire and t >= clip.prop.fire)
 			end
 			if clip.shake then
 				shake = math.max(shake, clip.shake * w)
@@ -624,7 +626,7 @@ function V.Start(deps)
 			local _, handR = Rig.Hand("R", cfg.gripR, poseR, grip, L)
 			Rig.Arm("R", camCF * cfg.shoulderR, handR.Position, camCF:VectorToWorldSpace(Cfg.PoleR))
 			Rig.Arm("L", camCF * cfg.shoulderL, handL.Position, camCF:VectorToWorldSpace(Cfg.PoleL))
-			propTip = Rig.Prop(propId, handL)
+			propTip = Rig.Prop(propId, handL, propLoaded)
 			local st2 = Anim.State()
 			FPHand.SetExternal(if st2.clip == "a_grapple" then handL * CFrame.new(0, -0.08, -0.22) else nil)
 			Rig.SetShown(true)

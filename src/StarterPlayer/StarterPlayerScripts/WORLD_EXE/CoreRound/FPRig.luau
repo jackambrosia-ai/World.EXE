@@ -375,10 +375,49 @@ local PROP = {
 }
 Rig.PropDefs = PROP
 
+-- Weapon Stage C: real-model props. A prop id listed here uses ReplicatedStorage.WeaponModels[<name>] when that model
+-- exists (weapon frame: -Z muzzle), turned so the muzzle runs along the primitive prop's +X and centred on the same
+-- mount. The launch tip is unchanged, so nothing about the launch moves.
+-- Parts with the Ammo attribute (the RPG warhead) are hidden while the prop is unloaded.
+local REAL_PROP = { rpg = "RPG7" }
+
+local function buildRealProp(id: string, def)
+	local wm = game:GetService("ReplicatedStorage"):FindFirstChild("WeaponModels")
+	local src = REAL_PROP[id] and wm and wm:FindFirstChild(REAL_PROP[id])
+	if not (src and src.PrimaryPart) then
+		return nil
+	end
+	local m = src:Clone()
+	m.Name = "FP_Prop_" .. id
+	local pv = m:GetPivot()
+	local bb = m:GetBoundingBox()
+	local c = pv:PointToObjectSpace(bb.Position)
+	local muzzle = m.PrimaryPart:FindFirstChild("Muzzle")
+	local axisY = if muzzle then pv:PointToObjectSpace(muzzle.WorldPosition).Y else c.Y
+	local ammo = {}
+	for _, d in m:GetDescendants() do
+		if d:IsA("BasePart") then
+			d.CanCollide, d.CanQuery, d.CanTouch, d.CastShadow, d.Massless = false, false, false, false, true
+			if d:GetAttribute("Ammo") then
+				table.insert(ammo, d)
+			end
+		end
+	end
+	-- prop space: +X along the tube toward the muzzle, tube axis through the prop origin, centred lengthwise
+	local offset = CFrame.Angles(0, -math.pi / 2, 0) * CFrame.new(-c.X, -axisY, -c.Z)
+	local rec = { model = m, shown = false, def = { mount = def.mount * offset, tip = def.tip and offset:Inverse() * def.tip }, ammo = ammo, loaded = true }
+	props[id] = rec
+	return rec
+end
+
 local function buildProp(id: string)
 	local def = PROP[id]
 	if not def then
 		return nil
+	end
+	local real = buildRealProp(id, def)
+	if real then
+		return real
 	end
 	local m = Instance.new("Model")
 	m.Name = "FP_Prop_" .. id
@@ -406,7 +445,7 @@ local function buildProp(id: string)
 end
 
 -- show prop `id` in the hand whose world frame is handCF (nil id hides all). Returns the prop's tip (world) if any.
-function Rig.Prop(id: string?, handCF: CFrame?): Vector3?
+function Rig.Prop(id: string?, handCF: CFrame?, loaded: boolean?): Vector3?
 	local tip = nil
 	for pid, p in props do
 		if pid ~= id and p.shown then
@@ -425,6 +464,13 @@ function Rig.Prop(id: string?, handCF: CFrame?): Vector3?
 			end
 			if p.def.tip then
 				tip = cf * p.def.tip
+			end
+			local want = loaded ~= false
+			if p.ammo and p.loaded ~= want then
+				p.loaded = want
+				for _, a in p.ammo do
+					a.LocalTransparencyModifier = if want then 0 else 1
+				end
 			end
 		end
 	end

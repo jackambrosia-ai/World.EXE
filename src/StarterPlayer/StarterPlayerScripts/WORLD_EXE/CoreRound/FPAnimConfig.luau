@@ -362,7 +362,7 @@ C.Clips = {
 			{ t = 0.72, s = "tubeLow", pose = "support", e = "in" },
 			{ t = 1, s = "supportL", pose = "support" },
 		},
-		prop = { id = "rpg", from = 0.05, to = 0.72 },
+		prop = { id = "rpg", from = 0.05, to = 0.72, fire = 0.2 }, -- fire: warhead hidden from here (Stage C, visual only)
 	},
 
 	-- abilities
