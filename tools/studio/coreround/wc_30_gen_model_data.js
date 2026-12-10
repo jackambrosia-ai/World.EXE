@@ -10,6 +10,8 @@ const GUNS = [
   { key: "M249", name: "M249", id: "m249", cls: "Heavy", weapon: "lmg", eye: 0.8, container: "76074303568714" },
   { key: "RPG", name: "RPG7", id: "rpg7", cls: "Heavy", weapon: "Rpg", eye: 1.0, container: "81704268049940" },
 ];
+// S4 colour retune v2 (2026-12-10, MATERIAL_TABLE_S1.md): Color by class (last name token); Material unchanged.
+const COLOR_V2 = { Receiver: "#6A6F78", Steel: "#80848C", MetalDark: "#565A61", Polymer: "#4C4F54", Mag: "#5C5F64", Grip: "#3A3C40", Rubber: "#303134" };
 const v = (a) => `Vector3.new(${a.map((t) => +(+t).toFixed(4)).join(", ")})`;
 let out = `--!strict
 -- WeaponModelDataC (Weapon Stage C): geometry facts for the four Stage C guns, GENERATED from S4's
@@ -36,7 +38,7 @@ for (const g of GUNS) {
   out += `\teyeBehindAimSight = ${g.eye}, -- stand-in value, tune by eye\n\tattachments = {\n`;
   for (const [n, p] of Object.entries(A)) out += `\t\t${n} = ${v(p)},${["MagWell", "MagGrip", "ShoulderRef"].includes(n) ? " -- derived" : ""}\n`;
   out += `\t},\n\tparts = {\n`;
-  for (const [n, p] of Object.entries(P)) out += `\t\t${n} = { mesh = "${n}", tris = ${p.tris}, color = "${p.color}", material = "${p.roblox_material}", centre = ${v(p.bbox_center_studs)}, size = ${v(p.size_studs)}${n.includes("_Iron") ? ", hideWithOptic = true" : ""}${n.includes("_Warhead_") ? ", ammo = true" : ""} },\n`;
+  for (const [n, p] of Object.entries(P)) out += `\t\t${n} = { mesh = "${n}", tris = ${p.tris}, color = "${COLOR_V2[n.split("_").pop()] || p.color}", material = "${p.roblox_material}", centre = ${v(p.bbox_center_studs)}, size = ${v(p.size_studs)}${n.includes("_Iron") ? ", hideWithOptic = true" : ""}${n.includes("_Warhead_") ? ", ammo = true" : ""} },\n`;
   out += `\t\tMag = { pivot = ${v(ammo)} }, -- derived alias (no mesh)\n`;
   out += `\t\tChargingHandle = { pivot = ${v(ch ? P[ch].bbox_center_studs : S.Ejection || ammo)} }, -- derived alias (no mesh)\n\t},\n}\n`;
 }

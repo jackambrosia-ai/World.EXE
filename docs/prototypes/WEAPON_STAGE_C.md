@@ -77,3 +77,4 @@ Test place: `C:\WORLD.EXE-Art\CoreRound\WeaponStageC\place\WorldEXE_CoreRound_We
 - Magazine reload animation: the real models have no "Mag" part under that name, so the mag does not move during reload.
 - Third person: the prototype has no third-person weapon display, so third-person positioning could not be checked.
 - `eyeBehindAimSight` copies the stand-in values.
+| C10b / C13b | S4 colour retune v2 (Color by class, Material unchanged), bright / dark | Stills C10b, C13b: bodies read dark grey with part separation, not silhouettes; no chrome look in bright |
