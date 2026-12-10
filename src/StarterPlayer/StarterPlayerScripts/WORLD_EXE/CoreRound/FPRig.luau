@@ -380,6 +380,7 @@ Rig.PropDefs = PROP
 -- mount. The launch tip is unchanged, so nothing about the launch moves.
 -- Parts with the Ammo attribute (the RPG warhead) are hidden while the prop is unloaded.
 local REAL_PROP = { rpg = "RPG7" }
+local RPG_SHOULDER = Vector3.new(0.5, -0.42, -1.5) -- camera space (studs): right, down, ahead
 
 local function buildRealProp(id: string, def)
 	local wm = game:GetService("ReplicatedStorage"):FindFirstChild("WeaponModels")
@@ -403,9 +404,14 @@ local function buildRealProp(id: string, def)
 			end
 		end
 	end
-	-- prop space: +X along the tube toward the muzzle, tube axis through the prop origin, centred lengthwise
-	local offset = CFrame.Angles(0, -math.pi / 2, 0) * CFrame.new(-c.X, -axisY, -c.Z)
-	local rec = { model = m, shown = false, def = { mount = def.mount * offset, tip = def.tip and offset:Inverse() * def.tip }, ammo = ammo, loaded = true }
+	-- Stage C fix: the TastyTony tube (4.66 studs) is seated on the right shoulder in CAMERA space, not in the left
+	-- hand: muzzle along the view, the ladder sight line parallel to the camera ray, low and to the right so the tube
+	-- stays out of the centre. RPG_SHOULDER = where the rear ladder sight (AimSight) sits in camera space.
+	local aim = m.PrimaryPart:FindFirstChild("AimSight")
+	local aimW = if aim then pv:PointToObjectSpace(aim.WorldPosition) else Vector3.new(0, axisY, 0)
+	local cameraMount = CFrame.new(RPG_SHOULDER - aimW)
+	-- def keeps the primitive's mount (fallback); effects start at the real Muzzle (Rig.Prop)
+	local rec = { model = m, shown = false, def = def, cameraMount = cameraMount, ammo = ammo, loaded = true }
 	props[id] = rec
 	return rec
 end
@@ -445,7 +451,7 @@ local function buildProp(id: string)
 end
 
 -- show prop `id` in the hand whose world frame is handCF (nil id hides all). Returns the prop's tip (world) if any.
-function Rig.Prop(id: string?, handCF: CFrame?, loaded: boolean?): Vector3?
+function Rig.Prop(id: string?, handCF: CFrame?, loaded: boolean?, camCF: CFrame?): Vector3?
 	local tip = nil
 	for pid, p in props do
 		if pid ~= id and p.shown then
@@ -457,12 +463,15 @@ function Rig.Prop(id: string?, handCF: CFrame?, loaded: boolean?): Vector3?
 		local p = props[id] or buildProp(id)
 		if p then
 			local cf = handCF * p.def.mount
-			p.model:PivotTo(cf)
+			p.model:PivotTo(if p.cameraMount and camCF then camCF * p.cameraMount else cf)
 			if not p.shown then
 				p.model.Parent = folder
 				p.shown = true
 			end
-			if p.def.tip then
+			local mz = p.cameraMount and camCF and p.model.PrimaryPart:FindFirstChild("Muzzle")
+			if mz then
+				tip = mz.WorldPosition -- real prop: effects start at its own muzzle (visual only; the server launch is unchanged)
+			elseif p.def.tip then
 				tip = cf * p.def.tip
 			end
 			local want = loaded ~= false

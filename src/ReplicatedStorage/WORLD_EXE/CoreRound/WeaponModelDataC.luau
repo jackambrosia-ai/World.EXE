@@ -32,14 +32,15 @@ D.PMX = {
 		PMX_Body_Receiver = { mesh = "PMX_Body_Receiver", tris = 1466, color = "#6A6F78", material = "Metal", centre = Vector3.new(0.0017, 0.2418, -0.0143), size = Vector3.new(0.164, 0.4816, 2.0852) },
 		PMX_Body_Rubber = { mesh = "PMX_Body_Rubber", tris = 272, color = "#303134", material = "Plastic", centre = Vector3.new(0, 0.191, 0.4512), size = Vector3.new(0.1217, 0.3669, 1.2095) },
 		PMX_Body_Steel = { mesh = "PMX_Body_Steel", tris = 32, color = "#80848C", material = "Metal", centre = Vector3.new(-0.0015, 0.4972, -0.4523), size = Vector3.new(0.084, 0.0143, 0.994) },
-		PMX_Bolt_Steel = { mesh = "PMX_Bolt_Steel", tris = 316, color = "#80848C", material = "Metal", centre = Vector3.new(-0.0419, 0.3763, -0.3506), size = Vector3.new(0.1953, 0.1365, 0.4456) },
+		PMX_Bolt_Steel = { mesh = "PMX_Bolt_Steel", tris = 316, color = "#80848C", material = "Metal", centre = Vector3.new(-0.0419, 0.3763, -0.3506), size = Vector3.new(0.1953, 0.1365, 0.4456), joint = "ChargingHandle", lead = true, pivot = Vector3.new(-0.0419, 0.3763, -0.3506) },
 		PMX_IronFront_MetalDark = { mesh = "PMX_IronFront_MetalDark", tris = 366, color = "#565A61", material = "Metal", centre = Vector3.new(-0.0063, 0.5564, -0.9243), size = Vector3.new(0.092, 0.1694, 0.1316), hideWithOptic = true },
 		PMX_IronRear_MetalDark = { mesh = "PMX_IronRear_MetalDark", tris = 470, color = "#565A61", material = "Metal", centre = Vector3.new(-0.0063, 0.5577, 0.0575), size = Vector3.new(0.092, 0.1721, 0.1322), hideWithOptic = true },
-		PMX_Mag_Brass = { mesh = "PMX_Mag_Brass", tris = 352, color = "#A8823E", material = "Metal", centre = Vector3.new(0.001, 0.3226, -0.4706), size = Vector3.new(0.0375, 0.0735, 0.1013) },
-		PMX_Mag_Mag = { mesh = "PMX_Mag_Mag", tris = 308, color = "#5C5F64", material = "SmoothPlastic", centre = Vector3.new(0, -0.0041, -0.4784), size = Vector3.new(0.0752, 0.7117, 0.1558) },
+		PMX_Mag_Brass = { mesh = "PMX_Mag_Brass", tris = 352, color = "#A8823E", material = "Metal", centre = Vector3.new(0.001, 0.3226, -0.4706), size = Vector3.new(0.0375, 0.0735, 0.1013), joint = "Mag", lead = true, pivot = Vector3.new(0, 0.0174, -0.4606) },
+		PMX_Mag_Mag = { mesh = "PMX_Mag_Mag", tris = 308, color = "#5C5F64", material = "SmoothPlastic", centre = Vector3.new(0, -0.0041, -0.4784), size = Vector3.new(0.0752, 0.7117, 0.1558), joint = "Mag", lead = false, pivot = Vector3.new(0, 0.0174, -0.4606) },
 		Mag = { pivot = Vector3.new(0, 0.0174, -0.4606) }, -- derived alias (no mesh)
-		ChargingHandle = { pivot = Vector3.new(0.0698, 0.3839, -0.321) }, -- derived alias (no mesh)
+		ChargingHandle = { pivot = Vector3.new(-0.0419, 0.3763, -0.3506) }, -- derived alias (no mesh)
 	},
+	hands = { }, -- per-model hand socket overrides (wc_31_hands.json)
 }
 
 D.HK416 = {
@@ -67,11 +68,11 @@ D.HK416 = {
 		HK416_Body_MetalDark = { mesh = "HK416_Body_MetalDark", tris = 514, color = "#565A61", material = "Metal", centre = Vector3.new(0.0411, 0.3417, -0.3902), size = Vector3.new(0.2147, 0.4619, 2.0416) },
 		HK416_Body_Receiver = { mesh = "HK416_Body_Receiver", tris = 4958, color = "#6A6F78", material = "Metal", centre = Vector3.new(0.0136, 0.331, -1.0402), size = Vector3.new(0.2345, 0.4571, 2.2927) },
 		HK416_Bolt_Steel = { mesh = "HK416_Bolt_Steel", tris = 176, color = "#80848C", material = "Metal", centre = Vector3.new(0, 0.4179, -0.5027), size = Vector3.new(0.0751, 0.0751, 0.3427) },
-		HK416_ChargingHandle_MetalDark = { mesh = "HK416_ChargingHandle_MetalDark", tris = 348, color = "#565A61", material = "Metal", centre = Vector3.new(-0.0051, 0.508, -0.2523), size = Vector3.new(0.1542, 0.0445, 0.5831) },
+		HK416_ChargingHandle_MetalDark = { mesh = "HK416_ChargingHandle_MetalDark", tris = 348, color = "#565A61", material = "Metal", centre = Vector3.new(-0.0051, 0.508, -0.2523), size = Vector3.new(0.1542, 0.0445, 0.5831), joint = "ChargingHandle", lead = true, pivot = Vector3.new(-0.0051, 0.508, -0.2523) },
 		HK416_IronFront_MetalDark = { mesh = "HK416_IronFront_MetalDark", tris = 392, color = "#565A61", material = "Metal", centre = Vector3.new(0, 0.569, -1.6035), size = Vector3.new(0.0554, 0.2123, 0.0321), hideWithOptic = true },
 		HK416_IronRear_MetalDark = { mesh = "HK416_IronRear_MetalDark", tris = 456, color = "#565A61", material = "Metal", centre = Vector3.new(0, 0.6093, -0.1818), size = Vector3.new(0.1069, 0.1557, 0.1333), hideWithOptic = true },
-		HK416_Mag_Brass = { mesh = "HK416_Mag_Brass", tris = 564, color = "#A8823E", material = "Metal", centre = Vector3.new(0.0001, 0.3467, -0.512), size = Vector3.new(0.0651, 0.0713, 0.2079) },
-		HK416_Mag_Mag = { mesh = "HK416_Mag_Mag", tris = 780, color = "#5C5F64", material = "SmoothPlastic", centre = Vector3.new(0, 0.0201, -0.5507), size = Vector3.new(0.0966, 0.73, 0.317) },
+		HK416_Mag_Brass = { mesh = "HK416_Mag_Brass", tris = 564, color = "#A8823E", material = "Metal", centre = Vector3.new(0.0001, 0.3467, -0.512), size = Vector3.new(0.0651, 0.0713, 0.2079), joint = "Mag", lead = false, pivot = Vector3.new(0, 0.1221, -0.506) },
+		HK416_Mag_Mag = { mesh = "HK416_Mag_Mag", tris = 780, color = "#5C5F64", material = "SmoothPlastic", centre = Vector3.new(0, 0.0201, -0.5507), size = Vector3.new(0.0966, 0.73, 0.317), joint = "Mag", lead = true, pivot = Vector3.new(0, 0.1221, -0.506) },
 		HK416_Stock_Grip = { mesh = "HK416_Stock_Grip", tris = 70, color = "#3A3C40", material = "Plastic", centre = Vector3.new(0, 0.2553, 0.8539), size = Vector3.new(0.1766, 0.4709, 0.1002) },
 		HK416_Stock_MetalDark = { mesh = "HK416_Stock_MetalDark", tris = 20, color = "#565A61", material = "Metal", centre = Vector3.new(0, 0.2337, 0.4464), size = Vector3.new(0.0595, 0.0109, 0.0095) },
 		HK416_Stock_Polymer = { mesh = "HK416_Stock_Polymer", tris = 500, color = "#4C4F54", material = "SmoothPlastic", centre = Vector3.new(0, 0.2531, 0.5469), size = Vector3.new(0.1734, 0.4631, 0.637) },
@@ -79,6 +80,9 @@ D.HK416 = {
 		Mag = { pivot = Vector3.new(0, 0.1221, -0.506) }, -- derived alias (no mesh)
 		ChargingHandle = { pivot = Vector3.new(-0.0051, 0.508, -0.2523) }, -- derived alias (no mesh)
 	},
+	hands = {
+		supportL = { at = "GripL", pos = Vector3.new(0.03, 0.05, 0) },
+	}, -- per-model hand socket overrides (wc_31_hands.json)
 }
 
 D.M249 = {
@@ -101,14 +105,14 @@ D.M249 = {
 		ShoulderRef = Vector3.new(0, 0.3432, 1.1179), -- derived
 	},
 	parts = {
-		M249_AmmoBox_OliveDrab = { mesh = "M249_AmmoBox_OliveDrab", tris = 392, color = "#5B6046", material = "SmoothPlastic", centre = Vector3.new(0.0121, -0.0142, -0.5563), size = Vector3.new(0.7308, 0.66, 0.3167) },
-		M249_Belt_Brass = { mesh = "M249_Belt_Brass", tris = 2256, color = "#A8823E", material = "Metal", centre = Vector3.new(-0.1197, 0.2762, -0.556), size = Vector3.new(0.2722, 0.3311, 0.2147) },
-		M249_Belt_MetalDark = { mesh = "M249_Belt_MetalDark", tris = 1760, color = "#565A61", material = "Metal", centre = Vector3.new(-0.1198, 0.2766, -0.5302), size = Vector3.new(0.274, 0.3328, 0.0889) },
+		M249_AmmoBox_OliveDrab = { mesh = "M249_AmmoBox_OliveDrab", tris = 392, color = "#5B6046", material = "SmoothPlastic", centre = Vector3.new(0.0121, -0.0142, -0.5563), size = Vector3.new(0.7308, 0.66, 0.3167), joint = "Box", lead = true, pivot = Vector3.new(0.0121, 0.3158, -0.5563) },
+		M249_Belt_Brass = { mesh = "M249_Belt_Brass", tris = 2256, color = "#A8823E", material = "Metal", centre = Vector3.new(-0.1197, 0.2762, -0.556), size = Vector3.new(0.2722, 0.3311, 0.2147), joint = "Belt", lead = true, pivot = Vector3.new(-0.1197, 0.2762, -0.556) },
+		M249_Belt_MetalDark = { mesh = "M249_Belt_MetalDark", tris = 1760, color = "#565A61", material = "Metal", centre = Vector3.new(-0.1198, 0.2766, -0.5302), size = Vector3.new(0.274, 0.3328, 0.0889), joint = "Belt", lead = false, pivot = Vector3.new(-0.1197, 0.2762, -0.556) },
 		M249_Body_MetalDark = { mesh = "M249_Body_MetalDark", tris = 1072, color = "#565A61", material = "Metal", centre = Vector3.new(0.1018, 0.3485, -0.6967), size = Vector3.new(0.3601, 0.7067, 3.6292) },
 		M249_Body_Polymer = { mesh = "M249_Body_Polymer", tris = 1786, color = "#4C4F54", material = "SmoothPlastic", centre = Vector3.new(0.1005, 0.2486, -0.1808), size = Vector3.new(0.3985, 0.9393, 2.5291) },
 		M249_Body_Receiver = { mesh = "M249_Body_Receiver", tris = 1121, color = "#6A6F78", material = "Metal", centre = Vector3.new(0.0064, 0.3833, -0.7918), size = Vector3.new(0.3764, 0.4625, 1.9732) },
 		M249_Body_Steel = { mesh = "M249_Body_Steel", tris = 1450, color = "#80848C", material = "Metal", centre = Vector3.new(-0.0408, 0.2685, -1.0547), size = Vector3.new(0.2424, 0.4668, 2.6988) },
-		M249_ChargingHandle_MetalDark = { mesh = "M249_ChargingHandle_MetalDark", tris = 204, color = "#565A61", material = "Metal", centre = Vector3.new(0.097, 0.3818, -0.5201), size = Vector3.new(0.2253, 0.1022, 0.3248) },
+		M249_ChargingHandle_MetalDark = { mesh = "M249_ChargingHandle_MetalDark", tris = 204, color = "#565A61", material = "Metal", centre = Vector3.new(0.097, 0.3818, -0.5201), size = Vector3.new(0.2253, 0.1022, 0.3248), joint = "ChargingHandle", lead = true, pivot = Vector3.new(0.097, 0.3818, -0.5201) },
 		M249_TopCover_MetalDark = { mesh = "M249_TopCover_MetalDark", tris = 431, color = "#565A61", material = "Metal", centre = Vector3.new(0.0031, 0.4932, -0.179), size = Vector3.new(0.1428, 0.1256, 0.7313) },
 		M249_TopCover_Polymer = { mesh = "M249_TopCover_Polymer", tris = 80, color = "#4C4F54", material = "SmoothPlastic", centre = Vector3.new(-0.081, 0.5399, 0.1006), size = Vector3.new(0.0255, 0.072, 0.2066) },
 		M249_TopCover_Receiver = { mesh = "M249_TopCover_Receiver", tris = 1447, color = "#6A6F78", material = "Metal", centre = Vector3.new(-0.0184, 0.5051, -0.2715), size = Vector3.new(0.2221, 0.2126, 1.0119) },
@@ -116,6 +120,9 @@ D.M249 = {
 		Mag = { pivot = Vector3.new(0, 0.1221, -0.5583) }, -- derived alias (no mesh)
 		ChargingHandle = { pivot = Vector3.new(0.097, 0.3818, -0.5201) }, -- derived alias (no mesh)
 	},
+	hands = {
+		supportL = { at = "GripL", pos = Vector3.new(0.06, 0.06, 0) },
+	}, -- per-model hand socket overrides (wc_31_hands.json)
 }
 
 D.RPG7 = {
@@ -146,6 +153,7 @@ D.RPG7 = {
 		Mag = { pivot = Vector3.new(0, 0.4327, -0.663) }, -- derived alias (no mesh)
 		ChargingHandle = { pivot = Vector3.new(0, 0.4327, -0.663) }, -- derived alias (no mesh)
 	},
+	hands = { }, -- per-model hand socket overrides (wc_31_hands.json)
 }
 
 D.Order = { "PMX", "HK416", "M249", "RPG7" }

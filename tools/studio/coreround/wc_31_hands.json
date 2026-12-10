@@ -1,0 +1,5 @@
+{
+ "_note": "Stage C: support-hand offsets added to FPAnimConfig supportL for the real models, weapon frame studs. Measured: GripL sits 0.02 below the handguard (HK416 half-width 0.061, M249 0.095); the hand is raised onto it and centred.",
+ "HK416": { "supportL": { "at": "GripL", "pos": [0.03, 0.05, 0] } },
+ "M249": { "supportL": { "at": "GripL", "pos": [0.06, 0.06, 0] } }
+}

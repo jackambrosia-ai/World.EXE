@@ -108,15 +108,25 @@ local function build(id: string): boolean
 			p.CanTouch = false
 			p.CastShadow = false
 		elseif p:IsA("JointInstance") then
-			-- every part keeps the weapon frame (no rotation), so the joint offsets are pure translations
-			p.C0 = CFrame.new(lens(p.C0.Position))
-			p.C1 = CFrame.new(lens(p.C1.Position))
-			joints[p.Name] = { j = p, c0 = p.C0 }
+			-- v2 models keep the weapon frame (no rotation); Stage C models are turned 180 deg about Y, so the joint keeps
+			-- its rotation (identity for v2) and only the offset is lensed
+			p.C0 = p.C0.Rotation + lens(p.C0.Position)
+			p.C1 = p.C1.Rotation + lens(p.C1.Position)
+			if p:IsA("Motor6D") or not (p.Part1 and p.Part1:GetAttribute("JointGroup")) then
+				joints[p.Name] = { j = p, c0 = p.C0, followers = {} }
+			end
 		elseif p:IsA("Attachment") then
 			p.Position = lens(p.Position)
 		end
 	end
-	body.PivotOffset = CFrame.new(lens(body.PivotOffset.Position))
+	-- Stage C: parts welded to a moving part's leader move and hide with it
+	for _, p in model:GetDescendants() do
+		local g = p:IsA("BasePart") and p:GetAttribute("JointGroup")
+		if g and joints[g] and joints[g].j.Part1 ~= p then
+			table.insert(joints[g].followers, p)
+		end
+	end
+	body.PivotOffset = body.PivotOffset.Rotation + lens(body.PivotOffset.Position)
 	body.Anchored = true
 	V.FitSight(prefs)
 	return true
@@ -574,13 +584,21 @@ function V.Start(deps)
 			if part then
 				part.LocalTransparencyModifier = if jhide[name] then 1 else 0
 			end
+			for _, f in jn.followers or {} do
+				f.LocalTransparencyModifier = if jhide[name] then 1 else 0
+			end
 		end
 
 		-- hands
 		if V.Tune.arms ~= 0 then
 			local glInv = gripLocal:Inverse()
 			local function socket(name: string): CFrame
+				-- Stage C: a real model may override a hand socket's anchor offset (WeaponModelDataC hands)
 				local spec = cfg[name]
+				local ov = data.hands and data.hands[name]
+				if ov and typeof(spec) == "table" then
+					spec = { at = ov.at, cf = spec.cf.Rotation + (spec.cf.Position + ov.pos), follow = spec.follow }
+				end
 				if typeof(spec) == "CFrame" then
 					return spec
 				elseif spec then
@@ -626,7 +644,7 @@ function V.Start(deps)
 			local _, handR = Rig.Hand("R", cfg.gripR, poseR, grip, L)
 			Rig.Arm("R", camCF * cfg.shoulderR, handR.Position, camCF:VectorToWorldSpace(Cfg.PoleR))
 			Rig.Arm("L", camCF * cfg.shoulderL, handL.Position, camCF:VectorToWorldSpace(Cfg.PoleL))
-			propTip = Rig.Prop(propId, handL, propLoaded)
+			propTip = Rig.Prop(propId, handL, propLoaded, camCF)
 			local st2 = Anim.State()
 			FPHand.SetExternal(if st2.clip == "a_grapple" then handL * CFrame.new(0, -0.08, -0.22) else nil)
 			Rig.SetShown(true)

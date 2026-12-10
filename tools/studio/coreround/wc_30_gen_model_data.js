@@ -12,6 +12,17 @@ const GUNS = [
 ];
 // S4 colour retune v2 (2026-12-10, MATERIAL_TABLE_S1.md): Color by class (last name token); Material unchanged.
 const COLOR_V2 = { Receiver: "#6A6F78", Steel: "#80848C", MetalDark: "#565A61", Polymer: "#4C4F54", Mag: "#5C5F64", Grip: "#3A3C40", Rubber: "#303134" };
+// Moving parts (Stage C fixes): joint name per part, matching the FPAnimConfig clip tracks
+function jointOf(gun, n) {
+  const t = n.split("_");
+  if (t[1] === "Mag") return "Mag";
+  if (t[1] === "ChargingHandle" || (gun === "PMX" && t[1] === "Bolt")) return "ChargingHandle";
+  if (t[1] === "AmmoBox") return "Box";
+  if (t[1] === "Belt") return "Belt";
+  return null;
+}
+// per-model hand socket overrides: { Gun: { socketName: { at, pos } } }, offsets added to FPAnimConfig's, set by eye
+const HANDS = JSON.parse(fs.readFileSync(path.join(__dirname, "wc_31_hands.json")));
 const v = (a) => `Vector3.new(${a.map((t) => +(+t).toFixed(4)).join(", ")})`;
 let out = `--!strict
 -- WeaponModelDataC (Weapon Stage C): geometry facts for the four Stage C guns, GENERATED from S4's
@@ -32,15 +43,29 @@ for (const g of GUNS) {
   A.MagWell = ammo; // derived alias
   A.MagGrip = [ammo[0], ammo[1] - 0.33, ammo[2]]; // derived
   A.ShoulderRef = [0, (S.AimSight || [0, 0.5])[1] - 0.25, mx[2]]; // derived: rear of the gun at sight height
-  const ch = Object.keys(P).find((n) => n.includes("ChargingHandle"));
+  // moving parts: the group leader (most tris) gets a Motor6D named after the joint, the rest weld to it
+  const groups = {};
+  for (const n of Object.keys(P)) { const jn = jointOf(g.key, n); if (jn) (groups[jn] = groups[jn] || []).push(n); }
+  const piv = {}, lead = {};
+  for (const [jn, ns] of Object.entries(groups)) {
+    const L = ns.slice().sort((a, b) => P[b].tris - P[a].tris)[0];
+    lead[jn] = L;
+    const c = P[L].bbox_center_studs, sz = P[L].size_studs;
+    piv[jn] = jn === "Mag" ? ammo : jn === "Box" ? [c[0], c[1] + sz[1] / 2, c[2]] : c;
+  }
+  const jointField = (n) => { const jn = jointOf(g.key, n); return jn ? `, joint = "${jn}", lead = ${lead[jn] === n}, pivot = ${v(piv[jn])}` : ""; };
+  const ch = lead.ChargingHandle;
   out += `\nD.${g.name} = {\n\tid = "${g.id}", class = "${g.cls}", weapon = "${g.weapon}", sourceAsset = ${g.container},\n`;
   out += `\tsize = ${v(mx.map((t, a) => t - mn[a]))}, triangles = ${j.total_tris},\n\tanchor = "${j.anchor_part}", bodyCentre = ${v(anchor.bbox_center_studs)},\n`;
   out += `\teyeBehindAimSight = ${g.eye}, -- stand-in value, tune by eye\n\tattachments = {\n`;
   for (const [n, p] of Object.entries(A)) out += `\t\t${n} = ${v(p)},${["MagWell", "MagGrip", "ShoulderRef"].includes(n) ? " -- derived" : ""}\n`;
   out += `\t},\n\tparts = {\n`;
-  for (const [n, p] of Object.entries(P)) out += `\t\t${n} = { mesh = "${n}", tris = ${p.tris}, color = "${COLOR_V2[n.split("_").pop()] || p.color}", material = "${p.roblox_material}", centre = ${v(p.bbox_center_studs)}, size = ${v(p.size_studs)}${n.includes("_Iron") ? ", hideWithOptic = true" : ""}${n.includes("_Warhead_") ? ", ammo = true" : ""} },\n`;
+  for (const [n, p] of Object.entries(P)) out += `\t\t${n} = { mesh = "${n}", tris = ${p.tris}, color = "${COLOR_V2[n.split("_").pop()] || p.color}", material = "${p.roblox_material}", centre = ${v(p.bbox_center_studs)}, size = ${v(p.size_studs)}${n.includes("_Iron") ? ", hideWithOptic = true" : ""}${n.includes("_Warhead_") ? ", ammo = true" : ""}${jointField(n)} },\n`;
   out += `\t\tMag = { pivot = ${v(ammo)} }, -- derived alias (no mesh)\n`;
-  out += `\t\tChargingHandle = { pivot = ${v(ch ? P[ch].bbox_center_studs : S.Ejection || ammo)} }, -- derived alias (no mesh)\n\t},\n}\n`;
+  out += `\t\tChargingHandle = { pivot = ${v(ch ? piv.ChargingHandle : S.Ejection || ammo)} }, -- derived alias (no mesh)\n\t},\n`;
+  const H = HANDS[g.name] || {};
+  const hl = Object.entries(H).map(([k, h]) => `\n\t\t${k} = { at = "${h.at}", pos = ${v(h.pos)} },`).join("");
+  out += `\thands = {${hl}${hl ? "\n\t" : " "}}, -- per-model hand socket overrides (wc_31_hands.json)\n}\n`;
 }
 out += `\nD.Order = { "PMX", "HK416", "M249", "RPG7" }\nreturn D\n`;
 fs.writeFileSync("src/ReplicatedStorage/WORLD_EXE/CoreRound/WeaponModelDataC.luau", out);

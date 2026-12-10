@@ -78,3 +78,42 @@ Test place: `C:\WORLD.EXE-Art\CoreRound\WeaponStageC\place\WorldEXE_CoreRound_We
 - Third person: the prototype has no third-person weapon display, so third-person positioning could not be checked.
 - `eyeBehindAimSight` copies the stand-in values.
 | C10b / C13b | S4 colour retune v2 (Color by class, Material unchanged), bright / dark | Stills C10b, C13b: bodies read dark grey with part separation, not silhouettes; no chrome look in bright |
+
+## Stage C fixes (owner: "Yes, fix them", 2026-12-10)
+
+No uploads were made, and no balance values changed: ClassKit is untouched, and reload, ADS and fire use the same durations and values. Everything below is visual only.
+
+**1. Left hand on the handguard.**
+- I measured each handguard by raycast at GripL. GripL sits 0.02 studs below the handguard on every gun. Half-widths: HK416 0.061, M249 0.095, PMX 0.073.
+- I added per-model offsets to FPAnimConfig `supportL` (`wc_31_hands.json` → `WeaponModelDataC.hands`): HK416 (+0.03, +0.05, 0) and M249 (+0.06, +0.06, 0). FPWeaponView applies them only to the real models.
+- Result:
+  - HK416: the thumb is over the top and the fingers wrap the guard (C31).
+  - M249: the hand parts centre on (0.03, 0.11, −1.21) against GripL (0, 0.12, −1.19). At the hip the ammo box hides the hand; it shows when aimed (C33).
+
+**2. RPG re-seated.**
+- The real RPG-7 now sits on the right shoulder in camera space (`FPRig.RPG_SHOULDER` = (0.5, −0.42, −1.5) for the rear ladder sight).
+- It points straight along the view, so the ladder sight line stays parallel to the camera ray. The tube stays low and right, and the centre of the view is clear (C35).
+- The left-hand `tube` socket was moved under the tube. Only the RPG clip uses it.
+- Client effects now start at the real tube's Muzzle; the server launch is unchanged.
+- Loaded/unloaded state is unchanged: the warhead hides from 0.30 s after the shot.
+
+**3. Moving parts on reload.**
+- Generated joint groups: Mag (PMX, HK416, pivot = AmmoSocket), ChargingHandle (HK416, M249, and the PMX bolt), Box and Belt (M249).
+- The largest part in each group gets a Motor6D named after the FPAnimConfig track; the other parts weld to it and move and hide with it.
+- FPWeaponView now keeps joint rotation, which the 180°-turned Stage C parts need. It is a no-op for the v2 models.
+- Measured:
+  - HK416 magazine drops 1.38 studs, is hidden from 0.52 to 0.72 s, and returns to its seat exactly (end offset 0.000). The brass stays locked to it (deviation 0.0000) (C32).
+  - M249 box drops 1.50 studs, is hidden from 1.30 to 1.63 s, and returns exactly. The belt hides from 0.57 s (C34).
+- The RPG warhead state is described under fix 2.
+
+**4. Third-person equipped weapon.**
+- New `ThirdPersonWeapon.client.luau` puts each player's class weapon, the resolved real model, on their character.
+- The prototype's third-person rig has no weapon-hold arm pose, so the gun is slung flat and diagonal across the back, muzzle up over the left shoulder. It is client-side only, with no collision or queries, and massless.
+- It is hidden for the local player in first person (LTM 1 measured).
+- Positioning: PMX, HK416 and M249 all clear the back by 0.03 studs. Muzzles in torso space: PMX (−0.82, 0.84), HK416 (−1.10, 1.20), M249 (−1.19, 1.43) (C36, C38).
+
+**Regression.** PMX red dot max 0.020°, FOV 62. Console clean. Place verified 62/62 from file (B13D825E…), backup 04.
+
+**Still open:**
+- A real third-person hold (gun in the hands) needs a weapon-hold pose in Poses, which is not in this prototype.
+- The RPG has no separate aim (ADS) view; the shoulder seat keeps the sight line parallel only.

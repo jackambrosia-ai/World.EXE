@@ -80,7 +80,8 @@ C.CamSockets = {
 	aimL = A(Vector3.new(-0.26, -0.4, -0.95), Vector3.new(0.08, 0.05, -1), Vector3.new(-1, 0.15, 0)),
 	det = A(Vector3.new(-0.3, -0.48, -0.85), Vector3.new(0.2, 0.55, -1), Vector3.new(-1, 0.2, 0)),
 	rope = A(Vector3.new(-0.42, -0.45, -1.05), Vector3.new(0.1, 0.25, -1), Vector3.new(-1, 0.3, 0)),
-	tube = A(Vector3.new(0.02, -0.5, -1.0), Vector3.new(1, 0.35, -0.2), Vector3.new(0.2, -1, 0)),
+	tube = A(Vector3.new(0.45, -0.83, -1.8), -- Stage C: under the real RPG-7 tube seated on the right shoulder (FPRig RPG_SHOULDER)
+		Vector3.new(1, 0.35, -0.2), Vector3.new(0.2, -1, 0)),
 	tubeLow = A(Vector3.new(0.1, -1.4, -0.6), Vector3.new(1, 0.35, -0.2), Vector3.new(0.2, -1, 0)),
 }
 
