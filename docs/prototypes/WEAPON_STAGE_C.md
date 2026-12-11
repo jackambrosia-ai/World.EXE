@@ -117,3 +117,65 @@ No uploads were made, and no balance values changed: ClassKit is untouched, and 
 **Still open:**
 - A real third-person hold (gun in the hands) needs a weapon-hold pose in Poses, which is not in this prototype.
 - The RPG has no separate aim (ADS) view; the shoulder seat keeps the sight line parallel only.
+
+## ADS and sight corrections (owner directive, Priority 2, 2026-12-11)
+
+Owner bug: right-click during a reload zoomed the camera although the gun could not aim.
+Cause: the client kept one `ads` flag that was set straight from the mouse button. The FOV hook
+read it, while the view model and server refused ADS during the reload, so the two disagreed.
+
+### 1. One ADS state (CCClient, CCWeapons)
+- `adsHeld` is the button. `ads` is the effective state: held AND not blocked (no weapon, dead,
+  reloading, equipping). `refreshAds()` runs on input and every frame. It sends `cc_ads` only
+  when the effective state changes. FOV, the view-model ease, recoil scale, HUD spread and the
+  server all read `ads`.
+- R (or an empty-mag trigger) drops ADS in the same frame, through a short client-side pending
+  reload that clears if the server refuses. Death or respawn clears the button. A class or weapon
+  switch blocks ADS for the equip time.
+- Server: `reload()` clears `w.ads`. `cc_ads on` is refused while reloading or equipping.
+- Tested on PMX, HK416 and M249 (client and server sampled every frame):
+
+| Case | Result |
+|---|---|
+| Aim, then R | Drops at once; no zoom during the reload; resumes after |
+| Press during the reload | No zoom; aims on reload end |
+| Release during the reload | Stays at hip |
+| Switch class mid-reload | No ADS until the new gun's equip ends |
+| Death and respawn | ADS off; FOV back to hip |
+
+### 2. Sights (per model, `wc_31_hands.json` `ads`, emitted into WeaponModelDataC)
+- Red-dot bug: the optic was mirrored onto the eye. `wToBody` ignored the turned body's pivot
+  rotation, which put the lens 0.21 studs from the eye instead of 1.15. Now
+  `body.PivotOffset * CFrame.new(lens(p))`.
+- New per-gun knobs:
+  - `eye`: iron eye distance.
+  - `drop`: the view line sits this far above AimSight, so the front post tip is on the aim point.
+  - `rearFade`: the rear peep fades to ghosted while aiming.
+  - `dotEye`: red-dot eye distance; a wider window.
+  - `adsKick`: ADS scale of the view-model jolt only.
+- Dot size is 0.8°.
+- Occlusion measured by rays from the eye, at 35 studs from the 70 m lane dummy. "r1.5" is the
+  share of a 1.5° circle round the aim point covered by gun or hands; "up" is its upper half.
+
+| Gun | Iron before | Iron after (still / 1 s burst, upper half avg) | Red dot (still / burst) |
+|---|---|---|---|
+| PMX | r1.5 100% | 31% (up 0%) / up 5% | 0% / 0%, dot 0.02° off the camera ray |
+| HK416 | r1.5 100% | 31% (up 0%) / up 8% | 0% / 0%, dot 0.00° off the ray |
+| M249 | r1.5 77% (up 51%) | 19% (up 0%) / up 0% | 0% / 3%, dot 0.02° off the ray |
+
+- RPG (own presentation): with ADS held during the F clip, the launcher comes to the eye. The
+  ladder line sits 0.06 studs above the rear leaf, 0.9 studs ahead of the eye, and is parallel
+  to the camera ray (0.00°). The tube hand follows it. r1.5 went from about 50% to 2%.
+  Mechanics are unchanged.
+
+### 3. Firing
+- Server shot log during the bursts:
+  - Shot counts match the client.
+  - ADS cone is unchanged (PMX 0.30°, HK416 0.02°, M249 0.00°).
+  - Hits land on the aimed dummy until recoil climb carries the line off it.
+  - The camera climb is unchanged (PMX 1.68°, HK416 4.6°, M249 2.25°), because the tests do not
+    pull down.
+- No balance values changed: damage, fire rate, mag, reload, spread and camera recoil are all
+  untouched.
+
+Stills: `WeaponStageC/evidence/S1_F00..F07`. Place 90EA24CA…, backup `05_ads_sights.rbxlx`.

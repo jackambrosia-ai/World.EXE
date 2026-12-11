@@ -1,5 +1,46 @@
 {
  "_note": "Stage C: support-hand offsets added to FPAnimConfig supportL for the real models, weapon frame studs. Measured: GripL sits 0.02 below the handguard (HK416 half-width 0.061, M249 0.095); the hand is raised onto it and centred.",
- "HK416": { "supportL": { "at": "GripL", "pos": [0.03, 0.05, 0] } },
- "M249": { "supportL": { "at": "GripL", "pos": [0.06, 0.06, 0] } }
+ "HK416": {
+  "supportL": {
+   "at": "GripL",
+   "pos": [
+    0.03,
+    0.05,
+    0
+   ]
+  },
+  "ads": {
+   "eye": 1.1,
+   "drop": 0.047,
+   "rearFade": 0.8,
+   "dotEye": 0.8,
+   "adsKick": 0.4
+  }
+ },
+ "M249": {
+  "supportL": {
+   "at": "GripL",
+   "pos": [
+    0.06,
+    0.06,
+    0
+   ]
+  },
+  "ads": {
+   "eye": 1,
+   "drop": 0.035,
+   "dotEye": 0.75,
+   "adsKick": 0.3
+  }
+ },
+ "_note_ads": "Stage C sight review 2026-12-11 (FPWeaponView ADS): eye = iron eye distance behind AimSight; drop = view line raised above AimSight so the top of the solid front sight sits on the aim point (measured: upper half of the 1.5 deg aim circle 100% -> 0% blocked); rearFade = rear peep ghosting at full ADS; dotEye = red-dot eye distance (3.5 deg window radius at 0.8). Weapon studs. adsKick = ADS scale of the view-model jolt only (camera recoil and spread unchanged): upper aim circle blocked during a 1 s burst HK416 27% -> 6%, M249 57% -> 0%.",
+ "PMX": {
+  "ads": {
+   "eye": 1,
+   "drop": 0.076,
+   "rearFade": 0.8,
+   "dotEye": 0.8,
+   "adsKick": 0.5
+  }
+ }
 }

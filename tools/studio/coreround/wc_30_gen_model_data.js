@@ -63,7 +63,10 @@ for (const g of GUNS) {
   for (const [n, p] of Object.entries(P)) out += `\t\t${n} = { mesh = "${n}", tris = ${p.tris}, color = "${COLOR_V2[n.split("_").pop()] || p.color}", material = "${p.roblox_material}", centre = ${v(p.bbox_center_studs)}, size = ${v(p.size_studs)}${n.includes("_Iron") ? ", hideWithOptic = true" : ""}${n.includes("_Warhead_") ? ", ammo = true" : ""}${jointField(n)} },\n`;
   out += `\t\tMag = { pivot = ${v(ammo)} }, -- derived alias (no mesh)\n`;
   out += `\t\tChargingHandle = { pivot = ${v(ch ? piv.ChargingHandle : S.Ejection || ammo)} }, -- derived alias (no mesh)\n\t},\n`;
-  const H = HANDS[g.name] || {};
+  const H = Object.assign({}, HANDS[g.name] || {});
+  const ADS = H.ads; delete H.ads;
+  if (ADS) out += `	ads = { ${Object.entries(ADS).map(([k, x]) => k + " = " + x).join(", ")} }, -- per-model ADS presentation (wc_31_hands.json ads)
+`;
   const hl = Object.entries(H).map(([k, h]) => `\n\t\t${k} = { at = "${h.at}", pos = ${v(h.pos)} },`).join("");
   out += `\thands = {${hl}${hl ? "\n\t" : " "}}, -- per-model hand socket overrides (wc_31_hands.json)\n}\n`;
 }

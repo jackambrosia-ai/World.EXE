@@ -75,8 +75,17 @@ local lastShotT, lastRecT = -10, nil
 local patIndex, patLastT, patDef = 0, -10, nil
 local rc = ClassKit.Weapons.ar.recoil
 local yawSide = 1
+-- ADS state (Weapon Stage C, 2026-12-11 owner bug: right-click during a reload zoomed the camera while the weapon could
+-- not aim). adsHeld = the player's input only; ads = the ONE effective state every consumer reads (camera FOV via
+-- Movement.adsFov, view-model weight adsW, recoil scale, HUD spread, the server's cc_ads). ads is true only while
+-- adsHeld and the weapon is ready: not reloading (server CC_ReloadUntil, or a reload we just asked for / an empty mag
+-- the server is about to reload), not equipping, alive and holding a kit weapon. Releasing during a reload clears
+-- adsHeld, so nothing aims afterwards; still holding when the weapon becomes ready resumes aiming.
 local ads = false
+local adsHeld = false
 local adsW = 0
+local reloadPend = 0 -- os.clock() deadline of a reload we requested and the server has not confirmed yet
+local equipUntilC = 0 -- os.clock() end of the local equip window (ClassKit equipSeconds, same as the server)
 
 -- v1.1: the four parts are kept separate and each is configured per weapon in ClassKit recoil:
 --   kick (transient spring jolt: kick, yawKick, firstShot, max cap), persistent displacement (pattern climb / yaw,
@@ -230,7 +239,7 @@ local function tryFire()
 		if t - lastLocalFire > 0.3 then
 			emit("weapon_dry", { weapon = def.id })
 			lastLocalFire = t
-			d.send("cc_reload", {})
+			requestReload()
 		end
 		return
 	end
@@ -264,7 +273,31 @@ local function tryFire()
 	end
 end
 
-local function setAds(on: boolean)
+-- why the weapon cannot aim right now (nil = ready)
+local function adsBlock(): string?
+	local def = weaponDef()
+	if not def or not C.Kit() then
+		return "noweapon"
+	end
+	local _, hum = char()
+	if not hum or hum.Health <= 0 then
+		return "dead"
+	end
+	if now() < (player:GetAttribute("CC_ReloadUntil") or 0) then
+		return "reloading"
+	end
+	if os.clock() < reloadPend or predAmmo <= 0 then
+		return "reloading" -- requested / empty: the server reload is on its way (no zoom for one ping first)
+	end
+	if os.clock() < equipUntilC then
+		return "equipping"
+	end
+	return nil
+end
+
+-- recompute the effective state; called on input and every frame (so a reload starting or ending applies at once)
+local function refreshAds()
+	local on = adsHeld and adsBlock() == nil
 	if on == ads then
 		return
 	end
@@ -274,6 +307,21 @@ local function setAds(on: boolean)
 	if def then
 		emit("weapon_ads", { weapon = def.id, on = on })
 	end
+end
+
+local function setAds(held: boolean)
+	adsHeld = held
+	refreshAds()
+end
+
+-- every reload request goes through here, so ADS drops the same frame the request is made
+local function requestReload()
+	local def = weaponDef()
+	if def and predAmmo < def.mag and now() >= (player:GetAttribute("CC_ReloadUntil") or 0) then
+		reloadPend = os.clock() + 0.5
+		refreshAds()
+	end
+	d.send("cc_reload", {})
 end
 
 ---------------------------------------------------------------------------------------------------------- abilities
@@ -543,6 +591,9 @@ local function onEvent(kind: string, e)
 			Movement.EndExternal("rampage", "server_" .. tostring(e.why))
 		end
 	elseif kind == "cc_refuse" then
+		if e.op == "cc_reload" then
+			reloadPend = 0 -- the server did not start a reload (full mag): aim again if still held
+		end
 		if e.op == "cc_fire" and (e.why == "empty" or e.why == "reloading") then
 			return
 		end
@@ -871,7 +922,7 @@ function C.Start(deps)
 	end, false, PRIORITY, Enum.UserInputType.MouseButton2, Enum.KeyCode.ButtonL2)
 	ContextActionService:BindActionAtPriority("CC_Reload", function(_, state)
 		if state == Enum.UserInputState.Begin and weaponDef() then
-			d.send("cc_reload", {}) -- the reload sound follows the server reload start (hook weapon_reload_start)
+			requestReload() -- the reload sound follows the server reload start (hook weapon_reload_start)
 		end
 		return Enum.ContextActionResult.Sink
 	end, false, PRIORITY, Enum.KeyCode.R, Enum.KeyCode.ButtonY)
@@ -902,7 +953,8 @@ function C.Start(deps)
 	end
 	player.CharacterAdded:Connect(function(c)
 		trigger = false
-		ads = false
+		reloadPend = 0
+		setAds(false) -- respawn never starts aimed (the server Reset also clears its ads)
 		recoilClear()
 		task.spawn(onDeath, c)
 	end)
@@ -910,6 +962,11 @@ function C.Start(deps)
 	player:GetAttributeChangedSignal("CC_Weapon"):Connect(function()
 		trigger = false
 		recoilClear()
+		-- switch: the old weapon's reload is cancelled by the server; the new one cannot aim until equipped
+		reloadPend = 0
+		local nd = weaponDef()
+		equipUntilC = os.clock() + (if nd then nd.equipSeconds or 0 else 0)
+		refreshAds()
 		local w = player:GetAttribute("CC_Weapon")
 		if w then
 			emit("weapon_equip", { weapon = w })
@@ -1006,6 +1063,7 @@ function C.Start(deps)
 		applied = CFrame.Angles(math.rad(offP + sy), math.rad(offY + sx), 0)
 		local cam = workspace.CurrentCamera
 		cam.CFrame = cam.CFrame * applied
+		refreshAds()
 		local def = weaponDef()
 		local want = if ads then 1 else 0
 		local secs = def and ClassKit.AdsSeconds(def) or 0.12
@@ -1068,7 +1126,7 @@ function C.Test(op: string, a, b)
 		return true
 	elseif op == "Ads" then
 		setAds(a == true)
-		return ads
+		return ads -- effective state (false while reloading / equipping even when held)
 	elseif op == "Ability" then
 		return C.Ability()
 	elseif op == "Gadget" then

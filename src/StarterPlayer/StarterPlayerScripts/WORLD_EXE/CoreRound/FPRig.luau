@@ -381,6 +381,12 @@ Rig.PropDefs = PROP
 -- Parts with the Ammo attribute (the RPG warhead) are hidden while the prop is unloaded.
 local REAL_PROP = { rpg = "RPG7" }
 local RPG_SHOULDER = Vector3.new(0.5, -0.42, -1.5) -- camera space (studs): right, down, ahead
+-- aimed (ADS held during the RPG clip, 2026-12-11 sight review): the ladder sight comes up to the eye, RPG_EYE ahead,
+-- with the view line RPG_RAISE above AimSight: the rear leaf's edge sat exactly on the axis and hid half the view, so the
+-- line clears the leaf top and the front post tip sits just under the aim point (measured: 3 deg circle 17% blocked,
+-- upper half 4%). The ladder line stays parallel to the camera ray. Rig.RpgAimShift = where the tube hand moves.
+local RPG_EYE, RPG_RAISE = 0.9, 0.06
+Rig.RpgAimShift = Vector3.new(0, -RPG_RAISE, -RPG_EYE) - RPG_SHOULDER
 
 local function buildRealProp(id: string, def)
 	local wm = game:GetService("ReplicatedStorage"):FindFirstChild("WeaponModels")
@@ -410,8 +416,9 @@ local function buildRealProp(id: string, def)
 	local aim = m.PrimaryPart:FindFirstChild("AimSight")
 	local aimW = if aim then pv:PointToObjectSpace(aim.WorldPosition) else Vector3.new(0, axisY, 0)
 	local cameraMount = CFrame.new(RPG_SHOULDER - aimW)
+	local cameraAim = CFrame.new(Vector3.new(0, 0, -RPG_EYE) - (aimW + Vector3.new(0, RPG_RAISE, 0)))
 	-- def keeps the primitive's mount (fallback); effects start at the real Muzzle (Rig.Prop)
-	local rec = { model = m, shown = false, def = def, cameraMount = cameraMount, ammo = ammo, loaded = true }
+	local rec = { model = m, shown = false, def = def, cameraMount = cameraMount, ammo = ammo, loaded = true, cameraAim = cameraAim }
 	props[id] = rec
 	return rec
 end
@@ -451,7 +458,7 @@ local function buildProp(id: string)
 end
 
 -- show prop `id` in the hand whose world frame is handCF (nil id hides all). Returns the prop's tip (world) if any.
-function Rig.Prop(id: string?, handCF: CFrame?, loaded: boolean?, camCF: CFrame?): Vector3?
+function Rig.Prop(id: string?, handCF: CFrame?, loaded: boolean?, camCF: CFrame?, aimW: number?): Vector3?
 	local tip = nil
 	for pid, p in props do
 		if pid ~= id and p.shown then
@@ -463,7 +470,11 @@ function Rig.Prop(id: string?, handCF: CFrame?, loaded: boolean?, camCF: CFrame?
 		local p = props[id] or buildProp(id)
 		if p then
 			local cf = handCF * p.def.mount
-			p.model:PivotTo(if p.cameraMount and camCF then camCF * p.cameraMount else cf)
+			local mount = p.cameraMount
+			if mount and p.cameraAim and aimW and aimW > 0 then
+				mount = mount:Lerp(p.cameraAim, aimW)
+			end
+			p.model:PivotTo(if mount and camCF then camCF * mount else cf)
 			if not p.shown then
 				p.model.Parent = folder
 				p.shown = true
