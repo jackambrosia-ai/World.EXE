@@ -87,6 +87,19 @@ function A.Cancel(fast: boolean?)
 	end
 end
 
+-- Combat Dev (equipped gadgets): Spend = the held item was used (its forever holds release, the clip plays out);
+-- Seek = jump the current clip to time t (only between keys with the same pose, so nothing snaps)
+function A.Spend()
+	if cur then
+		cur.spent = true
+	end
+end
+function A.Seek(t: number)
+	if cur then
+		cur.t = t
+	end
+end
+
 -- hard reset: death, respawn, class or weapon change, camera replacement. Nothing fades; nothing is left.
 function A.Reset()
 	cur = nil
@@ -121,9 +134,22 @@ function A.Step(dt: number, reloadName: string?, reloadT: number?, busy: boolean
 		cur.t, cur.w = A.Freeze, 1
 	elseif cur then
 		local t0 = cur.t
-		local hold = cur.clip.hold
 		local t1 = t0 + dt / cur.dur
-		if hold and t0 <= hold.at and t1 > hold.at then
+		-- Combat Dev (equipped gadgets, 2026-12-11): a clip may have several holds (clip.holds); a `forever` hold has no
+		-- watchdog and waits while its condition is true and the clip has not been spent (A.Spend)
+		local hold = nil
+		for _, h in cur.clip.holds or { cur.clip.hold } do
+			if t0 <= h.at and t1 > h.at then
+				hold = h
+				break
+			end
+		end
+		if hold and hold.forever then
+			local f = A.Conditions[hold.cond]
+			if f ~= nil and f() == true and not cur.spent then
+				t1 = hold.at
+			end
+		elseif hold and t0 <= hold.at and t1 > hold.at then
 			-- at the hold point: wait while the condition is true (8 s watchdog: a held clip can never stick), or up to
 			-- 0.25 s for it to become true the first time (the state arrives a few frames after the press)
 			local f = A.Conditions[hold.cond]

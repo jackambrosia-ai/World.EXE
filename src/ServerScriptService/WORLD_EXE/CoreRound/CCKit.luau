@@ -635,12 +635,13 @@ end
 local function remoteDet(a, g, payload)
 	local C = ClassKit.RemoteDet
 	local placed = placedOf(a, "remote_det")
-	-- hold (or a press with nothing left to place) = detonate every armed charge
-	if payload.hold == true or (g.stock <= 0 and #placed > 0) then
+	-- hold = detonate every armed charge (Combat Dev 2026-12-11: right click while equipped; a throw with no stock no
+	-- longer detonates)
+	if payload.hold == true then
 		local t = now()
 		local n = 0
 		for _, o in placed do
-			if t >= o.armAt then
+			if t >= o.armAt and not o.flying then
 				local pos = o.part.Position
 				removeObj(o, "detonated")
 				CC.Explode(pos, C.Radius, C.Damage, a, "remote_det", { minFrac = C.MinDamageFrac, selfScale = C.SelfScale, structCat = "explosive", structDamage = C.Damage * 2.6 })
@@ -660,19 +661,22 @@ local function remoteDet(a, g, payload)
 	if #placed >= C.MaxPlaced then
 		return CC.Refuse(a.player, "cc_gadget", payload.n, "max_placed")
 	end
-	local hit, why = placeOn(a, payload, C.PlaceRange, nil)
-	if not hit then
-		return CC.Refuse(a.player, "cc_gadget", payload.n, why)
+	-- Combat Dev (owner 2026-12-11): thrown from the chest along the validated aim; sticks where it lands
+	-- (projectileStep), arms ArmSeconds after sticking
+	local _, dir = aimLine(a, payload)
+	local chest = chestOf(a)
+	if not dir or not chest then
+		return CC.Refuse(a.player, "cc_gadget", payload.n, "bad")
 	end
 	spend(g, C)
-	local cf = CFrame.lookAt(hit.Position + hit.Normal * 0.2, hit.Position + hit.Normal * 2)
+	local cf = CFrame.new(chest + dir * 1.5)
 	local part = newPart("RemoteCharge", Vector3.new(1.1, 1.1, 0.4), cf, Color3.fromRGB(70, 74, 82))
 	part.Material = Enum.Material.Metal
 	local light = newPart("Light", Vector3.new(0.35, 0.35, 0.1), cf * CFrame.new(0, 0, -0.25), teamColor(a))
 	light.Material = Enum.Material.Neon
 	light.Parent = part
-	addObj({ kind = "remote_det", owner = a.model, ownerPlayer = a.player, part = part, armAt = now() + C.ArmSeconds, hp = C.Hp, host = hit.Instance, expire = now() + C.Lifetime })
-	ctx.log({ kind = "place", what = "remote_det", player = a.name, on = hit.Instance.Name })
+	addObj({ kind = "remote_det", owner = a.model, ownerPlayer = a.player, part = part, armAt = math.huge, hp = C.Hp, vel = dir * C.ThrowSpeed + Vector3.new(0, C.ThrowUp, 0), flying = true, expire = now() + C.MaxFlight })
+	ctx.log({ kind = "throw", what = "remote_det", player = a.name })
 	K.Publish(a)
 end
 
@@ -887,7 +891,7 @@ end
 local function projectileStep(o, dt: number)
 	local part = o.part
 	local pos = part.Position
-	local g = if o.kind == "rpg" then ClassKit.Rpg.Gravity else ClassKit.Tracking.Gravity
+	local g = if o.kind == "rpg" then ClassKit.Rpg.Gravity elseif o.kind == "remote_det" then ClassKit.RemoteDet.Gravity else ClassKit.Tracking.Gravity
 	o.vel -= Vector3.new(0, g * dt, 0)
 	local step = o.vel * dt
 	local owner = CC.Get(o.owner)
@@ -920,6 +924,22 @@ local function projectileStep(o, dt: number)
 			-- direct structure hit: full RPG structure damage on that part, then the blast
 			CCDestruct.Damage(w.Instance, R.Damage * 3, "rpg", owner and owner.name)
 			CC.Explode(w.Position + w.Normal * 0.5, R.Radius, R.Damage, owner, "rpg", { minFrac = R.MinDamageFrac, selfScale = R.SelfScale, structCat = "rpg", structDamage = R.Damage * 2 })
+		elseif o.kind == "remote_det" then
+			-- Combat Dev: a thrown remote charge sticks flat on the surface it hits, then arms
+			local C = ClassKit.RemoteDet
+			part.CFrame = CFrame.lookAt(w.Position + w.Normal * 0.2, w.Position + w.Normal * 2)
+			local light = part:FindFirstChild("Light")
+			if light then
+				light.CFrame = part.CFrame * CFrame.new(0, 0, -0.25) -- anchored child: moved with the charge
+			end
+			o.flying = false
+			o.host = w.Instance
+			o.armAt = now() + C.ArmSeconds
+			o.expire = now() + C.Lifetime
+			ctx.log({ kind = "det_stick", on = w.Instance.Name })
+			if owner then
+				K.Publish(owner)
+			end
 		else
 			-- tracking grenade sticks where it lands, then pulses
 			part.CFrame = CFrame.new(w.Position + w.Normal * 0.45)
@@ -932,6 +952,10 @@ local function projectileStep(o, dt: number)
 	end
 	o.travelled = (o.travelled or 0) + step.Magnitude
 	part.CFrame = CFrame.lookAt(pos + step, pos + step + o.vel)
+	local light = o.kind == "remote_det" and part:FindFirstChild("Light")
+	if light then
+		light.CFrame = part.CFrame * CFrame.new(0, 0, -0.25)
+	end
 end
 
 function K.Update(dt: number)

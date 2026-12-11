@@ -367,6 +367,58 @@ C.Clips = {
 		-- server launches on the key press (rocket on screen ~0.03 s later), so the tube shows empty from its first frame
 	},
 
+	-- Combat Dev (owner 2026-12-11, "like in THE FINALS"): EQUIPPED gadgets. The gun goes fully away and the gadget is
+	-- held until it is used (CCClient spends the clip: it plays out from the hold) or put away (the condition ends).
+	-- kind "held". Gun-away offset as the RPG clip.
+	e_stun = { -- Stun Gun held: aimed one-handed, fires from the hold (lift = recoil), then back to the gun
+		dur = 0.7, stow = true, holds = { { at = 0.14, cond = "equipped", forever = true } },
+		w = { { t = 0, p = Z, r = Z }, { t = 0.12, p = V(0.3, -0.95, 0.3), r = V(-50, 20, 30), e = "out" }, { t = 0.6, p = V(0.3, -0.95, 0.3), r = V(-50, 20, 30) }, { t = 1, p = Z, r = Z } },
+		L = {
+			{ t = 0, s = "supportL", pose = "support" },
+			{ t = 0.12, s = "aimL", pose = "trigger", e = "out" },
+			{ t = 0.14, s = "aimL", pose = "trigger" },
+			{ t = 0.2, s = "aimL", pose = "grip", lift = 0.05 },
+			{ t = 0.34, s = "aimL", pose = "trigger" },
+			{ t = 0.6, s = "aimL", pose = "trigger" },
+			{ t = 1, s = "supportL", pose = "support" },
+		},
+		prop = { id = "stun_gun", from = 0.03, to = 0.72 },
+	},
+	e_rpg = { -- RPG held on the shoulder (aims with ADS), fires from the hold, then back to the gun
+		dur = 1.1, stow = true, holds = { { at = 0.17, cond = "equipped", forever = true } },
+		w = { { t = 0, p = Z, r = Z }, { t = 0.12, p = V(0.3, -0.95, 0.3), r = V(-50, 20, 30), e = "out" }, { t = 0.72, p = V(0.3, -0.95, 0.3), r = V(-50, 20, 30) }, { t = 1, p = Z, r = Z } },
+		L = {
+			{ t = 0, s = "supportL", pose = "support" },
+			{ t = 0.05, s = "tubeLow", pose = "support" },
+			{ t = 0.16, s = "tube", pose = "support", e = "out" },
+			{ t = 0.17, s = "tube", pose = "support" },
+			{ t = 0.21, s = "tube", pose = "support", lift = 0.06 },
+			{ t = 0.3, s = "tube", pose = "support" },
+			{ t = 0.56, s = "tube", pose = "support" },
+			{ t = 0.72, s = "tubeLow", pose = "support", e = "in" },
+			{ t = 1, s = "supportL", pose = "support" },
+		},
+		prop = { id = "rpg", from = 0.05, to = 0.72, fire = "spent" }, -- warhead shown until the clip is spent (fired)
+	},
+	e_det = { -- Remote charge held at the chest: hold A (ready, charge in hand) -> throw -> hold B (empty hand, can
+		-- detonate) -> CCClient seeks back to A when another charge is in stock
+		dur = 0.8, stow = true,
+		holds = { { at = 0.3, cond = "det_ready", forever = true }, { at = 0.6, cond = "equipped", forever = true } },
+		w = { { t = 0, p = Z, r = Z }, { t = 0.14, p = V(0.3, -0.95, 0.3), r = V(-50, 20, 30), e = "out" }, { t = 0.75, p = V(0.3, -0.95, 0.3), r = V(-50, 20, 30) }, { t = 1, p = Z, r = Z } },
+		L = {
+			{ t = 0, s = "supportL", pose = "support" },
+			{ t = 0.14, s = "low", pose = "hold" },
+			{ t = 0.3, s = "chest", pose = "hold" },
+			{ t = 0.38, s = "place", pose = "open", e = "in" },
+			{ t = 0.48, s = "place", pose = "relaxed" },
+			{ t = 0.6, s = "chest", pose = "hold" },
+			{ t = 0.75, s = "chest", pose = "hold" },
+			{ t = 1, s = "supportL", pose = "support" },
+		},
+		prop = { id = "remote_det", from = 0.05, to = 0.37 },
+		ev = { { t = 0.36, s = "throw" } },
+	},
+
 	-- abilities
 	a_push = { -- Shockwave: palm strike timed to the 0.25 s wind-up
 		dur = 0.8, stow = true,
@@ -410,6 +462,7 @@ C.Present = {
 		tracking_grenade = "g_throw", explosive_mine = "g_place", rpg = "g_rpg",
 	},
 	ability = { shockwave = "a_push", charge = "a_charge", slam = "a_slam", grapple = "a_grapple" },
+	held = { stun_gun = "e_stun", rpg = "e_rpg", remote_det = "e_det" }, -- Combat Dev: equipped gadgets
 }
 
 ---------------------------------------------------------------------------------------------------------------- interruption
@@ -419,14 +472,15 @@ C.Present = {
 C.FadeIn, C.FadeOut, C.FadeFire = 0.09, 0.12, 0.06
 C.Rules = {
 	-- current = { new = true (replace) | false (ignore) }
-	none = { equip = true, gadget = true, ability = true, unequip = true },
-	equip = { equip = true, gadget = true, ability = true, unequip = true },
-	gadget = { equip = true, gadget = true, ability = true, unequip = true },
-	ability = { equip = true, gadget = false, ability = true, unequip = true }, -- a running ability is not cut by a gadget
-	unequip = { equip = true, gadget = false, ability = false, unequip = false },
+	none = { equip = true, gadget = true, ability = true, unequip = true, held = true },
+	equip = { equip = true, gadget = true, ability = true, unequip = true, held = true },
+	gadget = { equip = true, gadget = true, ability = true, unequip = true, held = true },
+	ability = { equip = true, gadget = false, ability = true, unequip = true, held = true }, -- a running ability is not cut by a gadget
+	unequip = { equip = true, gadget = false, ability = false, unequip = false, held = true },
+	held = { equip = true, gadget = true, ability = true, unequip = true, held = true }, -- Combat Dev: an equipped gadget
 }
 -- firing or aiming always wins over these (the weapon returns to ready in FadeFire); held abilities keep playing
-C.FireCancels = { equip = true, gadget = true, ability = false, unequip = false }
+C.FireCancels = { equip = true, gadget = true, ability = false, unequip = false, held = false }
 
 ---------------------------------------------------------------------------------------------------------------- composition presets
 -- Lens: width / height factor of the first-person copy (1 = true size, no distortion). hip: per-weapon offset added

@@ -183,6 +183,7 @@ end
 
 ---------------------------------------------------------------------------------------------------------- weapon
 local trigger = false
+local equipped: number? = nil -- Combat Dev: the equipped gadget slot (nil = the gun)
 local seq = 0
 local predAmmo = 0
 local lastLocalFire = -10
@@ -282,6 +283,9 @@ local function adsBlock(): string?
 	local _, hum = char()
 	if not hum or hum.Health <= 0 then
 		return "dead"
+	end
+	if equipped then
+		return nil -- Combat Dev: an equipped stun gun / RPG aims whatever the gun is doing
 	end
 	if now() < (player:GetAttribute("CC_ReloadUntil") or 0) then
 		return "reloading"
@@ -408,12 +412,161 @@ end
 
 -- gadgets: most act on press; Remote Detonators act on release (tap = place, hold = detonate all)
 local gDown = {}
+
+-- Combat Dev (owner 2026-12-11): equipped gadgets, as in THE FINALS. E / F (gadget slot keys) take the gadget out
+-- (the gun goes away); left click uses it, right click aims it (stun gun, RPG) or detonates (remote charges); the same
+-- key again or 1 puts it away. The stun gun and RPG go back to the gun after one use; the charges stay out while there
+-- is a charge to throw or one placed to detonate. Presentation + input only: the server rules are unchanged except
+-- that a remote charge is now thrown (CCKit).
+local EQUIP = { stun_gun = true, remote_det = true, rpg = true }
+local HELD_CLIP = { stun_gun = "e_stun", remote_det = "e_det", rpg = "e_rpg" }
+local detThrowT = -10
+local heldSeen = false -- the held clip has been seen playing (a later different clip = something replaced it)
+local function gattr(slot: number, k: string): number
+	return player:GetAttribute("CC_G" .. slot .. k) or 0
+end
+local function equippedId(): string?
+	local kit = C.Kit()
+	return equipped and kit and kit.gadgets[equipped] or nil
+end
+C.EquippedId = equippedId
+function C.Equip(slot: number?)
+	local kit = C.Kit()
+	if slot and kit then
+		local id = kit.gadgets[slot]
+		local ok
+		if id == "remote_det" then
+			ok = gattr(slot, "Stock") > 0 or gattr(slot, "Placed") > 0
+		else
+			ok = now() >= gattr(slot, "Ready")
+		end
+		if not ok then
+			emit("ability_deny", { id = id, why = "not_ready" })
+			return false
+		end
+		trigger = false
+		equipped = slot
+		heldSeen = false
+		if VM then
+			VM.Present("held", id)
+			if id == "remote_det" and gattr(slot, "Stock") <= 0 then
+				VM.Seek(0.6) -- nothing in hand: straight to the empty-hand hold (can still detonate)
+			end
+		end
+		setAds(false)
+		emit("gadget_equip", { id = id })
+		return true
+	end
+	if equipped then
+		equipped = nil -- the held clip's condition ends: it plays out back to the gun
+		setAds(false)
+	end
+	return true
+end
+function C.Unequip()
+	C.Equip(nil)
+end
+-- left click / right click while a gadget is equipped
+local function useEquipped(alt: boolean, down: boolean)
+	local id = equippedId()
+	if not id then
+		return
+	end
+	local slot = equipped :: number
+	if id ~= "remote_det" and alt then
+		setAds(down) -- stun gun / RPG: right click aims
+		return
+	end
+	if not down then
+		return
+	end
+	if disrupted() then
+		emit("ability_deny", { id = id, why = "disrupted" })
+		return
+	end
+	specSeq += 1
+	local origin, dir = aim()
+	if id == "remote_det" then
+		if alt then
+			if gattr(slot, "Placed") <= 0 then
+				emit("ability_deny", { id = id, why = "none_placed" })
+				return
+			end
+			d.send("cc_gadget", { slot = slot, n = specSeq, origin = origin, dir = dir, hold = true })
+			Fx.Sound("beep")
+			return
+		end
+		local clip, t
+		if VM then
+			clip, t = VM.Held()
+		end
+		if not heldSeen then
+			clip, t = "e_det", 0.3 -- no first-person view (third person): no clip to wait for
+		end
+		if gattr(slot, "Stock") <= 0 or os.clock() - detThrowT < 0.35 or clip ~= "e_det" or (t or 0) < 0.29 then
+			return
+		end
+		detThrowT = os.clock()
+		d.send("cc_gadget", { slot = slot, n = specSeq, origin = origin, dir = dir, hold = false })
+		return
+	end
+	-- stun gun / RPG: one shot, then back to the gun
+	if now() < gattr(slot, "Ready") then
+		emit("ability_deny", { id = id, why = "not_ready" })
+		return
+	end
+	d.send("cc_gadget", { slot = slot, n = specSeq, origin = origin, dir = dir, hold = false })
+	if VM then
+		VM.Spend()
+	end
+	equipped = nil
+	setAds(false)
+end
+-- every frame: drop an equip that no longer applies; the remote charge hand refills when a charge is in stock
+local function equipStep()
+	if not equipped then
+		return
+	end
+	local kit = C.Kit()
+	local id = equippedId()
+	local _, hum = char()
+	if not kit or not id or not EQUIP[id] or not hum or hum.Health <= 0 then
+		equipped = nil
+		return
+	end
+	local clip, t
+	if VM then
+		clip, t = VM.Held()
+	end
+	if clip == HELD_CLIP[id] then
+		heldSeen = true
+	elseif heldSeen then
+		equipped = nil -- another action (grapple, ability clip, ...) replaced the held clip: back to the gun
+		return
+	end
+	if id == "remote_det" then
+		local stock, placed = gattr(equipped, "Stock"), gattr(equipped, "Placed")
+		if clip == "e_det" and t and t >= 0.59 and t <= 0.61 and stock > 0 and os.clock() - detThrowT > 0.35 then
+			VM.Seek(0.3) -- same chest pose: the next charge appears in the hand
+		elseif stock <= 0 and placed <= 0 and os.clock() - detThrowT > 0.6 then
+			equipped = nil -- nothing left to throw or detonate
+		end
+	end
+end
+
 function C.Gadget(slot: number, down: boolean)
 	local kit = C.Kit()
 	if not kit then
 		return false
 	end
 	local id = kit.gadgets[slot]
+	if EQUIP[id] then
+		-- Combat Dev (owner 2026-12-11): stun gun, remote charges and RPG are EQUIPPED (press = hold it / put it away)
+		if down then
+			C.Equip(if equipped == slot then nil else slot)
+		end
+		return true
+	end
 	if down then
 		gDown[slot] = os.clock()
 		if id == "remote_det" then
@@ -907,6 +1060,11 @@ function C.Start(deps)
 		if not weaponDef() then
 			return Enum.ContextActionResult.Pass
 		end
+		if equipped then
+			trigger = false
+			useEquipped(false, state == Enum.UserInputState.Begin)
+			return Enum.ContextActionResult.Pass
+		end
 		trigger = state == Enum.UserInputState.Begin
 		if trigger then
 			tryFire()
@@ -917,11 +1075,23 @@ function C.Start(deps)
 		if not weaponDef() then
 			return Enum.ContextActionResult.Pass
 		end
+		if equipped then
+			useEquipped(true, state == Enum.UserInputState.Begin)
+			return Enum.ContextActionResult.Pass
+		end
 		setAds(state == Enum.UserInputState.Begin)
 		return Enum.ContextActionResult.Pass
 	end, false, PRIORITY, Enum.UserInputType.MouseButton2, Enum.KeyCode.ButtonL2)
+	-- Combat Dev: 1 = back to the gun (put the equipped gadget away)
+	ContextActionService:BindActionAtPriority("CC_Primary", function(_, state)
+		if state == Enum.UserInputState.Begin and equipped then
+			C.Unequip()
+			return Enum.ContextActionResult.Sink
+		end
+		return Enum.ContextActionResult.Pass
+	end, false, PRIORITY, Enum.KeyCode.One)
 	ContextActionService:BindActionAtPriority("CC_Reload", function(_, state)
-		if state == Enum.UserInputState.Begin and weaponDef() then
+		if state == Enum.UserInputState.Begin and weaponDef() and not equipped then
 			requestReload() -- the reload sound follows the server reload start (hook weapon_reload_start)
 		end
 		return Enum.ContextActionResult.Sink
@@ -978,6 +1148,13 @@ function C.Start(deps)
 		kit = C.Kit,
 		adsW = function()
 			return adsW
+		end,
+		-- Combat Dev (equipped gadgets): what is held; whether a remote charge is in hand to throw
+		equipped = function()
+			return equippedId()
+		end,
+		detReady = function()
+			return equippedId() == "remote_det" and gattr(equipped :: number, "Stock") > 0 and os.clock() - detThrowT > 0.35
 		end,
 		firing = function()
 			return trigger and os.clock() - lastShotT < 0.2
@@ -1070,7 +1247,8 @@ function C.Start(deps)
 		adsW += math.clamp(want - adsW, -dt / math.max(0.04, secs * 0.65), dt / math.max(0.05, secs))
 	end)
 	RunService.Heartbeat:Connect(function(dt)
-		if trigger then
+		equipStep()
+		if trigger and not equipped then
 			tryFire()
 		end
 		padCheck()
@@ -1129,6 +1307,15 @@ function C.Test(op: string, a, b)
 		return ads -- effective state (false while reloading / equipping even when held)
 	elseif op == "Ability" then
 		return C.Ability()
+	elseif op == "Use" then -- Combat Dev: a = "fire" | "alt", b = down (default true)
+		useEquipped(a == "alt", b ~= false)
+		return equippedId() or "none"
+	elseif op == "Equipped" then
+		local clip, t
+		if VM then
+			clip, t = VM.Held()
+		end
+		return { id = equippedId(), slot = equipped, clip = clip, t = t, adsW = adsW }
 	elseif op == "Gadget" then
 		local r = C.Gadget(a, true)
 		if b ~= nil then

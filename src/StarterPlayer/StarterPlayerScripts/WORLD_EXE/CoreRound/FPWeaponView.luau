@@ -353,6 +353,18 @@ function V.Present(kind: string, id: string): boolean
 	return Anim.Play(kind, name, nil, id)
 end
 
+-- Combat Dev (equipped gadgets): the held clip was used / jump it to a hold; Held() = current clip name and time
+function V.Spend()
+	Anim.Spend()
+end
+function V.Seek(t: number)
+	Anim.Seek(t)
+end
+function V.Held(): (string?, number?)
+	local st = Anim.State()
+	return st.clip, st.t
+end
+
 local function ease(a: number): number
 	return a * a * (3 - 2 * a)
 end
@@ -381,6 +393,13 @@ function V.Start(deps)
 	d = deps
 	Anim.Conditions.rampage = function()
 		return d.moveState and d.moveState() == "rampage"
+	end
+	-- Combat Dev (equipped gadgets): CCClient reports what is held; det_ready = a remote charge is in hand to throw
+	Anim.Conditions.equipped = function()
+		return d.equipped ~= nil and d.equipped() ~= nil
+	end
+	Anim.Conditions.det_ready = function()
+		return d.detReady ~= nil and d.detReady() == true
 	end
 	Anim.Conditions.grapple = function()
 		return FPHand.Holding ~= nil and FPHand.Holding()
@@ -569,7 +588,11 @@ function V.Start(deps)
 			end
 			if clip.prop and w > 0.5 and t >= clip.prop.from and t < clip.prop.to then
 				propId = if clip.prop.id == "$gadget" then rec.id else clip.prop.id
-				propLoaded = not (clip.prop.fire and t >= clip.prop.fire)
+				if clip.prop.fire == "spent" then
+					propLoaded = not rec.spent -- Combat Dev: an equipped RPG shows its warhead until it is fired
+				else
+					propLoaded = not (clip.prop.fire and t >= clip.prop.fire)
+				end
 			end
 			if clip.shake then
 				shake = math.max(shake, clip.shake * w)
