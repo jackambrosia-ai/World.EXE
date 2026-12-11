@@ -379,6 +379,12 @@ function Locomotion.Start(deps: { vault: (string) -> boolean, slideActive: () ->
 		if owner ~= nil and owner ~= "slide" then
 			tainted = true
 			taintT = os.clock()
+		elseif wasOwner == "grapple" and owner == nil then
+			-- grapple fix (owner bug report 2026-12-11, "gravity hits harder after using a grapple"): once the cable
+			-- lets go, the fall is an ordinary one, with the same jump gravity as before the grapple (the cable's own
+			-- partial gravity only applies while attached). Before this the exit fell at full Workspace gravity
+			-- (measured ~199 vs 45.4 studs/s^2) until the next landing.
+			tainted = false
 		elseif not inAir and owner == nil and os.clock() - taintT > 0.15 then
 			tainted = false
 		end

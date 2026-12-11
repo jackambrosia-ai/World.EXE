@@ -216,3 +216,18 @@ What integration needs and this session has not done:
 - Integration should land on a new branch on top of `proto/movement-v3`, in a new backed-up copy of the MoveV3 place.
 
 **Stopped here.** No uploads, no merges, no imports.
+
+## Grapple exit gravity fix (owner bug report, 2026-12-11)
+
+Owner: "for some reason gravity hits harder after using a grapple, fix this". This settles open item 5 above for the grapple only: once the cable lets go, Locomotion clears the "external launch" mark, so the exit fall uses the ordinary jump gravity. Jump Pad, wall-jump, knockback, vault exit and dash still use full gravity until landing. No tuned values changed.
+
+Measured solo in Abbey Expansion v1.2 (Workspace.Gravity 196.2; vertical acceleration while airborne, linear fit, studs/s²):
+
+| Case | Before fix | After fix |
+|---|---|---|
+| Ordinary jump, before grapple (Light / Medium / Heavy) | 45.4 / 45.3 / 45.4 | same |
+| Fall, before grapple (all three classes) | 45.4 | same |
+| Light grapple exit (release after 0.15 s attached) | 199.2, assist off | 45.4, assist on (also 0.4 s and 0.9 s holds) |
+| Jump and fall after landing | 45.4 | 45.4 |
+
+Medium and Heavy have no grapple (dash), so only their jump/fall numbers apply. The grapple's own partial gravity while attached (GravityScale 0.3) is unchanged.
