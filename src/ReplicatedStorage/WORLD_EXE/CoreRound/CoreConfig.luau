@@ -414,6 +414,8 @@ CoreConfig.Tuning = {
 		AllowLooseParts = 1, -- owner 2026-12-02: unanchored props (e.g. a cube on a rope) can be grappled; the anchor follows
 		-- the part (never another character)
 		RimSearch = 14, -- how far past an underside anchor the overhang rim is searched for
+		LipSearch = 10, -- Combat Dev bug fix 2026-12-11: a wall anchor with a ledge lip up to this far above it pulls you
+		-- over the lip (was a fixed 5.5: anchors 5.5-10 under a roof edge hung on the wall until the time-out)
 		-- v2.2 arrival (measured ~9 studs past an over-the-rim goal with no input): braking + settle near the goal
 		GoalBrake = 220, -- final goal stage: reel speed <= sqrt(2 x this x distance left) (studs/s^2)
 		GoalSettleDistance = 10, -- within this of the goal, with NO steering input ...

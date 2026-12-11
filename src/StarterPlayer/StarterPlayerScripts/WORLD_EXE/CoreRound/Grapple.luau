@@ -353,8 +353,10 @@ local function attach(s: Shot, r: RaycastResult)
 	elseif math.abs(r.Normal.Y) < 0.5 then
 		local nflat = CoreGeom.Flat(r.Normal)
 		if nflat then
-			local q = r.Position - nflat * 1.2 + Vector3.new(0, 5.5, 0)
-			local top = workspace:Raycast(q, Vector3.new(0, -6.5, 0), params)
+			-- Combat Dev bug fix (2026-12-11, measured: an anchor 6.6 studs under a roof lip got no goal, hit the wall, bounced
+			-- and hung until the 4 s time-out): the lip is searched up to LipSearch above the anchor (was a fixed 5.5)
+			local q = r.Position - nflat * 1.2 + Vector3.new(0, tune("LipSearch"), 0)
+			local top = workspace:Raycast(q, Vector3.new(0, -(tune("LipSearch") + 1), 0), params)
 			if top and top.Normal.Y > 0.7 and top.Position.Y > r.Position.Y - 0.5 then
 				a0.goal = top.Position - nflat * 1.0 + Vector3.new(0, a0.rootH + 0.8, 0)
 			end
