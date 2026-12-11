@@ -146,7 +146,10 @@ function Locomotion.OnSlideEnd(how: string, speed: number)
 	end
 end
 
--- v3 jump gravity (see Start): an ability / external launch keeps full gravity until the next landing
+-- v3 jump gravity (see Start). OWNER RULE 2026-12-11: base-movement gravity applies at ALL times; no ability leaves the
+-- character on full Workspace gravity. An ability that owns the velocity keeps its own physics while it owns it; the
+-- moment it lets go, the fall uses the jump gravity again. "tainted" (an external launch since the last landing) now only
+-- stops the ordinary-jump launch speed from being written over an ability's own launch.
 local lastCrouchWant = false
 local tainted = false
 local taintT = -10
@@ -278,7 +281,7 @@ function Locomotion.Start(deps: { vault: (string) -> boolean, slideActive: () ->
 		return gForce ~= nil and gForce.Enabled
 	end
 	local function ordinary(owner: string?): boolean
-		return Locomotion.V3() and owner == nil and not tainted
+		return Locomotion.V3() and owner == nil -- owner rule 2026-12-11: not gated by an external launch any more
 	end
 	local function hookCharacter(c: Model)
 		local hum = c:WaitForChild("Humanoid", 5) :: Humanoid?
@@ -373,8 +376,8 @@ function Locomotion.Start(deps: { vault: (string) -> boolean, slideActive: () ->
 		local h = Vector3.new(v.X, 0, v.Z)
 		local st = hum:GetState()
 		local air = hum.FloorMaterial == Enum.Material.Air and (st == Enum.HumanoidStateType.Freefall or st == Enum.HumanoidStateType.Jumping)
-		-- v3 jump gravity: anything but the slide owning the velocity makes this airtime "external" (full gravity) until
-		-- the next landing
+		-- v3: anything but the slide owning the velocity marks this airtime as "external" until the next landing (used only
+		-- by the jump-launch rule above; the jump gravity itself applies whenever no ability owns the velocity)
 		local inAir = st == Enum.HumanoidStateType.Freefall or st == Enum.HumanoidStateType.Jumping
 		if owner ~= nil and owner ~= "slide" then
 			tainted = true

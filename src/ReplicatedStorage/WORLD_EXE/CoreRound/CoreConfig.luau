@@ -322,9 +322,9 @@ CoreConfig.Tuning = {
 	-- no calibrated footage was available on 2026-12-04, so Height / Airtime are ESTIMATES (see
 	-- docs/prototypes/MOVEMENT_V3.md); they are the two numbers to replace when a measurement arrives.
 	-- Workspace.Gravity is NOT changed: during an ordinary jump / fall the owning client applies a per-character upward
-	-- force so the character feels an effective gravity of 8 * Height / Airtime^2. Ability arcs (wall
-	-- jump, jump pad, knockback, vault exit, dash) keep full gravity until the next landing. The grapple exit does NOT
-	-- (fix 2026-12-11): once the cable lets go the fall uses this jump gravity, as before the grapple.
+	-- force so the character feels an effective gravity of 8 * Height / Airtime^2. OWNER RULE 2026-12-11:
+	-- this base gravity applies at ALL times. An ability keeps its own physics only while it owns the velocity; once it
+	-- lets go (grapple, jump pad, knockback, wall-run / wall-jump, vault, dash) the fall uses this jump gravity again.
 	Jump3 = {
 		Height = 4.1, -- apex above the standing position, studs (1.18 m). Medium
 		HeightLight = 4.1, -- no evidence of a class difference was found, so all three are equal

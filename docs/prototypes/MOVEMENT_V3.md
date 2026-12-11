@@ -23,7 +23,7 @@ Labels: PASSED / FAILED / LIMITED / NOT TESTED. All numbers below come from scri
 
 Owner instruction during the work (2026-12-04): "you should be able to jump during a slide and carry your momentum". Implemented: the speed at the jump is held for the whole jump (`Slide3.JumpCarryDecay = 0`) and decays on the ground afterwards. Nothing is added, so chained slide-jumps do not build speed.
 
-Unchanged: walk and sprint speeds, grapple and exit carry B (0.7 s), wall-run, wall-jump, dash and Super Dash, vault and mantle, Jump Pad, Shockwave, Rampage, class kits. Ability arcs (grapple release, Jump Pad, wall-jump, any impulse) keep full gravity until landing, so their heights are as before.
+Unchanged: walk and sprint speeds, grapple and exit carry B (0.7 s), wall-run, wall-jump, dash and Super Dash, vault and mantle, Jump Pad, Shockwave, Rampage, class kits. Ability arcs (grapple release, Jump Pad, wall-jump, any impulse) originally kept full gravity until landing; superseded by the owner rule of 2026-12-11 (see "Base gravity at all times" at the end): every fall uses the jump gravity once the ability lets go.
 
 ## 2. Reference table
 
@@ -90,7 +90,7 @@ Other checks (Light):
 | Drop from deck holding slide | landing slide did not start in the scripted run (jump-then-slide did) | LIMITED |
 | Lower frame rate (about 48 fps, throttled) | apex 4.06, slide 24.1 studs, carry 24.8 → 24.8, chain top 26.2 | PASSED |
 | 30 fps and below | — | NOT TESTED |
-| Grapple fire, pull, release; full gravity after release | works, fall speed as before | PASSED |
+| Grapple fire, pull, release; full gravity after release | works, fall speed as before (superseded 2026-12-11: base gravity after release) | PASSED |
 | Grapple exit carry B horizontal speed | code untouched | NOT TESTED this pass |
 | Dash, Super Dash, wall-run, wall-jump, Jump Pad, Shockwave, Rampage with the new jump | code untouched | NOT TESTED this pass |
 | First-person eye height | standing 4.87, crouch / slide 3.77 studs | PASSED (measured) |
@@ -158,7 +158,7 @@ Test course: `Workspace.MV3_Course` (200 parts) beside the Class Yard, reached b
 2. Same jump height for all classes, or lower for Heavy.
 3. Slide boost (15 %), length and the 1.5 s boost delay.
 4. Slide-jump carry: held fully in the air now; a small air decay is available as a tunable.
-5. Ability arcs stay on full gravity (snappier than the ordinary jump). Keep or align.
+5. ~~Ability arcs stay on full gravity (snappier than the ordinary jump). Keep or align.~~ DECIDED by the owner 2026-12-11: align (base gravity at all times).
 6. Head collider: standing clearance is now the visible 5.7 studs.
 
 ## 11. Owner play-test checklist
@@ -197,7 +197,7 @@ Remaining limitations (carried forward, not blocking):
 | Mantle reach above 6 studs | LIMITED: inconsistent at 7 |
 | Landing slide after walking off a deck while holding slide | LIMITED: did not start in the scripted run |
 | Slide into an angled wall | LIMITED: not captured cleanly |
-| Ability arcs use full gravity, ordinary jump uses the lighter one | Open design decision |
+| Ability arcs use full gravity, ordinary jump uses the lighter one | DECIDED 2026-12-11 (owner rule): base gravity at all times |
 | Crouch / slide third-person pose versus the 4.4-stud low collider | Not reviewed |
 | Vault pose reuses the old Power Jump tuck | Open art item |
 
@@ -231,3 +231,25 @@ Measured solo in Abbey Expansion v1.2 (Workspace.Gravity 196.2; vertical acceler
 | Jump and fall after landing | 45.4 | 45.4 |
 
 Medium and Heavy have no grapple (dash), so only their jump/fall numbers apply. The grapple's own partial gravity while attached (GravityScale 0.3) is unchanged.
+
+## Base gravity at all times (OWNER RULE, 2026-12-11)
+
+Owner: "learn that the gravity applied to base movement should apply at all times even after bounce pad and in this case the grapple". This replaces the grapple-only fix above and closes open item 5.
+
+Rule: the base-movement (jump) gravity applies whenever no ability owns the character's velocity. While an ability owns it, the ability keeps its own physics (grapple on-cable GravityScale 0.3, wall-run wall gravity, dash, vault, wall-jump carry). The moment it lets go, the fall uses the jump gravity again. Nothing leaves the player on full Workspace gravity until landing. Code: `Locomotion` `ordinary()` no longer checks the external-launch mark; the mark now only stops the ordinary-jump launch speed from being written over an ability's own launch. No tuned values changed.
+
+Measured solo in Abbey Expansion V1_2c (client-side test floor, wall, vault fence and jump pad at Y 600; knockback sent by the server as `cc_knock` v = (25, 45, 0)). Fall acceleration in studs/s² after the ability lets go:
+
+| After | Light before / after | Medium before / after | Heavy before / after |
+|---|---|---|---|
+| Ordinary jump (reference) | 45.4 / 45.4 | 45.3 / 45.4 | 45.4 / 45.4 |
+| Plain fall (reference) | 45.4 / 45.5 | 45.5 / 45.4 | 45.4 / 45.5 |
+| Jump pad | 196.3 / 45.4 | 196.2 / 45.4 | 196.5 / 45.4 |
+| Knockback | 195.9 / 45.4 | 196.0 / 45.4 | 196.2 / 45.4 |
+| Wall-run exit | 196.5 / 45.3 | 194.9 / 45.5 | 199.3 / 45.7 |
+| Wall-jump (after the carry ends) | 195.7 / 45.3 | 195.9 / 45.7 | 196.3 / 45.7 |
+| Vault exit | 196.2 / 45.5 | 196.5 / 45.4 | 196.1 / 45.3 |
+| Dash (Medium, Heavy) | - | 195.2 / 45.3 | 196.6 / 45.5 |
+| Grapple (Light) | 199.2 (before 4dea566) / 45.4 | - | - |
+
+Consequence to review (launch speeds unchanged, gravity about 4.3 x lighter): launched arcs are much higher and longer. Jump pad apex went from 20.8 to 92.5 studs above the pad, knockback (45 up) from 5.0 to 22.2 studs. Wall-jump, grapple jump-off and the Heavy slam drive change the same way. If the owner wants the old heights back under the new gravity, that is a tuning change (e.g. Jump Pad `LaunchUp`), not done here.
