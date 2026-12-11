@@ -65,7 +65,7 @@ for (const g of GUNS) {
   out += `\t\tChargingHandle = { pivot = ${v(ch ? piv.ChargingHandle : S.Ejection || ammo)} }, -- derived alias (no mesh)\n\t},\n`;
   const H = Object.assign({}, HANDS[g.name] || {});
   const ADS = H.ads; delete H.ads;
-  if (ADS) out += `	ads = { ${Object.entries(ADS).map(([k, x]) => k + " = " + x).join(", ")} }, -- per-model ADS presentation (wc_31_hands.json ads)
+  if (ADS) out += `	ads = { ${Object.entries(ADS).map(([k, x]) => k + " = " + (Array.isArray(x) ? "{ " + x.map(v => JSON.stringify(v)).join(", ") + " }" : x)).join(", ")} }, -- per-model ADS presentation (wc_31_hands.json ads)
 `;
   const hl = Object.entries(H).map(([k, h]) => `\n\t\t${k} = { at = "${h.at}", pos = ${v(h.pos)} },`).join("");
   out += `\thands = {${hl}${hl ? "\n\t" : " "}}, -- per-model hand socket overrides (wc_31_hands.json)\n}\n`;

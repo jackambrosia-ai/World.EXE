@@ -37,6 +37,7 @@ V.PresetName = Cfg.DefaultPreset
 V.Lens = Cfg.Presets[Cfg.DefaultPreset].lens -- width / height factor of the first-person copy (1 = true size)
 V.DotSize = 0.009 -- studs (about 0.4 deg at the ADS eye distance); the first-person dot uses V.DotDeg instead
 V.DotDeg = 0.8 -- first-person dot angular size (deg): constant on screen whatever the per-gun eye distance
+V.DotRim = 2.0 -- dark outline diameter / dot diameter (readability on bright backgrounds)
 V.DebugEye = nil :: CFrame?
 V.DebugReload = nil :: number?
 V.Motion = 1 -- extra multiplier on procedural motion (bob, sway, landing); Reduced Effects uses 0.35 on top
@@ -124,13 +125,20 @@ local function build(id: string): boolean
 			p.Position = lens(p.Position)
 		end
 	end
-	-- Stage C: parts welded to a moving part's leader move and hide with it
+	-- Stage C: parts welded to a moving part's leader move and hide with it. Rear-sight parts ghost while aiming:
+	-- "_IronRear_" parts, plus any part a model's ADS settings name in fadeParts (2026-12-11: the M249 rear sight is part
+	-- of its top-cover mesh, so that whole mesh is the part that fades)
+	local fadeNames = {}
+	local tn0 = res.data and res.sight.kind ~= "optic" and (V.AdsTune[res.data.id] or res.data.ads)
+	for _, n in (tn0 and tn0.fadeParts) or {} do
+		fadeNames[n] = true
+	end
 	for _, p in model:GetDescendants() do
 		local g = p:IsA("BasePart") and p:GetAttribute("JointGroup")
 		if g and joints[g] and joints[g].j.Part1 ~= p then
 			table.insert(joints[g].followers, p)
 		end
-		if p:IsA("BasePart") and string.find(p.Name, "_IronRear_", 1, true) then
+		if p:IsA("BasePart") and (string.find(p.Name, "_IronRear_", 1, true) or fadeNames[p.Name]) then
 			table.insert(rearIron, p)
 		end
 	end
@@ -180,7 +188,25 @@ function V.FitSight(prefs)
 			p.Transparency = 1
 		end
 	end
-	local mount = res.mount
+	-- per-model optic riser (weapon studs, AdsTune / data.ads riser): lifts the optic so the gun's own iron sight,
+	-- which is part of a body mesh and cannot be hidden on its own, sits under the window instead of inside it
+	local tn = V.AdsTune[res.data.id] or res.data.ads or NO_TUNE
+	local riser = tn.riser or 0
+	local mount = res.mount + Vector3.new(0, riser, 0)
+	if riser > 0 then
+		local body0 = sight.parts[1]
+		local rp = Instance.new("Part")
+		rp.Name = "SightRiser"
+		rp.Size = lens(Vector3.new(body0[2].X * 0.5, riser, body0[2].Z * 0.6))
+		rp.Color, rp.Material = body0[4], Enum.Material.SmoothPlastic
+		rp.CanCollide, rp.CanQuery, rp.CanTouch, rp.CastShadow, rp.Anchored = false, false, false, false, false
+		local at = res.mount + Vector3.new(0, riser * 0.5, body0[3].Z)
+		rp.CFrame = body.CFrame * wToBody(at)
+		local w = Instance.new("Weld")
+		w.Part0, w.Part1, w.C0 = body, rp, wToBody(at)
+		w.Parent = rp
+		rp.Parent = model
+	end
 	for _, spec in sight.parts do
 		local p = Instance.new("Part")
 		p.Name = spec[1]
@@ -200,10 +226,21 @@ function V.FitSight(prefs)
 	dot.Size = Vector3.one * V.DotSize
 	dot.Material = Enum.Material.Neon
 	dot.Color = Equipment.Reticle.colours[prefs.colour] or Equipment.Reticle.colours.red
-	dot.Transparency = 1 - math.clamp(0.55 * (Equipment.Reticle.brightness[prefs.bright] or 1), 0, 1)
+	-- 2026-12-11 review (readability on bright and dark): the core is near-opaque neon (glows on dark), and a thin dark
+	-- rim sits just behind it so it still reads against bright sky / walls. The core keeps its V.DotDeg size meaning.
+	dot.Transparency = 1 - math.clamp(0.8 * (Equipment.Reticle.brightness[prefs.bright] or 1), 0, 1)
 	dot.CanCollide, dot.CanQuery, dot.CanTouch, dot.CastShadow, dot.Anchored = false, false, false, false, true
 	dot.Parent = model
-	reticle = { part = dot, alpha = dot.Transparency, window = sight.window }
+	local rim = Instance.new("Part")
+	rim.Name = "ReticleRim"
+	rim.Shape = Enum.PartType.Ball
+	rim.Size = Vector3.one * V.DotSize
+	rim.Material = Enum.Material.SmoothPlastic
+	rim.Color = Color3.fromRGB(12, 12, 14)
+	rim.CanCollide, rim.CanQuery, rim.CanTouch, rim.CastShadow, rim.Anchored = false, false, false, false, true
+	rim.Transparency = 1
+	rim.Parent = model
+	reticle = { part = dot, rim = rim, alpha = dot.Transparency, rimAlpha = 0.15, window = sight.window }
 end
 -- The dot behaves like a red dot focused at infinity: it is drawn where the CAMERA CENTRE RAY crosses the lens plane,
 -- and only while that point is inside the lens window. So when it is visible it is on the shot line (0 deg) through
@@ -226,13 +263,18 @@ function V.PlaceReticle(camCF: CFrame)
 			local hit = o + dir * t
 			off = (hit - anchor.Position).Magnitude
 			if off <= reticle.window * V.Lens then
-				reticle.part.Size = Vector3.one * (t * math.rad(V.DotDeg))
-				reticle.part.CFrame = CFrame.new(hit - dir * 0.002)
+				local core = t * math.rad(V.DotDeg)
+				local rimD = core * V.DotRim
+				reticle.part.Size = Vector3.one * core
+				reticle.part.CFrame = CFrame.new(hit - dir * (0.002 + core * 0.5))
+				reticle.rim.Size = Vector3.one * rimD
+				reticle.rim.CFrame = CFrame.new(hit + dir * (rimD * 0.5)) -- whole rim behind the core: never covers it
 				shown = true
 			end
 		end
 	end
 	reticle.part.Transparency = if shown then reticle.alpha else 1
+	reticle.rim.Transparency = if shown then reticle.rimAlpha else 1
 	V.ReticleStat = { shown = shown, offCentre = off, lensWindow = reticle.window * V.Lens }
 end
 

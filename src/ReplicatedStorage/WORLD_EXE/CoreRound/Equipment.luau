@@ -112,13 +112,15 @@ E.Sights = {
 	reddot_01 = {
 		id = "reddot_01", kind = "optic", name = "Red dot",
 		SightAim = Vector3.new(0, 0.115, -0.03), ReticleAnchor = Vector3.new(0, 0.115, -0.07),
-		EyeRelief = 1.15, window = 0.052, -- lens window radius (studs): the reticle is drawn only inside it
+		EyeRelief = 1.15, window = 0.06, -- lens window radius (studs): the reticle is drawn only inside it
 		parts = { -- name, size, centre (sight frame), colour, material, transparency
 			{ "SightBody", Vector3.new(0.09, 0.03, 0.17), Vector3.new(0, 0.015, -0.03), Color3.fromRGB(46, 48, 52), "SmoothPlastic", 0 },
-			{ "SightHoodL", Vector3.new(0.018, 0.13, 0.12), Vector3.new(-0.062, 0.09, -0.04), Color3.fromRGB(56, 58, 63), "SmoothPlastic", 0 },
-			{ "SightHoodR", Vector3.new(0.018, 0.13, 0.12), Vector3.new(0.062, 0.09, -0.04), Color3.fromRGB(56, 58, 63), "SmoothPlastic", 0 },
-			{ "SightHoodTop", Vector3.new(0.142, 0.018, 0.12), Vector3.new(0, 0.163, -0.04), Color3.fromRGB(56, 58, 63), "SmoothPlastic", 0 },
-			{ "SightLens", Vector3.new(0.106, 0.118, 0.004), Vector3.new(0, 0.098, -0.07), Color3.fromRGB(150, 190, 200), "Glass", 0.82 },
+			-- hood: a thin short frame round a wider lens (2026-12-11 review: the 0.12-deep, 0.018-thick tube round a
+			-- 0.106 x 0.118 window read as a heavy box round the target). Opening now x +-0.066, y 0.03..0.176.
+			{ "SightHoodL", Vector3.new(0.011, 0.157, 0.045), Vector3.new(-0.0715, 0.1085, -0.07), Color3.fromRGB(56, 58, 63), "SmoothPlastic", 0 },
+			{ "SightHoodR", Vector3.new(0.011, 0.157, 0.045), Vector3.new(0.0715, 0.1085, -0.07), Color3.fromRGB(56, 58, 63), "SmoothPlastic", 0 },
+			{ "SightHoodTop", Vector3.new(0.154, 0.011, 0.045), Vector3.new(0, 0.1815, -0.07), Color3.fromRGB(56, 58, 63), "SmoothPlastic", 0 },
+			{ "SightLens", Vector3.new(0.132, 0.146, 0.004), Vector3.new(0, 0.103, -0.07), Color3.fromRGB(150, 190, 200), "Glass", 0.85 },
 		},
 	},
 }

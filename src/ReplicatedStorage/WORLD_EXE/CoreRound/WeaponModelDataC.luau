@@ -122,7 +122,7 @@ D.M249 = {
 		Mag = { pivot = Vector3.new(0, 0.1221, -0.5583) }, -- derived alias (no mesh)
 		ChargingHandle = { pivot = Vector3.new(0.097, 0.3818, -0.5201) }, -- derived alias (no mesh)
 	},
-	ads = { eye = 1, drop = 0.035, dotEye = 0.75, adsKick = 0.3 }, -- per-model ADS presentation (wc_31_hands.json ads)
+	ads = { eye = 1, drop = 0.035, rearFade = 0.6, fadeParts = { "M249_TopCover_Receiver" }, dotEye = 0.75, adsKick = 0.3, riser = 0.1 }, -- per-model ADS presentation (wc_31_hands.json ads)
 	hands = {
 		supportL = { at = "GripL", pos = Vector3.new(0.06, 0.06, 0) },
 	}, -- per-model hand socket overrides (wc_31_hands.json)

@@ -363,7 +363,8 @@ C.Clips = {
 			{ t = 0.72, s = "tubeLow", pose = "support", e = "in" },
 			{ t = 1, s = "supportL", pose = "support" },
 		},
-		prop = { id = "rpg", from = 0.05, to = 0.72, fire = 0.2 }, -- fire: warhead hidden from here (Stage C, visual only)
+		prop = { id = "rpg", from = 0.05, to = 0.72, fire = 0.05 }, -- fire: warhead hidden from here (visual only). 2026-12-11: the
+		-- server launches on the key press (rocket on screen ~0.03 s later), so the tube shows empty from its first frame
 	},
 
 	-- abilities

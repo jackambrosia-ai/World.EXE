@@ -29,11 +29,16 @@
   "ads": {
    "eye": 1,
    "drop": 0.035,
+   "rearFade": 0.6,
+   "fadeParts": [
+    "M249_TopCover_Receiver"
+   ],
    "dotEye": 0.75,
-   "adsKick": 0.3
+   "adsKick": 0.3,
+   "riser": 0.1
   }
  },
- "_note_ads": "Stage C sight review 2026-12-11 (FPWeaponView ADS): eye = iron eye distance behind AimSight; drop = view line raised above AimSight so the top of the solid front sight sits on the aim point (measured: upper half of the 1.5 deg aim circle 100% -> 0% blocked); rearFade = rear peep ghosting at full ADS; dotEye = red-dot eye distance (3.5 deg window radius at 0.8). Weapon studs. adsKick = ADS scale of the view-model jolt only (camera recoil and spread unchanged): upper aim circle blocked during a 1 s burst HK416 27% -> 6%, M249 57% -> 0%.",
+ "_note_ads": "Stage C sight review 2026-12-11 (FPWeaponView ADS): eye = iron eye distance behind AimSight; drop = view line raised above AimSight so the top of the solid front sight sits on the aim point (measured: upper half of the 1.5 deg aim circle 100% -> 0% blocked); rearFade = rear peep ghosting at full ADS; dotEye = red-dot eye distance (3.5 deg window radius at 0.8). Weapon studs. adsKick = ADS scale of the view-model jolt only (camera recoil and spread unchanged): upper aim circle blocked during a 1 s burst HK416 27% -> 6%, M249 57% -> 0%. riser = optic riser (weapon studs) so the gun's own front post, merged into a body mesh, drops to the bottom edge of the red-dot window (M249 0.1). fadeParts = existing part names that ghost with the rear sight while aiming with irons (M249: its rear sight is inside the top-cover mesh).",
  "PMX": {
   "ads": {
    "eye": 1,

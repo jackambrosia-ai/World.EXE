@@ -381,12 +381,14 @@ Rig.PropDefs = PROP
 -- Parts with the Ammo attribute (the RPG warhead) are hidden while the prop is unloaded.
 local REAL_PROP = { rpg = "RPG7" }
 local RPG_SHOULDER = Vector3.new(0.5, -0.42, -1.5) -- camera space (studs): right, down, ahead
--- aimed (ADS held during the RPG clip, 2026-12-11 sight review): the ladder sight comes up to the eye, RPG_EYE ahead,
--- with the view line RPG_RAISE above AimSight: the rear leaf's edge sat exactly on the axis and hid half the view, so the
--- line clears the leaf top and the front post tip sits just under the aim point (measured: 3 deg circle 17% blocked,
--- upper half 4%). The ladder line stays parallel to the camera ray. Rig.RpgAimShift = where the tube hand moves.
-local RPG_EYE, RPG_RAISE = 0.9, 0.06
-Rig.RpgAimShift = Vector3.new(0, -RPG_RAISE, -RPG_EYE) - RPG_SHOULDER
+-- aimed (ADS held during the RPG clip, 2026-12-11 sight reviews): the sight comes up to the eye, RPG_EYE ahead, parallel
+-- to the camera ray. RPG_SIGHT = the view point relative to the AimSight attachment (model frame, measured from the mesh):
+-- the RPG7's sights sit 0.0625 left of the tube line (AimSight is on the tube line), and its rear leaf is a solid plate
+-- whose top (+0.115) is above the front post (about +0.045), so the post cannot be seen past it. The view line therefore
+-- runs over the centre of the leaf's top edge: the leaf top marks the aim point, which is where the server sends the
+-- rocket (it aims the launch at what the camera centre ray hits). Rig.RpgAimShift = where the tube hand moves.
+local RPG_EYE, RPG_SIGHT = 0.9, Vector3.new(-0.0625, 0.118, 0)
+Rig.RpgAimShift = Vector3.new(0, 0, -RPG_EYE) - RPG_SIGHT - RPG_SHOULDER
 
 local function buildRealProp(id: string, def)
 	local wm = game:GetService("ReplicatedStorage"):FindFirstChild("WeaponModels")
@@ -416,7 +418,7 @@ local function buildRealProp(id: string, def)
 	local aim = m.PrimaryPart:FindFirstChild("AimSight")
 	local aimW = if aim then pv:PointToObjectSpace(aim.WorldPosition) else Vector3.new(0, axisY, 0)
 	local cameraMount = CFrame.new(RPG_SHOULDER - aimW)
-	local cameraAim = CFrame.new(Vector3.new(0, 0, -RPG_EYE) - (aimW + Vector3.new(0, RPG_RAISE, 0)))
+	local cameraAim = CFrame.new(Vector3.new(0, 0, -RPG_EYE) - (aimW + RPG_SIGHT))
 	-- def keeps the primitive's mount (fallback); effects start at the real Muzzle (Rig.Prop)
 	local rec = { model = m, shown = false, def = def, cameraMount = cameraMount, ammo = ammo, loaded = true, cameraAim = cameraAim }
 	props[id] = rec

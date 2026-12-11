@@ -179,3 +179,36 @@ read it, while the view model and server refused ADS during the reload, so the t
   untouched.
 
 Stills: `WeaponStageC/evidence/S1_F00..F07`. Place 90EA24CA…, backup `05_ads_sights.rbxlx`.
+
+## ADS review corrections (ChatGPT review, 2026-12-11)
+
+The ADS state and reload blocking were provisionally accepted. This round has four fixes and
+no balance changes.
+
+- **Red dot readable on bright and dark backgrounds.**
+  - The core is near-opaque neon (transparency 0.2 at normal brightness, was 0.45).
+  - A thin dark rim (2× the core, transparency 0.15) sits wholly behind it.
+  - The core is still 0.8° and 0.00° off the camera ray.
+  - Stills: G01 (sky), G02 (black wall).
+- **Less optic housing.** The placeholder hood is now a thin, short frame round a wider lens.
+  - Opening ±0.066 × 0.146; window radius 0.06; was a 0.12-deep tube round 0.106 × 0.118.
+  - The 3° circle is now 0% blocked (was 7–17%).
+  - The 6° circle: PMX and HK416 42% (was 51%); M249 33% (was 50%).
+- **M249 overlapping iron (no uploads).** Its sights are part of body meshes.
+  - Red dot: a 0.1-stud optic riser (`ads.riser`, an extra native part) drops the front post to
+    the bottom edge of the window, as on PMX and HK416. Still G03.
+  - Irons: `ads.fadeParts` ghosts the top-cover mesh (which holds the rear sight) at 0.6 while
+    aiming. The 3° circle went from 26% to 14%, the 6° from 33% to 20%; the front post is still
+    the aim point. Stills G04 (before) and G05 (after).
+- **RPG presentation matches firing.**
+  - The RPG7's sights sit 0.0625 left of the tube line. The AimSight attachment is on the tube
+    line, so the old aimed view put the sight off-centre while the rocket went to the centre
+    (still G06).
+  - The rear leaf is solid and taller than the front post, so the view now runs over the centre
+    of the leaf top (`RPG_SIGHT` in FPRig).
+  - Measured at 35 studs: the rocket landed 0.00 studs from the aim point (G07).
+  - The server launches on the key press, and the rocket is on screen about 0.03 s later. The
+    tube now shows empty from its first frame (clip `fire` 0.05, was 0.2).
+  - Gameplay is unchanged.
+
+Place 8E813ABF…, backup `06_review_sights.rbxlx`. Stills: `evidence/S1_G01..G07`.
