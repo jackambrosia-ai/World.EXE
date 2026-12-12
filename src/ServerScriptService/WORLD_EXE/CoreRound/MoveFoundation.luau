@@ -269,6 +269,8 @@ local DEV_KEYS: { [string]: { any } } = {
 	Slide3_JumpCarryDecay = { 0, 12, true },
 	Grapple_ExitCarry = { 0, 2 }, -- v2.4 A / B / C exit-momentum comparison
 	Grapple_ReleaseKeep = { 0, 1 }, -- 2026-12-12 release momentum kept (1) vs previous (0)
+	Grapple_FeetToAnchor = { 0, 1 }, -- 2026-12-12 pull aims the feet (1) / the waist (0) at a plain anchor
+	Grapple_BackLift = { 0, 20 }, -- 2026-12-12 S raises the aim point up to this many studs
 }
 
 function MoveFoundation.Handle(p: Player, op: string, payload: { [string]: any }): boolean

@@ -543,6 +543,16 @@ local function stepAttached(dt: number)
 			goal = a.waypoint
 		end
 	end
+	-- owner 2026-12-12: feet to the anchor, and S trades forward for upward (raises the aim point); plain anchors only
+	local liftBack = 0
+	if goal == a.point and not a.goal and not a.ground and not a.loose and not a.under then
+		goal += Vector3.new(0, if tune("FeetToAnchor") >= 0.5 then a.rootH else 0, 0)
+		local fd = CoreGeom.Flat(a.point - pos)
+		if fd then
+			liftBack = math.clamp(-hum.MoveDirection:Dot(fd), 0, 1)
+			goal += Vector3.new(0, tune("BackLift") * liftBack, 0)
+		end
+	end
 	local r = goal - pos
 	local dist = r.Magnitude
 	-- cable cut: geometry between the chest and the anchor (no cable wrapping)
@@ -629,6 +639,11 @@ local function stepAttached(dt: number)
 	end
 	-- 3. steering across the cable: camera-relative movement keys (forward follows the camera pitch)
 	local md = hum.MoveDirection
+	if liftBack > 0 then
+		-- the back part of the input is the lift above (raised aim point), not a steering push
+		local fd = CoreGeom.Flat(a.point - pos) :: Vector3
+		md -= fd * md:Dot(fd)
+	end
 	if md.Magnitude > 0.1 then
 		local cam = workspace.CurrentCamera.CFrame
 		local flatLook = CoreGeom.Flat(cam.LookVector) or Vector3.new(0, 0, -1)
