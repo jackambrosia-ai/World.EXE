@@ -73,6 +73,14 @@ function K.Publish(a)
 	if not p then
 		return
 	end
+	if a.k.swCharges ~= nil or (CC.Kit(a) and CC.Kit(a).spec == "shockwave" and ClassKit.Shockwave.Projectile >= 0.5) then
+		K.SwRefill(a)
+		p:SetAttribute("CC_SpecCharges", a.k.swCharges)
+		p:SetAttribute("CC_SpecNextAt", a.k.swNextAt)
+	else
+		p:SetAttribute("CC_SpecCharges", nil)
+		p:SetAttribute("CC_SpecNextAt", nil)
+	end
 	p:SetAttribute("CC_SpecReadyAt", a.k.specReady)
 	p:SetAttribute("CC_SpecState", if a.k.rp then a.k.rp.mode elseif a.k.sw then "windup" else "")
 	for slot = 1, 2 do
@@ -263,7 +271,7 @@ local function aimLine(a, payload): (Vector3?, Vector3?)
 end
 
 -- placement on a surface along the aim, within `range` of the chest
-local function placeOn(a, payload, range: number, needUp: number?): (RaycastResult?, string?)
+local function placeOn(a, payload, range: number, needUp: number?, noFeet: boolean?): (RaycastResult?, string?)
 	local origin, dir = aimLine(a, payload)
 	local chest = chestOf(a)
 	if not origin or not dir or not chest then
@@ -271,6 +279,9 @@ local function placeOn(a, payload, range: number, needUp: number?): (RaycastResu
 	end
 	local extra = (origin - chest).Magnitude
 	local hit = worldRay(origin, dir * (range + extra + 2))
+	if not hit and noFeet then
+		return nil, "no_surface"
+	end
 	if not hit then
 		-- aimed at nothing: drop at the feet
 		local root = CC.Root(a)
@@ -316,7 +327,195 @@ local function clear(from: Vector3, to: Vector3): boolean
 end
 
 ---------------------------------------------------------------------------------------------------------- Shockwave
+-- v2 orb (ClassKit.Shockwave.Projectile = 1, owner 2026-12-12): 2 charges; Q down = "begin" (the hold starts), Q up =
+-- "fire"; held >= EmpowerSeconds = empowered (Glitch). The orb flies straight from the chest toward the crosshair at
+-- Speed (no gravity), detonating on the first world surface or ENEMY it touches (teammates are passed through). Blast:
+-- knockback only away from the blast point (the user too = rocket-jump), Glitch if empowered, loose props pushed,
+-- minor structure damage. Server-simulated; clients draw the orb from the same start, direction and speed.
+local function swRefill(a)
+	local S = ClassKit.Shockwave
+	local max = math.floor(S.Charges + 0.5)
+	if a.k.swCharges == nil then
+		a.k.swCharges = max
+		a.k.swNextAt = 0
+	end
+	local t = now()
+	while a.k.swCharges < max and a.k.swNextAt > 0 and t >= a.k.swNextAt do
+		a.k.swCharges += 1
+		a.k.swNextAt = if a.k.swCharges < max then a.k.swNextAt + S.Cooldown else 0
+	end
+	if a.k.swCharges >= max then
+		a.k.swCharges = max
+		a.k.swNextAt = 0
+	end
+	a.k.specReady = if a.k.swCharges > 0 then 0 else a.k.swNextAt
+end
+
+K.SwRefill = swRefill
+
+local function swBlast(a, pos: Vector3, empowered: boolean, orbId: number)
+	local S = ClassKit.Shockwave
+	local R = S.BlastRadius
+	local hits, self = 0, false
+	for _, o in CC.Actors do
+		if CC.Alive(o) and (o == a or CC.Enemies(a, o)) then
+			local orr = CC.Root(o)
+			if orr then
+				local rel = orr.Position - pos
+				local d = rel.Magnitude
+				if d <= R and clear(pos, orr.Position) then
+					local k = 1 - (1 - S.BlastEdgeFrac) * math.clamp(d / R, 0, 1)
+					local away = if d > 0.5 then rel.Unit else Vector3.yAxis
+					local flat = Vector3.new(away.X, 0, away.Z)
+					local vel = flat * S.BlastPushOut * k + Vector3.new(0, S.BlastPushUp * k + math.max(0, away.Y) * S.BlastPushOut * 0.6 * k, 0)
+					if o == a then
+						if S.SelfScale > 0 then
+							a.knockUntil = 0 -- your own blast always launches you
+							CC.Knock(a, vel * S.SelfScale, a, "shockwave_self")
+							self = true
+						end
+					else
+						hits += 1
+						if S.BlastDamage > 0 then
+							CC.Damage(o, S.BlastDamage * k, a, "shockwave", { at = pos })
+						end
+						CC.Knock(o, vel, a, "shockwave")
+						if empowered and S.EmpowerGlitch > 0 then
+							CC.Disrupt(o, S.EmpowerGlitch, 0, false, a, "shockwave_glitch")
+						end
+					end
+				end
+			end
+		end
+	end
+	local props = 0
+	local op = OverlapParams.new()
+	op.FilterType = Enum.RaycastFilterType.Exclude
+	op.FilterDescendantsInstances = CC.IgnoreList()
+	for _, part in workspace:GetPartBoundsInRadius(pos, R, op) do
+		if not part.Anchored and part:IsA("BasePart") and part.AssemblyRootPart == part then
+			local rel = part.Position - pos
+			local away = if rel.Magnitude > 0.5 then rel.Unit else Vector3.yAxis
+			part.AssemblyLinearVelocity += away * S.PropImpulse + Vector3.new(0, S.PropImpulse * 0.4, 0)
+			props += 1
+		end
+	end
+	local structs = CCDestruct.Area(pos, R * 0.6, ClassKit.Breakable.ShockwaveDamage, "shockwave", a.name)
+	ctx.fireAll("cc_fx", { kind = "sw_blast", id = orbId, model = a.model, pos = pos, radius = R, empowered = empowered })
+	ctx.log({ kind = "shockwave_blast", player = a.name, hits = hits, self = self, props = props, structs = structs, empowered = empowered })
+end
+
+local swOrbN = 0
+local function swOrb(a, payload)
+	local S = ClassKit.Shockwave
+	swRefill(a)
+	local t = now()
+	if payload.phase == "begin" then
+		if a.k.swCharges <= 0 then
+			return CC.Refuse(a.player, "cc_spec", payload.n, "cooldown")
+		end
+		a.k.swHoldT = t
+		a.k.sw = {}
+		K.Publish(a)
+		return
+	end
+	local heldT = a.k.swHoldT
+	a.k.swHoldT = nil
+	a.k.sw = nil
+	if a.k.swCharges <= 0 then
+		K.Publish(a)
+		return CC.Refuse(a.player, "cc_spec", payload.n, "cooldown")
+	end
+	if t - (a.k.swLastT or -10) < S.MinGap then
+		K.Publish(a)
+		return CC.Refuse(a.player, "cc_spec", payload.n, "too_soon")
+	end
+	local origin, dir = aimLine(a, payload)
+	local chest = chestOf(a)
+	if not origin or not dir or not chest then
+		K.Publish(a)
+		return CC.Refuse(a.player, "cc_spec", payload.n, "bad")
+	end
+	-- held time measured by the server between "begin" and "fire" (a fire with no begin = a tap)
+	local held = if heldT and t - heldT < 6 then t - heldT else 0
+	local empowered = held >= S.EmpowerSeconds - 0.05
+	-- the orb starts just in front of the chest and flies toward what the crosshair points at
+	local aimHit = worldRay(origin, dir * 1000)
+	local target = if aimHit then aimHit.Position else origin + dir * 1000
+	local start = chest + dir * 1.5
+	local fly = target - start
+	fly = if fly.Magnitude > 1 then fly.Unit else dir
+	a.k.swCharges -= 1
+	if a.k.swNextAt == 0 then
+		a.k.swNextAt = t + S.Cooldown
+	end
+	a.k.swLastT = t
+	swRefill(a)
+	K.Publish(a)
+	local refillAt = a.k.swNextAt
+	if refillAt > 0 then
+		task.delay(refillAt - t + 0.05, function()
+			if a.k and a.k.swNextAt == refillAt then
+				swRefill(a)
+				K.Publish(a)
+			end
+		end)
+	end
+	swOrbN += 1
+	local id = swOrbN
+	ctx.fireAll("cc_fx", { kind = "sw_orb", id = id, model = a.model, origin = start, dir = fly, speed = S.Speed, range = S.MaxRange, empowered = empowered })
+	ctx.log({ kind = "shockwave_throw", player = a.name, n = payload.n, held = held, empowered = empowered, charges = a.k.swCharges })
+	-- flight (server Heartbeat): world sphere-cast + enemy body test each step
+	task.spawn(function()
+		local params = RaycastParams.new()
+		params.FilterType = Enum.RaycastFilterType.Exclude
+		params.FilterDescendantsInstances = CC.IgnoreList()
+		local pos, travelled = start, 0
+		local r = S.OrbRadius
+		local RunService = game:GetService("RunService")
+		while travelled < S.MaxRange do
+			local dt = RunService.Heartbeat:Wait()
+			local step = math.min(S.Speed * dt, S.MaxRange - travelled)
+			local seg = fly * step
+			local hitD = math.huge
+			local wh = workspace:Spherecast(pos, r, seg, params)
+			if wh then
+				hitD = wh.Distance
+			end
+			for _, o in CC.Actors do
+				if o ~= a and CC.Alive(o) and CC.Enemies(a, o) then
+					local orr = CC.Root(o)
+					if orr then
+						-- closest approach of this step to the enemy body axis (feet to head, radius 1.4)
+						local rel = orr.Position - pos
+						local along = math.clamp(rel:Dot(fly), 0, step)
+						local p = pos + fly * along
+						local axisY = math.clamp(p.Y, orr.Position.Y - 3, orr.Position.Y + 2)
+						local q = Vector3.new(orr.Position.X, axisY, orr.Position.Z)
+						if (p - q).Magnitude <= r + 1.4 and along < hitD then
+							hitD = along
+						end
+					end
+				end
+			end
+			if hitD < math.huge then
+				pos += fly * hitD
+				break
+			end
+			pos += seg
+			travelled += step
+		end
+		swBlast(a, pos, empowered, id)
+	end)
+end
+
 local function shockwave(a, payload)
+	if ClassKit.Shockwave.Projectile >= 0.5 then
+		return swOrb(a, payload)
+	end
+	if payload.phase == "begin" then
+		return -- v1 cone: fires on the press only
+	end
 	local S = ClassKit.Shockwave
 	local t = now()
 	if t < a.k.specReady then
@@ -615,12 +814,17 @@ local function stunGun(a, g, payload)
 	local endPos = origin + dir * (if best then bestD elseif wd then wd else far.Magnitude)
 	local applied = false
 	if best then
-		applied = CC.Disrupt(best, S.DisruptSeconds, S.DamageImmuneSeconds, true, a, "stun_gun")
+		local null = S.Nullifier >= 0.5
+		applied = CC.Disrupt(best, if null then S.NullifySeconds else S.DisruptSeconds, S.DamageImmuneSeconds, true, a, "stun_gun")
+		if applied and null and S.HoldSeconds > 0 then
+			CC.Hold(best, S.HoldSeconds, a, "stun_gun")
+		end
 		if a.player then
 			ctx.fireTo(a.player, "cc_hit", { target = best.model, dmg = 0, stun = true, applied = applied })
 		end
 	end
-	ctx.fireAll("cc_fx", { kind = "stun_beam", model = a.model, from = chestOf(a), to = endPos, hit = best ~= nil, target = best and best.model })
+	ctx.fireAll("cc_fx", { kind = "stun_beam", model = a.model, from = chestOf(a), to = endPos, hit = best ~= nil, target = best and best.model,
+		applied = applied, glitch = if applied then (if S.Nullifier >= 0.5 then S.NullifySeconds else S.DisruptSeconds) else 0 })
 	ctx.log({ kind = "stun_gun", player = a.name, target = best and best.name, applied = applied })
 	K.Publish(a)
 end
@@ -635,12 +839,16 @@ end
 local function remoteDet(a, g, payload)
 	local C = ClassKit.RemoteDet
 	local placed = placedOf(a, "remote_det")
-	-- hold (or a press with nothing left to place) = detonate every armed charge
-	if payload.hold == true or (g.stock <= 0 and #placed > 0) then
+	-- hold = detonate every armed charge (Combat Dev 2026-12-11: right click while equipped; a throw with no stock no
+	-- longer detonates)
+	if payload.hold == true then
 		local t = now()
 		local n = 0
+		-- owner 2026-12-12 "all three detonators should go off at once": DetonateAll = 1 sets off EVERY charge out,
+		-- including one still arming or in the air (where it is); 0 = the old rule (armed + stuck only, the rest stayed)
+		local all = C.DetonateAll >= 0.5
 		for _, o in placed do
-			if t >= o.armAt then
+			if all or (t >= o.armAt and not o.flying) then
 				local pos = o.part.Position
 				removeObj(o, "detonated")
 				CC.Explode(pos, C.Radius, C.Damage, a, "remote_det", { minFrac = C.MinDamageFrac, selfScale = C.SelfScale, structCat = "explosive", structDamage = C.Damage * 2.6 })
@@ -660,36 +868,70 @@ local function remoteDet(a, g, payload)
 	if #placed >= C.MaxPlaced then
 		return CC.Refuse(a.player, "cc_gadget", payload.n, "max_placed")
 	end
-	local hit, why = placeOn(a, payload, C.PlaceRange, nil)
-	if not hit then
-		return CC.Refuse(a.player, "cc_gadget", payload.n, why)
+	-- Combat Dev (owner 2026-12-11): thrown from the chest along the validated aim; sticks where it lands
+	-- (projectileStep), arms ArmSeconds after sticking
+	local _, dir = aimLine(a, payload)
+	local chest = chestOf(a)
+	if not dir or not chest then
+		return CC.Refuse(a.player, "cc_gadget", payload.n, "bad")
 	end
 	spend(g, C)
-	local cf = CFrame.lookAt(hit.Position + hit.Normal * 0.2, hit.Position + hit.Normal * 2)
+	local cf = CFrame.new(chest + dir * 1.5)
 	local part = newPart("RemoteCharge", Vector3.new(1.1, 1.1, 0.4), cf, Color3.fromRGB(70, 74, 82))
 	part.Material = Enum.Material.Metal
 	local light = newPart("Light", Vector3.new(0.35, 0.35, 0.1), cf * CFrame.new(0, 0, -0.25), teamColor(a))
 	light.Material = Enum.Material.Neon
 	light.Parent = part
-	addObj({ kind = "remote_det", owner = a.model, ownerPlayer = a.player, part = part, armAt = now() + C.ArmSeconds, hp = C.Hp, host = hit.Instance, expire = now() + C.Lifetime })
-	ctx.log({ kind = "place", what = "remote_det", player = a.name, on = hit.Instance.Name })
+	addObj({ kind = "remote_det", owner = a.model, ownerPlayer = a.player, part = part, armAt = math.huge, hp = C.Hp, vel = dir * C.ThrowSpeed + Vector3.new(0, C.ThrowUp, 0), flying = true, expire = now() + C.MaxFlight })
+	ctx.log({ kind = "throw", what = "remote_det", player = a.name })
 	K.Publish(a)
 end
 
 local function jumpPad(a, g, payload)
 	local J = ClassKit.JumpPad
 	local t = now()
+	if g.stock <= 0 then
+		return CC.Refuse(a.player, "cc_gadget", payload.n, "no_stock")
+	end
 	if t < g.readyAt then
 		return CC.Refuse(a.player, "cc_gadget", payload.n, "cooldown")
 	end
-	local hit, why = placeOn(a, payload, J.PlaceRange, 0.7)
+	local ahead = J.DropAhead >= 0.5
+	local hit, why = placeOn(a, payload, J.PlaceRange, 0.7, ahead)
+	if not hit and ahead and (why == "range" or why == "surface" or why == "no_surface") then
+		-- owner 2026-12-12: tossed ahead while running. Nothing usable on the aim line within range: the pad lands on the
+		-- ground PlaceRange ahead of the chest (flat aim direction), if there is open floor there.
+		local _, dir = aimLine(a, payload)
+		local chest = chestOf(a)
+		local flat = dir and Vector3.new(dir.X, 0, dir.Z)
+		if chest and flat and flat.Magnitude > 0.05 then
+			local spot = chest + flat.Unit * (J.PlaceRange - 1)
+			local wall = worldRay(chest, spot - chest)
+			if wall then
+				spot = wall.Position - flat.Unit * (J.Radius * 0.6)
+			end
+			local down = worldRay(spot + Vector3.new(0, 1, 0), Vector3.new(0, -14, 0))
+			if down and down.Normal.Y >= 0.7 and not CCDestruct.Broken(down.Instance) then
+				hit, why = down, nil
+			end
+		end
+		if not hit then
+			hit, why = placeOn(a, payload, J.PlaceRange, 0.7) -- no open floor ahead: the old rule (aim point, else the feet)
+		end
+	end
 	if not hit then
 		return CC.Refuse(a.player, "cc_gadget", payload.n, why)
 	end
-	for _, o in placedOf(a, "jump_pad") do
-		removeObj(o, "replaced")
+	-- at most MaxPlaced pads out: the oldest goes
+	local out = placedOf(a, "jump_pad")
+	table.sort(out, function(x, y)
+		return x.id < y.id
+	end)
+	for i = 1, #out - math.max(1, math.floor(J.MaxPlaced + 0.5)) + 1 do
+		removeObj(out[i], "replaced")
 	end
-	g.readyAt = t + J.Cooldown
+	spend(g, J)
+	g.readyAt = t + J.UseDelay
 	local cf = CFrame.new(hit.Position + Vector3.new(0, 0.3, 0)) * CFrame.Angles(0, 0, math.rad(90))
 	local part = newPart("JumpPad", Vector3.new(0.6, J.Radius * 2, J.Radius * 2), cf, Color3.fromRGB(60, 64, 72), Enum.PartType.Cylinder)
 	part.CanCollide = true
@@ -705,6 +947,9 @@ end
 local function throwGrenade(a, g, payload)
 	local T = ClassKit.Tracking
 	local t = now()
+	if g.stock <= 0 then
+		return CC.Refuse(a.player, "cc_gadget", payload.n, "no_stock")
+	end
 	if t < g.readyAt then
 		return CC.Refuse(a.player, "cc_gadget", payload.n, "cooldown")
 	end
@@ -713,7 +958,8 @@ local function throwGrenade(a, g, payload)
 	if not dir or not chest then
 		return CC.Refuse(a.player, "cc_gadget", payload.n, "bad")
 	end
-	g.readyAt = t + T.Cooldown
+	spend(g, T)
+	g.readyAt = t + T.UseDelay
 	local part = newPart("TrackingGrenade", Vector3.new(0.9, 0.9, 0.9), CFrame.new(chest + dir * 1.5), Color3.fromRGB(80, 220, 160), Enum.PartType.Ball)
 	part.Material = Enum.Material.Neon
 	addObj({ kind = "tracking_grenade", owner = a.model, ownerPlayer = a.player, part = part, armAt = 0, hp = T.Hp, vel = dir * T.ThrowSpeed + Vector3.new(0, 12, 0), flying = true, pulses = 0, expire = t + T.MaxFlight + T.FirstPulse + T.PulseEvery * T.Pulses + 1 })
@@ -887,7 +1133,7 @@ end
 local function projectileStep(o, dt: number)
 	local part = o.part
 	local pos = part.Position
-	local g = if o.kind == "rpg" then ClassKit.Rpg.Gravity else ClassKit.Tracking.Gravity
+	local g = if o.kind == "rpg" then ClassKit.Rpg.Gravity elseif o.kind == "remote_det" then ClassKit.RemoteDet.Gravity else ClassKit.Tracking.Gravity
 	o.vel -= Vector3.new(0, g * dt, 0)
 	local step = o.vel * dt
 	local owner = CC.Get(o.owner)
@@ -920,6 +1166,22 @@ local function projectileStep(o, dt: number)
 			-- direct structure hit: full RPG structure damage on that part, then the blast
 			CCDestruct.Damage(w.Instance, R.Damage * 3, "rpg", owner and owner.name)
 			CC.Explode(w.Position + w.Normal * 0.5, R.Radius, R.Damage, owner, "rpg", { minFrac = R.MinDamageFrac, selfScale = R.SelfScale, structCat = "rpg", structDamage = R.Damage * 2 })
+		elseif o.kind == "remote_det" then
+			-- Combat Dev: a thrown remote charge sticks flat on the surface it hits, then arms
+			local C = ClassKit.RemoteDet
+			part.CFrame = CFrame.lookAt(w.Position + w.Normal * 0.2, w.Position + w.Normal * 2)
+			local light = part:FindFirstChild("Light")
+			if light then
+				light.CFrame = part.CFrame * CFrame.new(0, 0, -0.25) -- anchored child: moved with the charge
+			end
+			o.flying = false
+			o.host = w.Instance
+			o.armAt = now() + C.ArmSeconds
+			o.expire = now() + C.Lifetime
+			ctx.log({ kind = "det_stick", on = w.Instance.Name })
+			if owner then
+				K.Publish(owner)
+			end
 		else
 			-- tracking grenade sticks where it lands, then pulses
 			part.CFrame = CFrame.new(w.Position + w.Normal * 0.45)
@@ -932,6 +1194,10 @@ local function projectileStep(o, dt: number)
 	end
 	o.travelled = (o.travelled or 0) + step.Magnitude
 	part.CFrame = CFrame.lookAt(pos + step, pos + step + o.vel)
+	local light = o.kind == "remote_det" and part:FindFirstChild("Light")
+	if light then
+		light.CFrame = part.CFrame * CFrame.new(0, 0, -0.25)
+	end
 end
 
 function K.Update(dt: number)
@@ -943,10 +1209,17 @@ function K.Update(dt: number)
 			for _, g in a.k.g do
 				local cfg = K.Cfg(g.id)
 				local max = cfg and cfg.Stock
-				if max and g.stock < max and g.regenAt > 0 and t >= g.regenAt then
-					g.stock += 1
-					g.regenAt = if g.stock < max then t + cfg.Regen else 0
-					changed = true
+				-- every charge comes back, one Regen after the other, until the stock is full (owner 2026-12-12: applies to
+				-- every multi-charge gadget on every class). A missing timer below full stock is restarted.
+				if max and g.stock < max then
+					if g.regenAt <= 0 then
+						g.regenAt = t + cfg.Regen
+						changed = true
+					elseif t >= g.regenAt then
+						g.stock += 1
+						g.regenAt = if g.stock < max then t + cfg.Regen else 0
+						changed = true
+					end
 				end
 			end
 			if a.k.rp then

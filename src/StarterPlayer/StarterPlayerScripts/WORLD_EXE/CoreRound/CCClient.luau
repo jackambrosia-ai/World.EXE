@@ -59,6 +59,48 @@ local function disrupted(): (boolean, boolean)
 	return on, on and c:GetAttribute("CC_DisruptWeapon") == true
 end
 
+-- Nullifier hold (owner 2026-12-12): while the character's CC_HeldUntil (server time) is ahead, a LinearVelocity pins
+-- the horizontal velocity at zero (gravity still acts); Locomotion / MoveFoundationClient refuse jump, vault, grapple
+-- and dash through the same attribute. Removed the moment it runs out, on death and on a new character.
+local holdLV: LinearVelocity? = nil
+local function held(): boolean
+	local c = player.Character
+	local u = c and c:GetAttribute("CC_HeldUntil")
+	return typeof(u) == "number" and now() < u
+end
+C.Held = held
+local function holdStep()
+	local c = player.Character
+	local hrp = c and c:FindFirstChild("HumanoidRootPart") :: BasePart?
+	local hum = c and c:FindFirstChildOfClass("Humanoid")
+	local on = hrp ~= nil and hum ~= nil and hum.Health > 0 and held()
+	if on then
+		if not (holdLV and holdLV.Parent and holdLV.Parent.Parent == hrp) then
+			if holdLV then
+				holdLV:Destroy()
+			end
+			local att = hrp:FindFirstChild("CC_HoldAttachment") or Instance.new("Attachment")
+			att.Name = "CC_HoldAttachment"
+			att.Parent = hrp
+			local lv = Instance.new("LinearVelocity")
+			lv.Name = "CC_HoldLock"
+			lv.Attachment0 = att
+			lv.RelativeTo = Enum.ActuatorRelativeTo.World
+			lv.VelocityConstraintMode = Enum.VelocityConstraintMode.Vector
+			lv.ForceLimitMode = Enum.ForceLimitMode.PerAxis
+			local m = hrp.AssemblyMass
+			lv.MaxAxesForce = Vector3.new(m * 20000, 0, m * 20000)
+			lv.VectorVelocity = Vector3.zero
+			lv.Parent = att
+			holdLV = lv
+		end
+		hum.Jump = false
+	elseif holdLV then
+		holdLV:Destroy()
+		holdLV = nil
+	end
+end
+
 ---------------------------------------------------------------------------------------------------------- recoil
 -- (Combat Lab AlphaFeel 2026-11-30: kick = transient view jolt that springs back; climb = fixed per-bullet pattern that
 -- stays in the aim and recovers part-way after a pause)
@@ -75,8 +117,17 @@ local lastShotT, lastRecT = -10, nil
 local patIndex, patLastT, patDef = 0, -10, nil
 local rc = ClassKit.Weapons.ar.recoil
 local yawSide = 1
+-- ADS state (Weapon Stage C, 2026-12-11 owner bug: right-click during a reload zoomed the camera while the weapon could
+-- not aim). adsHeld = the player's input only; ads = the ONE effective state every consumer reads (camera FOV via
+-- Movement.adsFov, view-model weight adsW, recoil scale, HUD spread, the server's cc_ads). ads is true only while
+-- adsHeld and the weapon is ready: not reloading (server CC_ReloadUntil, or a reload we just asked for / an empty mag
+-- the server is about to reload), not equipping, alive and holding a kit weapon. Releasing during a reload clears
+-- adsHeld, so nothing aims afterwards; still holding when the weapon becomes ready resumes aiming.
 local ads = false
+local adsHeld = false
 local adsW = 0
+local reloadPend = 0 -- os.clock() deadline of a reload we requested and the server has not confirmed yet
+local equipUntilC = 0 -- os.clock() end of the local equip window (ClassKit equipSeconds, same as the server)
 
 -- v1.1: the four parts are kept separate and each is configured per weapon in ClassKit recoil:
 --   kick (transient spring jolt: kick, yawKick, firstShot, max cap), persistent displacement (pattern climb / yaw,
@@ -174,6 +225,7 @@ end
 
 ---------------------------------------------------------------------------------------------------------- weapon
 local trigger = false
+local equipped: number? = nil -- Combat Dev: the equipped gadget slot (nil = the gun)
 local seq = 0
 local predAmmo = 0
 local lastLocalFire = -10
@@ -230,7 +282,7 @@ local function tryFire()
 		if t - lastLocalFire > 0.3 then
 			emit("weapon_dry", { weapon = def.id })
 			lastLocalFire = t
-			d.send("cc_reload", {})
+			requestReload()
 		end
 		return
 	end
@@ -264,7 +316,34 @@ local function tryFire()
 	end
 end
 
-local function setAds(on: boolean)
+-- why the weapon cannot aim right now (nil = ready)
+local function adsBlock(): string?
+	local def = weaponDef()
+	if not def or not C.Kit() then
+		return "noweapon"
+	end
+	local _, hum = char()
+	if not hum or hum.Health <= 0 then
+		return "dead"
+	end
+	if equipped then
+		return nil -- Combat Dev: an equipped stun gun / RPG aims whatever the gun is doing
+	end
+	if now() < (player:GetAttribute("CC_ReloadUntil") or 0) then
+		return "reloading"
+	end
+	if os.clock() < reloadPend or predAmmo <= 0 then
+		return "reloading" -- requested / empty: the server reload is on its way (no zoom for one ping first)
+	end
+	if os.clock() < equipUntilC then
+		return "equipping"
+	end
+	return nil
+end
+
+-- recompute the effective state; called on input and every frame (so a reload starting or ending applies at once)
+local function refreshAds()
+	local on = adsHeld and adsBlock() == nil
 	if on == ads then
 		return
 	end
@@ -274,6 +353,21 @@ local function setAds(on: boolean)
 	if def then
 		emit("weapon_ads", { weapon = def.id, on = on })
 	end
+end
+
+local function setAds(held: boolean)
+	adsHeld = held
+	refreshAds()
+end
+
+-- every reload request goes through here, so ADS drops the same frame the request is made
+local function requestReload()
+	local def = weaponDef()
+	if def and predAmmo < def.mag and now() >= (player:GetAttribute("CC_ReloadUntil") or 0) then
+		reloadPend = os.clock() + 0.5
+		refreshAds()
+	end
+	d.send("cc_reload", {})
 end
 
 ---------------------------------------------------------------------------------------------------------- abilities
@@ -288,6 +382,26 @@ local function groundHeight(): number?
 	tracerParams.FilterDescendantsInstances = { c, Fx.Folder() }
 	local r = workspace:Raycast(root.Position, Vector3.new(0, -80, 0), tracerParams)
 	return r and (root.Position.Y - r.Position.Y - hum.HipHeight - root.Size.Y / 2)
+end
+
+local swHold: number? = nil -- Shockwave v2: os.clock() when Q went down (nil = not holding)
+
+-- Q released: throw the held Shockwave orb (v2)
+function C.AbilityUp()
+	local t0 = swHold
+	swHold = nil
+	local kit = C.Kit()
+	if not t0 or not kit or kit.spec ~= "shockwave" then
+		return
+	end
+	if disrupted() then
+		emit("ability_deny", { id = kit.spec, why = "disrupted" })
+		return
+	end
+	specSeq += 1
+	local origin, dir = aim()
+	d.send("cc_spec", { n = specSeq, phase = "fire", origin = origin, dir = dir })
+	VM.Present("ability", "shockwave")
 end
 
 function C.Ability(): string
@@ -308,7 +422,18 @@ function C.Ability(): string
 	local look = workspace.CurrentCamera.CFrame.LookVector
 	local flat = Vector3.new(look.X, 0, look.Z)
 	flat = if flat.Magnitude > 0.1 then flat.Unit else Vector3.new(0, 0, -1)
-	if kit.spec == "shockwave" then
+	if kit.spec == "shockwave" and ClassKit.Shockwave.Projectile >= 0.5 then
+		-- v2 orb: Q down starts the hold, Q up throws (held >= EmpowerSeconds = empowered)
+		if (player:GetAttribute("CC_SpecCharges") or 0) <= 0 then
+			emit("ability_deny", { id = kit.spec, why = "cooldown" })
+			return "cooldown"
+		end
+		specSeq += 1
+		swHold = os.clock()
+		d.send("cc_spec", { n = specSeq, phase = "begin" })
+		emit("shockwave_hold", { own = true })
+		return "shockwave_hold"
+	elseif kit.spec == "shockwave" then
 		if now() < (player:GetAttribute("CC_SpecReadyAt") or 0) then
 			emit("ability_deny", { id = kit.spec, why = "cooldown" })
 			return "cooldown"
@@ -360,12 +485,187 @@ end
 
 -- gadgets: most act on press; Remote Detonators act on release (tap = place, hold = detonate all)
 local gDown = {}
+
+-- Combat Dev (owner 2026-12-11): equipped gadgets, as in THE FINALS. E / F (gadget slot keys) take the gadget out
+-- (the gun goes away); left click uses it, right click aims it (stun gun, RPG) or detonates (remote charges); the same
+-- key again or 1 puts it away. The stun gun and RPG go back to the gun after one use; the charges stay out while there
+-- is a charge to throw or one placed to detonate. Presentation + input only: the server rules are unchanged except
+-- that a remote charge is now thrown (CCKit).
+-- owner 2026-12-12: the Jump Pad and Tracking Grenade are equipped too (left click throws, then back to the gun)
+local EQUIP = { stun_gun = true, remote_det = true, rpg = true, jump_pad = true, tracking_grenade = true }
+local HELD_CLIP = { stun_gun = "e_stun", remote_det = "e_det", rpg = "e_rpg", jump_pad = "e_pad", tracking_grenade = "e_track" }
+local NO_AIM = { jump_pad = true, tracking_grenade = true } -- right click does nothing while these are held
+-- switch (ClassKit JumpPad.Equip / Tracking.Equip): 0 = the old instant use on the key press
+local function isEquip(id: string?): boolean
+	if id == "jump_pad" then
+		return ClassKit.JumpPad.Equip >= 0.5
+	elseif id == "tracking_grenade" then
+		return ClassKit.Tracking.Equip >= 0.5
+	end
+	return id ~= nil and EQUIP[id] == true
+end
+local detThrowT = -10
+local heldSeen = false -- the held clip has been seen playing (a later different clip = something replaced it)
+local function gattr(slot: number, k: string): number
+	return player:GetAttribute("CC_G" .. slot .. k) or 0
+end
+local function equippedId(): string?
+	local kit = C.Kit()
+	return equipped and kit and kit.gadgets[equipped] or nil
+end
+C.EquippedId = equippedId
+function C.Equip(slot: number?)
+	local kit = C.Kit()
+	if slot and kit then
+		local id = kit.gadgets[slot]
+		local ok
+		if id == "remote_det" then
+			ok = gattr(slot, "Stock") > 0 or gattr(slot, "Placed") > 0
+		elseif id == "jump_pad" or id == "tracking_grenade" then
+			ok = gattr(slot, "Stock") > 0 -- charges (owner 2026-12-12)
+		else
+			ok = now() >= gattr(slot, "Ready")
+		end
+		if not ok then
+			emit("ability_deny", { id = id, why = "not_ready" })
+			return false
+		end
+		trigger = false
+		equipped = slot
+		heldSeen = false
+		if VM then
+			VM.Present("held", id)
+			if id == "remote_det" and gattr(slot, "Stock") <= 0 then
+				VM.Seek(0.6) -- nothing in hand: straight to the empty-hand hold (can still detonate)
+			end
+		end
+		setAds(false)
+		emit("gadget_equip", { id = id })
+		return true
+	end
+	if equipped then
+		equipped = nil -- the held clip's condition ends: it plays out back to the gun
+		setAds(false)
+	end
+	return true
+end
+function C.Unequip()
+	C.Equip(nil)
+end
+-- left click / right click while a gadget is equipped
+local function useEquipped(alt: boolean, down: boolean)
+	local id = equippedId()
+	if not id then
+		return
+	end
+	local slot = equipped :: number
+	if id ~= "remote_det" and alt then
+		if not NO_AIM[id] then
+			setAds(down) -- stun gun / RPG: right click aims
+		end
+		return
+	end
+	if not down then
+		return
+	end
+	if disrupted() then
+		emit("ability_deny", { id = id, why = "disrupted" })
+		return
+	end
+	specSeq += 1
+	local origin, dir = aim()
+	if id == "remote_det" then
+		if alt then
+			if gattr(slot, "Placed") <= 0 then
+				emit("ability_deny", { id = id, why = "none_placed" })
+				return
+			end
+			d.send("cc_gadget", { slot = slot, n = specSeq, origin = origin, dir = dir, hold = true })
+			Fx.Sound("beep")
+			return
+		end
+		local clip, t
+		if VM then
+			clip, t = VM.Held()
+		end
+		if not heldSeen then
+			clip, t = "e_det", 0.3 -- no first-person view (third person): no clip to wait for
+		end
+		if gattr(slot, "Stock") <= 0 or os.clock() - detThrowT < 0.35 or clip ~= "e_det" or (t or 0) < 0.29 then
+			return
+		end
+		detThrowT = os.clock()
+		d.send("cc_gadget", { slot = slot, n = specSeq, origin = origin, dir = dir, hold = false })
+		return
+	end
+	-- stun gun / RPG / jump pad / tracking grenade: one use, then back to the gun
+	local charged = id == "jump_pad" or id == "tracking_grenade"
+	if now() < gattr(slot, "Ready") or (charged and gattr(slot, "Stock") <= 0) then
+		emit("ability_deny", { id = id, why = "not_ready" })
+		return
+	end
+	local left = gattr(slot, "Stock") - 1
+	d.send("cc_gadget", { slot = slot, n = specSeq, origin = origin, dir = dir, hold = false })
+	if VM then
+		VM.Spend()
+	end
+	equipped = nil
+	setAds(false)
+	-- owner 2026-12-12 (clip): with a charge left, the next one comes straight back into the hand
+	if charged and left > 0 then
+		task.delay(0.45, function()
+			local kit = C.Kit()
+			if not equipped and kit and kit.gadgets[slot] == id and gattr(slot, "Stock") > 0 and not disrupted() then
+				C.Equip(slot)
+			end
+		end)
+	end
+end
+-- every frame: drop an equip that no longer applies; the remote charge hand refills when a charge is in stock
+local function equipStep()
+	if not equipped then
+		return
+	end
+	local kit = C.Kit()
+	local id = equippedId()
+	local _, hum = char()
+	if not kit or not id or not isEquip(id) or not hum or hum.Health <= 0 then
+		equipped = nil
+		return
+	end
+	local clip, t
+	if VM then
+		clip, t = VM.Held()
+	end
+	if clip == HELD_CLIP[id] then
+		heldSeen = true
+	elseif heldSeen then
+		equipped = nil -- another action (grapple, ability clip, ...) replaced the held clip: back to the gun
+		return
+	end
+	if id == "remote_det" then
+		local stock, placed = gattr(equipped, "Stock"), gattr(equipped, "Placed")
+		if clip == "e_det" and t and t >= 0.59 and t <= 0.61 and stock > 0 and os.clock() - detThrowT > 0.35 then
+			VM.Seek(0.3) -- same chest pose: the next charge appears in the hand
+		elseif stock <= 0 and placed <= 0 and os.clock() - detThrowT > 0.6 then
+			equipped = nil -- nothing left to throw or detonate
+		end
+	end
+end
+
 function C.Gadget(slot: number, down: boolean)
 	local kit = C.Kit()
 	if not kit then
 		return false
 	end
 	local id = kit.gadgets[slot]
+	if isEquip(id) then
+		-- Combat Dev (owner 2026-12-11): stun gun, remote charges and RPG are EQUIPPED (press = hold it / put it away)
+		if down then
+			C.Equip(if equipped == slot then nil else slot)
+		end
+		return true
+	end
 	if down then
 		gDown[slot] = os.clock()
 		if id == "remote_det" then
@@ -394,7 +694,7 @@ function C.Gadget(slot: number, down: boolean)
 	local usable
 	if id == "remote_det" then
 		usable = if hold then placed > 0 else stock > 0
-	elseif id == "explosive_mine" then
+	elseif id == "explosive_mine" or id == "jump_pad" or id == "tracking_grenade" then
 		usable = stock > 0
 	else
 		usable = now() >= ready
@@ -433,6 +733,9 @@ local function padCheck()
 					h = h.Unit * J.MaxHorizontal
 				end
 				Movement.Impulse(h + Vector3.new(0, J.LaunchUp, 0), 0.8, "jump_pad")
+				if d.padFlight then
+					d.padFlight(if J.FlightGravity > 0 then J.FlightGravity else nil) -- clip airtime (owner 2026-12-12)
+				end
 				d.send("cc_pad_use", { id = p:GetAttribute("CC_Id") })
 				emit("jump_pad_launch", { pos = p.Position, model = c, own = true })
 				return
@@ -537,12 +840,18 @@ local function onEvent(kind: string, e)
 		if e.kind == "disrupted" then
 			C.Banner("DISRUPTED", Color3.fromRGB(190, 120, 255), e.untilT - now())
 			emit("disrupted", { seconds = e.untilT - now() })
+		elseif e.kind == "held" then
+			C.Banner("NULLIFIED - HELD", Color3.fromRGB(255, 70, 80), e.untilT - now())
+			emit("held", { seconds = e.untilT - now() })
 		end
 	elseif kind == "cc_end" then
 		if e.what == "rampage" then
 			Movement.EndExternal("rampage", "server_" .. tostring(e.why))
 		end
 	elseif kind == "cc_refuse" then
+		if e.op == "cc_reload" then
+			reloadPend = 0 -- the server did not start a reload (full mag): aim again if still held
+		end
 		if e.op == "cc_fire" and (e.why == "empty" or e.why == "reloading") then
 			return
 		end
@@ -560,6 +869,10 @@ function C.Fx(e)
 		if root then
 			emit("shockwave_windup", { model = e.model, pos = root.Position, windup = e.windup, own = own })
 		end
+	elseif k == "sw_orb" then
+		emit("shockwave_orb", { id = e.id, model = e.model, origin = e.origin, dir = e.dir, speed = e.speed, range = e.range, empowered = e.empowered, own = own })
+	elseif k == "sw_blast" then
+		emit("shockwave_blast", { id = e.id, model = e.model, pos = e.pos, radius = e.radius, empowered = e.empowered, own = own, near = nearMe(e.pos, e.radius * 2) })
 	elseif k == "shockwave" then
 		emit("shockwave", { model = e.model, origin = e.origin, dir = e.dir, range = e.range, half = e.half, travel = e.travel, own = own })
 	elseif k == "rampage_start" then
@@ -584,6 +897,31 @@ function C.Fx(e)
 			local dv = to - from
 			local stop = math.max(0, dv.Magnitude - 3)
 			to = from + (if dv.Magnitude > 0 then dv.Unit else Vector3.zero) * stop
+		end
+		if ClassKit.StunGun.Nullifier >= 0.5 then
+			-- Nullifier (owner 2026-12-12): two darts on wires instead of the beam. The wire start follows the shooter's
+			-- muzzle every frame (own: the first-person prop tip; others: their right hand).
+			local shooter = e.model
+			local function anchor(): Vector3?
+				if own then
+					local m = VM and VM.Muzzle and VM.Muzzle()
+					if m then
+						return m
+					end
+					local cam = workspace.CurrentCamera
+					return (cam.CFrame * CFrame.new(0.45, -0.55, -1.2)).Position
+				end
+				if typeof(shooter) == "Instance" and shooter.Parent then
+					local h = shooter:FindFirstChild("RightHand") or shooter:FindFirstChild("Right Arm") or shooter:FindFirstChild("HumanoidRootPart")
+					if h and h:IsA("BasePart") then
+						return h.Position
+					end
+				end
+				return nil
+			end
+			emit("stun_darts", { model = shooter, from = e.from, to = e.to, anchor = anchor, hit = e.hit == true, target = e.target,
+				glitch = e.glitch or 0, applied = e.applied == true, hitMe = hitMe, own = own })
+			return
 		end
 		emit("stun_beam", { model = e.model, from = from, to = to, width = width, hit = e.hit == true, burst = e.hit == true and not hitMe, own = own })
 	elseif k == "pulse" then
@@ -669,6 +1007,16 @@ local function updateHud(dt)
 		slot.seconds = if r > 0 and r < 100 then r else nil
 		slot.frac = if r > 0 and r < 100 then 1 - r / 7.5 else 1
 		slot.text = if r >= 100 then "ATTACHED" elseif r > 0 then "" else "READY"
+	elseif kit.spec == "shockwave" and player:GetAttribute("CC_SpecCharges") ~= nil then
+		-- v2: charges (pips) + the time to the next charge
+		local ch = player:GetAttribute("CC_SpecCharges") or 0
+		local left = (player:GetAttribute("CC_SpecNextAt") or 0) - now()
+		local cooling = left > 0 and left < 100
+		slot.maxStock, slot.stock = math.floor(ClassKit.Shockwave.Charges + 0.5), ch
+		slot.state = if swHold then "active" elseif ch > 0 then "ready" else "cooldown"
+		slot.seconds = if cooling then left else nil
+		slot.frac = if cooling then 1 - left / ClassKit.Shockwave.Cooldown else 1
+		slot.text = if swHold then (if os.clock() - swHold >= ClassKit.Shockwave.EmpowerSeconds then "EMPOWERED" else "HOLD") elseif ch > 0 then "READY" else ""
 	else
 		local ra = player:GetAttribute("CC_SpecReadyAt") or 0
 		local cd = if kit.spec == "shockwave" then ClassKit.Shockwave.Cooldown else ClassKit.Rampage.Cooldown
@@ -694,20 +1042,24 @@ local function updateHud(dt)
 		local placed = player:GetAttribute("CC_G" .. g .. "Placed") or 0
 		local ready = player:GetAttribute("CC_G" .. g .. "Ready") or 0
 		local regen = player:GetAttribute("CC_G" .. g .. "Regen") or 0
-		if id == "remote_det" or id == "explosive_mine" then
-			local cfg = if id == "remote_det" then ClassKit.RemoteDet else ClassKit.Mine
+		if id == "remote_det" or id == "explosive_mine" or id == "jump_pad" or id == "tracking_grenade" then
+			local cfg = if id == "remote_det" then ClassKit.RemoteDet elseif id == "explosive_mine" then ClassKit.Mine elseif id == "jump_pad" then ClassKit.JumpPad else ClassKit.Tracking
 			local left = regen - now()
-			b.maxStock, b.stock = cfg.Stock, stock
+			local max = math.floor(cfg.Stock + 0.5)
+			b.maxStock, b.stock = max, stock
 			b.state = if stock > 0 then "ready" else "empty"
-			b.seconds = if stock <= 0 and left > 0 then left else nil
-			b.frac = if stock <= 0 and left > 0 then 1 - left / cfg.Regen else 1
+			-- owner 2026-12-12: the recharge shows whenever a charge is missing (not only at zero), until all are back
+			b.seconds = if stock < max and left > 0 then left else nil
+			b.frac = if stock < max and left > 0 then 1 - left / cfg.Regen else 1
 			if id == "remote_det" then
 				b.text = if placed > 0 then string.format("%d SET · HOLD", placed) elseif stock > 0 then "READY" else ""
 				if placed > 0 and stock <= 0 then
 					b.state = "active" -- nothing left to throw, but the placed charges can still be detonated
 				end
-			else
+			elseif id == "explosive_mine" then
 				b.text = if placed > 0 then string.format("%d ARMED", placed) elseif stock > 0 then "READY" else ""
+			else
+				b.text = if stock > 0 then "READY" elseif placed > 0 then "PLACED" else ""
 			end
 		else
 			local cfg = GADGET_CFG[id]
@@ -766,7 +1118,8 @@ local function updateHud(dt)
 	local seen = {}
 	for _, m in list do
 		local u = m:GetAttribute("CC_DisruptUntil")
-		if typeof(u) == "number" and now() < u then
+		local hu = m:GetAttribute("CC_HeldUntil") -- Nullifier: its own red glow (stun_darts fx) replaces the purple one
+		if typeof(u) == "number" and now() < u and not (typeof(hu) == "number" and now() < hu) then
 			seen[m] = true
 			if not statusHl[m] then
 				local hl = Instance.new("Highlight")
@@ -856,6 +1209,11 @@ function C.Start(deps)
 		if not weaponDef() then
 			return Enum.ContextActionResult.Pass
 		end
+		if equipped then
+			trigger = false
+			useEquipped(false, state == Enum.UserInputState.Begin)
+			return Enum.ContextActionResult.Pass
+		end
 		trigger = state == Enum.UserInputState.Begin
 		if trigger then
 			tryFire()
@@ -866,12 +1224,24 @@ function C.Start(deps)
 		if not weaponDef() then
 			return Enum.ContextActionResult.Pass
 		end
+		if equipped then
+			useEquipped(true, state == Enum.UserInputState.Begin)
+			return Enum.ContextActionResult.Pass
+		end
 		setAds(state == Enum.UserInputState.Begin)
 		return Enum.ContextActionResult.Pass
 	end, false, PRIORITY, Enum.UserInputType.MouseButton2, Enum.KeyCode.ButtonL2)
+	-- Combat Dev: 1 = back to the gun (put the equipped gadget away)
+	ContextActionService:BindActionAtPriority("CC_Primary", function(_, state)
+		if state == Enum.UserInputState.Begin and equipped then
+			C.Unequip()
+			return Enum.ContextActionResult.Sink
+		end
+		return Enum.ContextActionResult.Pass
+	end, false, PRIORITY, Enum.KeyCode.One)
 	ContextActionService:BindActionAtPriority("CC_Reload", function(_, state)
-		if state == Enum.UserInputState.Begin and weaponDef() then
-			d.send("cc_reload", {}) -- the reload sound follows the server reload start (hook weapon_reload_start)
+		if state == Enum.UserInputState.Begin and weaponDef() and not equipped then
+			requestReload() -- the reload sound follows the server reload start (hook weapon_reload_start)
 		end
 		return Enum.ContextActionResult.Sink
 	end, false, PRIORITY, Enum.KeyCode.R, Enum.KeyCode.ButtonY)
@@ -902,7 +1272,8 @@ function C.Start(deps)
 	end
 	player.CharacterAdded:Connect(function(c)
 		trigger = false
-		ads = false
+		reloadPend = 0
+		setAds(false) -- respawn never starts aimed (the server Reset also clears its ads)
 		recoilClear()
 		task.spawn(onDeath, c)
 	end)
@@ -910,6 +1281,11 @@ function C.Start(deps)
 	player:GetAttributeChangedSignal("CC_Weapon"):Connect(function()
 		trigger = false
 		recoilClear()
+		-- switch: the old weapon's reload is cancelled by the server; the new one cannot aim until equipped
+		reloadPend = 0
+		local nd = weaponDef()
+		equipUntilC = os.clock() + (if nd then nd.equipSeconds or 0 else 0)
+		refreshAds()
 		local w = player:GetAttribute("CC_Weapon")
 		if w then
 			emit("weapon_equip", { weapon = w })
@@ -921,6 +1297,13 @@ function C.Start(deps)
 		kit = C.Kit,
 		adsW = function()
 			return adsW
+		end,
+		-- Combat Dev (equipped gadgets): what is held; whether a remote charge is in hand to throw
+		equipped = function()
+			return equippedId()
+		end,
+		detReady = function()
+			return equippedId() == "remote_det" and gattr(equipped :: number, "Stock") > 0 and os.clock() - detThrowT > 0.35
 		end,
 		firing = function()
 			return trigger and os.clock() - lastShotT < 0.2
@@ -1006,13 +1389,16 @@ function C.Start(deps)
 		applied = CFrame.Angles(math.rad(offP + sy), math.rad(offY + sx), 0)
 		local cam = workspace.CurrentCamera
 		cam.CFrame = cam.CFrame * applied
+		refreshAds()
 		local def = weaponDef()
 		local want = if ads then 1 else 0
 		local secs = def and ClassKit.AdsSeconds(def) or 0.12
 		adsW += math.clamp(want - adsW, -dt / math.max(0.04, secs * 0.65), dt / math.max(0.05, secs))
 	end)
 	RunService.Heartbeat:Connect(function(dt)
-		if trigger then
+		holdStep()
+		equipStep()
+		if trigger and not equipped then
 			tryFire()
 		end
 		padCheck()
@@ -1068,9 +1454,21 @@ function C.Test(op: string, a, b)
 		return true
 	elseif op == "Ads" then
 		setAds(a == true)
-		return ads
+		return ads -- effective state (false while reloading / equipping even when held)
 	elseif op == "Ability" then
 		return C.Ability()
+	elseif op == "AbilityUp" then
+		C.AbilityUp()
+		return true
+	elseif op == "Use" then -- Combat Dev: a = "fire" | "alt", b = down (default true)
+		useEquipped(a == "alt", b ~= false)
+		return equippedId() or "none"
+	elseif op == "Equipped" then
+		local clip, t
+		if VM then
+			clip, t = VM.Held()
+		end
+		return { id = equippedId(), slot = equipped, clip = clip, t = t, adsW = adsW }
 	elseif op == "Gadget" then
 		local r = C.Gadget(a, true)
 		if b ~= nil then

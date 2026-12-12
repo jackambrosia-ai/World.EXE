@@ -70,6 +70,7 @@ local function reload(a)
 	w.reloadToken += 1
 	local token = w.reloadToken
 	w.reloadUntil = t + def.reload
+	w.ads = false -- a reload always ends aiming (the client re-sends cc_ads when the weapon is ready and still held)
 	publish(a)
 	task.delay(def.reload, function()
 		if a.w == w and w.reloadToken == token and CC.Alive(a) then
@@ -244,7 +245,7 @@ function W.Handle(a, op: string, payload)
 			CC.Refuse(a.player, op, nil, "no_reload")
 		end
 	elseif op == "cc_ads" then
-		local on = payload.on == true
+		local on = payload.on == true and now() >= a.w.reloadUntil and now() >= a.w.equipUntil -- no ADS while reloading / equipping
 		if on ~= a.w.ads then
 			a.w.ads = on
 			a.w.adsSince = now()

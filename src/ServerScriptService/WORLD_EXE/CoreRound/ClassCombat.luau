@@ -20,6 +20,7 @@ local RunService = game:GetService("RunService")
 local CoreRound = game:GetService("ReplicatedStorage"):WaitForChild("WORLD_EXE"):WaitForChild("CoreRound")
 local CoreConfig = require(CoreRound:WaitForChild("CoreConfig"))
 local ClassKit = require(CoreRound:WaitForChild("ClassKit"))
+local TuneLab = require(CoreRound:WaitForChild("TuneLab"))
 local CCHit = require(CoreRound:WaitForChild("CCHit"))
 local MoveKits = require(CoreRound:WaitForChild("MoveKits"))
 local CoreCombat = require(script.Parent:WaitForChild("CoreCombat"))
@@ -100,6 +101,7 @@ function CC.Register(model: Model, player: Player?)
 		disruptUntil = 0,
 		immuneUntil = 0,
 		reDisruptUntil = 0,
+		heldUntil = 0,
 		knockUntil = 0,
 		chain = {} :: { { t: number, d: number } },
 		launches = {}, -- open speed windows { untilT, h, v } (v1.1: each window keeps its own cap and expiry)
@@ -218,6 +220,22 @@ function CC.Disrupt(a, seconds: number, immuneSeconds: number, blockWeapon: bool
 	return true
 end
 
+-- Nullifier hold (owner 2026-12-12): the target is held in place. Players: the owning client pins horizontal movement
+-- and refuses jump / vault / grapple / dash until CC_HeldUntil (character attribute, server time); dummies stop their
+-- patrol. Only after a successful (non-immune) Disrupt.
+function CC.Hold(a, seconds: number, src, cause: string): boolean
+	if not CC.Alive(a) or seconds <= 0 then
+		return false
+	end
+	a.heldUntil = now() + seconds
+	a.model:SetAttribute("CC_HeldUntil", a.heldUntil)
+	if a.player then
+		ctx.fireTo(a.player, "cc_status", { kind = "held", untilT = a.heldUntil, cause = cause })
+	end
+	ctx.log({ kind = "held", target = a.name, by = src and src.name, cause = cause, secs = seconds })
+	return true
+end
+
 -- knockback: the owning client applies it through Movement (players); dummies are displaced by the server
 function CC.Knock(a, vel: Vector3, src, cause: string): boolean
 	if not CC.Alive(a) then
@@ -307,6 +325,8 @@ end
 local function eliminate(a, src, cause: string)
 	a.alive = false
 	a.hp = 0
+	a.heldUntil = 0
+	a.model:SetAttribute("CC_HeldUntil", nil)
 	publishHp(a)
 	CCKit.Cleanup(a, "eliminated")
 	ctx.fireAll("cc_kill", { victim = a.model, by = src and src.model, cause = cause })
@@ -318,6 +338,8 @@ local function eliminate(a, src, cause: string)
 				a.alive = true
 				a.hp = a.max
 				a.disruptUntil, a.immuneUntil, a.reDisruptUntil = 0, 0, 0
+				a.heldUntil = 0
+				a.model:SetAttribute("CC_HeldUntil", nil)
 				publishStatus(a)
 				publishHp(a)
 			end
@@ -587,6 +609,25 @@ function CC.Handle(p: Player, op: string, payload: { [string]: any }): boolean
 		elseif payload.op == "heal" and a then
 			a.hp = a.max
 			publishHp(a)
+		elseif payload.op == "tune" and TuneLab.Enabled() then
+			-- Combat Tuning Lab: set (value) or reset (no value) one catalogued value; unknown names / bad values refused
+			local r = typeof(payload.attr) == "string" and TuneLab.Index()[payload.attr]
+			if not r then
+				CC.Refuse(p, op, nil, "tune_unknown")
+				return true
+			end
+			local v = if payload.value == nil then nil else TuneLab.Clean(r, payload.value)
+			if payload.value ~= nil and v == nil then
+				CC.Refuse(p, op, nil, "tune_value")
+				return true
+			end
+			workspace:SetAttribute(r.attr, if v ~= nil and v ~= r.default then v else nil)
+			ctx.log({ kind = "tune", player = p.Name, attr = r.attr, value = v or "default" })
+		elseif payload.op == "tune_reset_all" and TuneLab.Enabled() then
+			for attr in TuneLab.Index() do
+				workspace:SetAttribute(attr, nil)
+			end
+			ctx.log({ kind = "tune_reset_all", player = p.Name })
 		elseif payload.op == "tune_ads" then
 			-- v1.3 gunplay lab A/B: ADS transition time per weapon (nil / out of range clears the override)
 			local w = typeof(payload.weapon) == "string" and ClassKit.Weapons[payload.weapon]

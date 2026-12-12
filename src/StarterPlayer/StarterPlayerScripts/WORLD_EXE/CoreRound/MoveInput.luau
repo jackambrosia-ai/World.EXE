@@ -36,6 +36,7 @@ type Handlers = {
 	crouch: (boolean) -> (),
 	crouchToggle: () -> (),
 	ability: () -> (),
+	abilityUp: (() -> ())?, -- Q released (Shockwave v2 hold-to-empower)
 	gadget: (number, boolean?) -> (), -- (slot, down); release events added for Remote Detonator hold (Class Combat v1)
 	camera: () -> (),
 	panel: () -> (),
@@ -80,6 +81,8 @@ function MoveInput.Start(h: Handlers)
 	ContextActionService:BindActionAtPriority("MF_Ability", function(_, state)
 		if state == Enum.UserInputState.Begin then
 			h.ability()
+		elseif state == Enum.UserInputState.End and h.abilityUp then
+			h.abilityUp()
 		end
 		return Enum.ContextActionResult.Sink
 	end, true, PRIORITY, Enum.KeyCode.Q, Enum.KeyCode.ButtonX)

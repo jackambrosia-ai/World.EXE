@@ -211,6 +211,28 @@ K.Shockwave = {
 	KnockImmune = 0.8, -- s: a target cannot be knocked again (by Shockwave or Rampage) this soon
 	PropImpulse = 60, -- studs/s velocity change for unanchored props (v1 test: 140 threw 3-stud crates ~100 studs)
 	SelfPush = 0, -- no self-launch (prevents Shockwave-jumping acceleration stacking)
+
+	-- v2 (owner 2026-12-12: "2 charges, a projectile like in THE FINALS, apply the FINALS hit effects + balance").
+	-- Reference (THE FINALS patch notes 10.0 / 10.3 / 11.7 / 12.3 / 12.7 + community wiki): Medium specialization, 2
+	-- charges, 15 s each; an orb thrown straight at the crosshair, no gravity, detonates on the first surface or enemy it
+	-- touches; NO damage, knockback only, away from the blast point; also launches the user (rocket-jump); teammates
+	-- ignored; tap = knockback only, hold >= 0.5 s = empowered orb that also Glitches (2 s: no specialization / gadgets);
+	-- minor structure damage. Speed, blast radius and push strength are NOT published: first-pass values, tune in the
+	-- Tuning Lab. Projectile = 0 returns the v1 cone wave above (one 15 s cooldown, no charges).
+	Projectile = 1,
+	Charges = 2, -- each recharges over Cooldown (15 s), one after the other
+	MinGap = 0.4, -- s between two throws
+	Speed = 140, -- studs/s (~40 m/s), straight line, no gravity
+	MaxRange = 420, -- studs: safety end of flight (reference: unlimited until it hits something)
+	OrbRadius = 1.0, -- studs: collision radius of the orb
+	BlastRadius = 14, -- studs (~4 m)
+	BlastPushOut = 60, -- studs/s away from the blast at the centre ...
+	BlastPushUp = 30, -- ... plus this much up ...
+	BlastEdgeFrac = 0.55, -- ... scaled down to this fraction at the edge
+	BlastDamage = 0, -- reference: no damage
+	SelfScale = 0.6, -- the user is launched by their own blast this much (0 = no rocket-jump; 1.0 measured ~39 studs up from a blast at the feet, 0.6 ~15)
+	EmpowerSeconds = 0.5, -- hold Q at least this long = empowered orb
+	EmpowerGlitch = 2.0, -- s of Glitch from an empowered orb (reference 12.7: 2 s); a tap applies none
 }
 
 -- Rampage (Heavy): ground = steerable charge that breaks designated structures and staggers enemies; air = slam.
@@ -245,27 +267,64 @@ K.StunGun = {
 	DisruptSeconds = 2.0,
 	DamageImmuneSeconds = 2.0, -- comparison: 0 (no immunity)
 	ReDisruptImmune = 5.0,
+	-- owner 2026-12-12 (THE FINALS Nullifier clip, private intake 92a957d6...): a hit glitches the target ~4 s (red glow,
+	-- seen through walls by the shooter, red-particle break-up at the end) and - the owner's change - HOLDS them in place
+	-- for that time. Two darts on wires fly to the target (visual; the hit is still the instant server ray).
+	-- Nullifier = 0 restores the old 2 s disrupt with no hold and the purple beam.
+	Nullifier = 1,
+	NullifySeconds = 4.0, -- glitch length (measured in the clip: about 4 s)
+	HoldSeconds = 4.0, -- held in place (horizontal movement, jump, vault, grapple / dash); 0 = no hold
+	DartSpeed = 260, DartScale = 2.5, -- visual dart flight (studs/s)
+	DartSpread = 0.14, -- lower dart drop per stud of distance (a real cartridge's second probe flies about 8 deg low)
+	WireBreak = 80, -- the wires snap if shooter and target end up further apart than this (visual)
 }
 
--- Remote Detonators (Light): up to 2 placed charges, stick to surfaces, arm, detonate together on command.
+-- Remote Detonators (Light): up to 3 charges (owner 2026-12-11: was 2), THROWN while equipped (left click), stick
+-- where they land, arm, detonate together on right click. Throw numbers are first-pass (owner play-test).
 K.RemoteDet = {
-	Stock = 2, Regen = 22, MaxPlaced = 2, PlaceRange = 12, ArmSeconds = 0.6,
+	Stock = 3, Regen = 22, MaxPlaced = 3, PlaceRange = 12, ArmSeconds = 0.6,
+	ThrowSpeed = 65, ThrowUp = 8, Gravity = 100, MaxFlight = 3,
 	Radius = 13, Damage = 115, MinDamageFrac = 0.15, SelfScale = 0.5, Hp = 30, Lifetime = 90,
 	HoldToDetonate = 0.35,
+	DetonateAll = 1, -- owner 2026-12-12: detonate sets off every charge at once, arming / in flight included (0 = armed only)
 }
 
 -- Jump Pad (Medium): one pad, anyone may use it (teammates and enemies, as in the reference); up launch + part of the
 -- user's horizontal momentum (capped). Per-character reuse delay prevents bouncing chains.
+-- owner 2026-12-12 (THE FINALS clip, private intake 28bd6e47...): 2 charges that recharge one after the other until
+-- both are back; the pad is tossed ahead while running, and the bounce carries the runner's movement on (full
+-- horizontal speed kept, was 0.6 / cap 40). Old behaviour: Stock 1, MaxPlaced 1, KeepHorizontal 0.6, MaxHorizontal 40,
+-- ArmSeconds 0.4, DropAhead 0.
 K.JumpPad = {
-	Cooldown = 18, PlaceRange = 12, ArmSeconds = 0.4, Lifetime = 30, Hp = 150,
-	LaunchUp = 92, KeepHorizontal = 0.6, MaxHorizontal = 40, Radius = 3.4, ReuseDelay = 0.9,
+	Stock = 1, Regen = 18, MaxPlaced = 2, UseDelay = 0.5,
+	Cooldown = 18, PlaceRange = 12, ArmSeconds = 0.25, Lifetime = 30, Hp = 150, -- ArmSeconds 0.1: launches as it lands (clip)
+	DropAhead = 1, -- aimed at nothing in range (running, looking ahead): the pad lands on the ground PlaceRange ahead (0 = at the feet)
+	-- LaunchUp 39 (owner 2026-12-12: "should feel the same" as the clip). Measured in the clip (two bounces, 0.1 s frame
+	-- steps): the pad is dropped at the feet and launches about 0.1 s later, 1.25 s in the air, apex about 4.5-5 m (over a
+	-- small tree, below the two-storey roof line). 39 gives about 16.8 studs = 4.8 m under the base jump gravity (owner rule
+	-- 2026-12-11: base gravity always), which makes the airtime about 1.7 s; matching 1.25 s too would need about 1.9x
+	-- gravity during the pad flight (not done: owner call). Was 92 (94 studs).
+	-- owner 2026-12-12 "Yes, match airtime": the pad flight has its own gravity, FlightGravity 86 studs/s^2 (about 1.9x the
+	-- Medium jump gravity), until the landing; with LaunchUp 54 that is the bounce in the clip: about 17 studs (4.8 m) up
+	-- and about 1.25 s in the air. Base-gravity version (same height, 1.68 s): FlightGravity 0, LaunchUp 39.
+	FlightGravity = 86,
+	-- CORRECTION (owner 2026-12-12 "not accurate to THE FINALS", "only one charge"): the bounce measured before was not
+	-- the pad. The real pad bounce in the clip (36.0-37.5 s): placed, launch about 0.3 s later, about 0.9 s of rise to
+	-- roughly 10 m (lands on the high platform). FlightGravity 86 + LaunchUp 80 = about 37 studs (10.7 m), 0.93 s rise.
+	-- HUD in the clip shows 1 charge. Previous value: LaunchUp 54 (4.9 m).
+	LaunchUp = 80, KeepHorizontal = 1.0, MaxHorizontal = 60, Radius = 3.4, ReuseDelay = 0.9,
 	LaunchWindow = 2.5, -- s: the server speed monitor accepts the launch speeds this long
+	Equip = 1, -- owner 2026-12-12: E / F takes it out, left click throws it (0 = old instant use on the key)
 }
 
 -- Tracking Grenade (Medium): thrown, sticks, pulses; enemies in range are revealed ONLY to the thrower's team.
+-- owner 2026-12-12 (sonar grenade in the same clip): 2 charges, thrown one after the other, recharging until both are
+-- back. Old behaviour: Stock 1.
 K.Tracking = {
+	Stock = 2, Regen = 22, UseDelay = 0.5,
 	Cooldown = 22, ThrowSpeed = 75, Gravity = 120, MaxFlight = 3, Radius = 24,
 	Pulses = 4, PulseEvery = 1.6, FirstPulse = 0.5, RevealSeconds = 2.0, Hp = 20,
+	Equip = 1, -- owner 2026-12-12: E / F takes it out, left click throws it (0 = old instant use on the key)
 }
 
 -- Explosive Mine (Heavy): placed, visible arming, proximity trigger with a short audible delay (counterplay), no
@@ -319,6 +378,56 @@ function K.GadgetSlot(class, slot)
 end
 function K.IsClass(c)
 	return typeof(c) == "string" and K.Kits[c] ~= nil
+end
+
+
+------------------------------------------------------------------------------------------------- combat tuning lab
+-- Combat Tuning Lab (2026-12-12, TuneLab.luau): ONLY when Workspace.WORLD_EXE_TuningLab = true (the isolated tuning
+-- place), a Workspace number attribute "CKTune__<path>" (e.g. CKTune__Shockwave__Cooldown, CKTune__Weapons__smg__damage)
+-- overrides that numeric leaf of these tables in place, on the server and every client (the attributes replicate).
+-- Clearing the attribute restores the shipped value (TuneDefaults). Recoil / ADS / fx are not covered (Gunplay Lab, G).
+K.TuneDefaults = {}
+do
+	local SKIP = { recoil = true, fx = true, ads = true, pattern = true }
+	local leaves = {}
+	local function walk(t, path)
+		for k, v in t do
+			if type(k) == "string" then
+				local name = path .. "__" .. k
+				if type(v) == "number" then
+					leaves[name] = { t = t, k = k }
+					K.TuneDefaults[name] = v
+				elseif type(v) == "table" and not SKIP[k] then
+					walk(v, name)
+				end
+			end
+		end
+	end
+	for _, root in { "Health", "Regen", "Weapons", "StunGun", "RemoteDet", "Shockwave", "Rampage", "JumpPad", "Tracking", "Mine", "Rpg", "Explosion", "Breakable" } do
+		walk(K[root], "CKTune__" .. root)
+	end
+	local function apply(attr)
+		local l = leaves[attr]
+		if not l then
+			return
+		end
+		local v = workspace:GetAttribute(attr)
+		if typeof(v) == "number" and v == v then
+			l.t[l.k] = v
+		else
+			l.t[l.k] = K.TuneDefaults[attr]
+		end
+	end
+	if workspace:GetAttribute("WORLD_EXE_TuningLab") == true then
+		for attr in leaves do
+			apply(attr)
+		end
+		workspace.AttributeChanged:Connect(function(attr)
+			if leaves[attr] then
+				apply(attr)
+			end
+		end)
+	end
 end
 
 return K

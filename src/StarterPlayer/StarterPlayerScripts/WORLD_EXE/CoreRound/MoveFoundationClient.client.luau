@@ -210,12 +210,16 @@ Grapple.Start({
 FPHand.Start()
 CameraMode.Start(Aim)
 if CCClient then
-	CCClient.Start({ send = send, aimRay = Aim.Ray, movement = Movement, fx = Fx, toast = function(s) DevPanel.Toast(s) end, firstPerson = CameraMode.FirstPerson })
+	CCClient.Start({ send = send, aimRay = Aim.Ray, movement = Movement, padFlight = Locomotion.FlightGravity, fx = Fx, toast = function(s) DevPanel.Toast(s) end, firstPerson = CameraMode.FirstPerson })
 end
 -- v1.3 gunplay lab panel (G): Studio test tool only
 local CCGunLab = if CCClient and RunService:IsStudio() then require(here:WaitForChild("CCGunLab")) else nil
 if CCGunLab then
 	CCGunLab.Start({ cc = CCClient, send = send })
+end
+-- Combat Tuning Lab panel (F6): only in the isolated tuning place (Workspace.WORLD_EXE_TuningLab)
+if CCClient and require(CoreRound:WaitForChild("TuneLab")).Enabled() then
+	require(here:WaitForChild("TuneLabPanel")).Start({ send = send, toast = function(s) DevPanel.Toast(s) end })
 end
 -- v2.4: a class / preset change clears any grapple exit carry
 player:GetAttributeChangedSignal("MF_Class"):Connect(function()
@@ -290,6 +294,13 @@ end
 
 local function useAbility(): string
 	local ab = Locomotion.Ability()
+	-- Nullifier hold (owner 2026-12-12): grapple / dash refused while held
+	local ch = player.Character
+	local hu = ch and ch:GetAttribute("CC_HeldUntil")
+	if typeof(hu) == "number" and workspace:GetServerTimeNow() < hu then
+		Fx.Sound("deny")
+		return "held"
+	end
 	if ab == "grapple" then
 		return Grapple.Activate(nil)
 	elseif ab == "superdash" or ab == "dash" then
@@ -313,6 +324,11 @@ MoveInput.Start({
 	end,
 	ability = function()
 		useAbility()
+	end,
+	abilityUp = function()
+		if CCClient then
+			CCClient.AbilityUp()
+		end
 	end,
 	gadget = function(slot, down)
 		if CCClient and CCClient.Kit() then
