@@ -340,7 +340,7 @@ local function setTile(i: number, s)
 	t.sub.TextColor3 = col
 	for p = 1, 2 do
 		local pip = t.pips[p]
-		pip.Visible = s.maxStock ~= nil
+		pip.Visible = s.maxStock ~= nil and s.maxStock >= 2 and p <= s.maxStock -- one-charge items show no pips (owner 2026-12-12: pad showed 2)
 		if s.maxStock then
 			pip.BackgroundTransparency = if p <= (s.stock or 0) then 0 else 0.75
 		end
