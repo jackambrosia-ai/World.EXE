@@ -323,4 +323,54 @@ function K.IsClass(c)
 	return typeof(c) == "string" and K.Kits[c] ~= nil
 end
 
+
+------------------------------------------------------------------------------------------------- combat tuning lab
+-- Combat Tuning Lab (2026-12-12, TuneLab.luau): ONLY when Workspace.WORLD_EXE_TuningLab = true (the isolated tuning
+-- place), a Workspace number attribute "CKTune__<path>" (e.g. CKTune__Shockwave__Cooldown, CKTune__Weapons__smg__damage)
+-- overrides that numeric leaf of these tables in place, on the server and every client (the attributes replicate).
+-- Clearing the attribute restores the shipped value (TuneDefaults). Recoil / ADS / fx are not covered (Gunplay Lab, G).
+K.TuneDefaults = {}
+do
+	local SKIP = { recoil = true, fx = true, ads = true, pattern = true }
+	local leaves = {}
+	local function walk(t, path)
+		for k, v in t do
+			if type(k) == "string" then
+				local name = path .. "__" .. k
+				if type(v) == "number" then
+					leaves[name] = { t = t, k = k }
+					K.TuneDefaults[name] = v
+				elseif type(v) == "table" and not SKIP[k] then
+					walk(v, name)
+				end
+			end
+		end
+	end
+	for _, root in { "Health", "Regen", "Weapons", "StunGun", "RemoteDet", "Shockwave", "Rampage", "JumpPad", "Tracking", "Mine", "Rpg", "Explosion", "Breakable" } do
+		walk(K[root], "CKTune__" .. root)
+	end
+	local function apply(attr)
+		local l = leaves[attr]
+		if not l then
+			return
+		end
+		local v = workspace:GetAttribute(attr)
+		if typeof(v) == "number" and v == v then
+			l.t[l.k] = v
+		else
+			l.t[l.k] = K.TuneDefaults[attr]
+		end
+	end
+	if workspace:GetAttribute("WORLD_EXE_TuningLab") == true then
+		for attr in leaves do
+			apply(attr)
+		end
+		workspace.AttributeChanged:Connect(function(attr)
+			if leaves[attr] then
+				apply(attr)
+			end
+		end)
+	end
+end
+
 return K

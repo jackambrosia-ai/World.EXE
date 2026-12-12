@@ -20,6 +20,7 @@ local RunService = game:GetService("RunService")
 local CoreRound = game:GetService("ReplicatedStorage"):WaitForChild("WORLD_EXE"):WaitForChild("CoreRound")
 local CoreConfig = require(CoreRound:WaitForChild("CoreConfig"))
 local ClassKit = require(CoreRound:WaitForChild("ClassKit"))
+local TuneLab = require(CoreRound:WaitForChild("TuneLab"))
 local CCHit = require(CoreRound:WaitForChild("CCHit"))
 local MoveKits = require(CoreRound:WaitForChild("MoveKits"))
 local CoreCombat = require(script.Parent:WaitForChild("CoreCombat"))
@@ -587,6 +588,25 @@ function CC.Handle(p: Player, op: string, payload: { [string]: any }): boolean
 		elseif payload.op == "heal" and a then
 			a.hp = a.max
 			publishHp(a)
+		elseif payload.op == "tune" and TuneLab.Enabled() then
+			-- Combat Tuning Lab: set (value) or reset (no value) one catalogued value; unknown names / bad values refused
+			local r = typeof(payload.attr) == "string" and TuneLab.Index()[payload.attr]
+			if not r then
+				CC.Refuse(p, op, nil, "tune_unknown")
+				return true
+			end
+			local v = if payload.value == nil then nil else TuneLab.Clean(r, payload.value)
+			if payload.value ~= nil and v == nil then
+				CC.Refuse(p, op, nil, "tune_value")
+				return true
+			end
+			workspace:SetAttribute(r.attr, if v ~= nil and v ~= r.default then v else nil)
+			ctx.log({ kind = "tune", player = p.Name, attr = r.attr, value = v or "default" })
+		elseif payload.op == "tune_reset_all" and TuneLab.Enabled() then
+			for attr in TuneLab.Index() do
+				workspace:SetAttribute(attr, nil)
+			end
+			ctx.log({ kind = "tune_reset_all", player = p.Name })
 		elseif payload.op == "tune_ads" then
 			-- v1.3 gunplay lab A/B: ADS transition time per weapon (nil / out of range clears the override)
 			local w = typeof(payload.weapon) == "string" and ClassKit.Weapons[payload.weapon]

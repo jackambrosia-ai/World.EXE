@@ -217,6 +217,10 @@ local CCGunLab = if CCClient and RunService:IsStudio() then require(here:WaitFor
 if CCGunLab then
 	CCGunLab.Start({ cc = CCClient, send = send })
 end
+-- Combat Tuning Lab panel (F6): only in the isolated tuning place (Workspace.WORLD_EXE_TuningLab)
+if CCClient and require(CoreRound:WaitForChild("TuneLab")).Enabled() then
+	require(here:WaitForChild("TuneLabPanel")).Start({ send = send, toast = function(s) DevPanel.Toast(s) end })
+end
 -- v2.4: a class / preset change clears any grapple exit carry
 player:GetAttributeChangedSignal("MF_Class"):Connect(function()
 	Movement.ClearGrappleCarry("class")
