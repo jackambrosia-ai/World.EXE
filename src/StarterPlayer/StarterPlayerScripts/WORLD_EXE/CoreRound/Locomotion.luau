@@ -67,6 +67,50 @@ local lastJumpReq = 0
 local prevH: Vector3? = nil
 local lastOwner: string? = nil
 local relKeep = false -- grapple release momentum (owner 2026-12-12): set at release, cleared on landing / new owner
+-- 2026-12-12 (owner clip 05-28-16: momentum carried to the ground and on into a sprint / slide): the speed the grapple
+-- carry falls to. 1 = the class sprint speed (Light 23); 0 = the old Move.RunSpeed 36 (measured: any landing under 36
+-- studs/s was treated as "already at run speed" and stopped dead)
+local function relFloor(): number
+	if CoreConfig.Tune("Grapple", "ReleaseFloorClass") >= 0.5 then
+		return Locomotion.SprintSpeed()
+	end
+	return CoreConfig.Tune("Move", "RunSpeed")
+end
+-- the landing carry holds its speed with a LinearVelocity (like the slide): writing the velocity each step lost to the
+-- Humanoid ground controller (measured: 30 written -> 17 after every step, then a stop)
+local relLV: LinearVelocity? = nil
+local function relLVSet(hrp: BasePart, nh: Vector3)
+	if not relLV or relLV.Parent ~= hrp then
+		if relLV then
+			(relLV.Attachment0 :: Attachment):Destroy()
+			relLV:Destroy()
+		end
+		local att = Instance.new("Attachment")
+		att.Name = "CoreRelCarryAttachment"
+		att.Parent = hrp
+		local lv = Instance.new("LinearVelocity")
+		lv.Name = "CoreRelCarry"
+		lv.Attachment0 = att
+		lv.RelativeTo = Enum.ActuatorRelativeTo.World
+		lv.VelocityConstraintMode = Enum.VelocityConstraintMode.Plane
+		lv.PrimaryTangentAxis = Vector3.xAxis
+		lv.SecondaryTangentAxis = Vector3.zAxis
+		lv.MaxForce = hrp.AssemblyMass * 6000
+		lv.Parent = hrp
+		relLV = lv
+	end
+	(relLV :: LinearVelocity).PlaneVelocity = Vector2.new(nh.X, nh.Z)
+end
+local function relLVDrop()
+	if relLV then
+		local a = relLV.Attachment0
+		relLV:Destroy()
+		if a then
+			a:Destroy()
+		end
+		relLV = nil
+	end
+end
 local relGround = false -- owner 2026-12-12: after a grapple release, a keyless landing keeps the speed (slides down)
 local sprinting = false
 local tryVault: (source: string) -> boolean = function(_s)
@@ -324,6 +368,7 @@ function Locomotion.Start(deps: { vault: (string) -> boolean, slideActive: () ->
 		jumpedSinceGround = false
 		tainted, wasAir, gForce, gAtt = false, false, nil, nil
 		relKeep, relGround = false, false
+		relLVDrop()
 		Low.Want("crouch", false)
 	end)
 
@@ -423,7 +468,7 @@ function Locomotion.Start(deps: { vault: (string) -> boolean, slideActive: () ->
 			-- ReleaseGroundDecay; forward / sideways keys steer it (speed kept, ground Accel turn rate); the back key, a new
 			-- jump / fall, another ability, death or a wall ahead hands back to normal movement
 			local md = hum.MoveDirection
-			local run = CoreConfig.Tune("Move", "RunSpeed")
+			local run = relFloor()
 			local p = prevH
 			local back = p ~= nil and md.Magnitude >= 0.1 and p.Magnitude > 1e-3 and Vector3.new(md.X, 0, md.Z).Unit:Dot(p.Unit) < -0.3 -- clearly backward (pure sideways is a steer)
 			if owner ~= nil or hum.Health <= 0 or inAir or back or p == nil or p.Magnitude <= run then
@@ -448,10 +493,14 @@ function Locomotion.Start(deps: { vault: (string) -> boolean, slideActive: () ->
 					relGround = false
 				else
 					hrp.AssemblyLinearVelocity = Vector3.new(nh.X, v.Y, nh.Z)
+					relLVSet(hrp, nh)
 					prevH = nh
 					return
 				end
 			end
+		end
+		if not relGround then
+			relLVDrop()
 		end
 		local airK = air or (relKeep and inAir)
 		if CoreConfig.Tune("Found", "AirControl") < 0.5 or owner ~= nil or wasOwner ~= nil or not airK or prevH == nil then
@@ -489,7 +538,7 @@ function Locomotion.Start(deps: { vault: (string) -> boolean, slideActive: () ->
 					nh = if d.Magnitude > maxDv then p + d.Unit * maxDv else want
 				end
 			end
-			local run = CoreConfig.Tune("Move", "RunSpeed")
+			local run = relFloor()
 			local ns = nh.Magnitude
 			if ns > run then
 				ns = math.max(run, ns - CoreConfig.Tune("Move", "AirCarryDecay") * dt)

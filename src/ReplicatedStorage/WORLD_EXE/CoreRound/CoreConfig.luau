@@ -423,6 +423,7 @@ CoreConfig.Tuning = {
 		-- owner clip: full speed until the wall, no slowdown): 1 = on a plain anchor the reel keeps full speed until HoldDistance
 		-- and then goes slack (no braking), so a release near the point keeps the speed; 0 = previous easing to a stop
 		ArriveCarry = 1,
+		ReleaseFloorClass = 1, -- carried release speed (air drag, landing slide) falls to the class sprint speed (0 = old Move.RunSpeed 36)
 		ArriveUpCap = 14, -- ArriveCarry at a ledge: upward speed at the let-go is capped to this (a hop over the lip)
 		-- owner clip 19.5 s (no keys, wall): about 1.3 s hanging at the wall, then you drop. Detach this long after arriving
 		-- within HoldDistance + 0.5 of a plain anchor (0 = off: hang until MaxSeconds)
