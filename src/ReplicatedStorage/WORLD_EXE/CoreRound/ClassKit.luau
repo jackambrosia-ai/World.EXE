@@ -267,6 +267,16 @@ K.StunGun = {
 	DisruptSeconds = 2.0,
 	DamageImmuneSeconds = 2.0, -- comparison: 0 (no immunity)
 	ReDisruptImmune = 5.0,
+	-- owner 2026-12-12 (THE FINALS Nullifier clip, private intake 92a957d6...): a hit glitches the target ~4 s (red glow,
+	-- seen through walls by the shooter, red-particle break-up at the end) and - the owner's change - HOLDS them in place
+	-- for that time. Two darts on wires fly to the target (visual; the hit is still the instant server ray).
+	-- Nullifier = 0 restores the old 2 s disrupt with no hold and the purple beam.
+	Nullifier = 1,
+	NullifySeconds = 4.0, -- glitch length (measured in the clip: about 4 s)
+	HoldSeconds = 4.0, -- held in place (horizontal movement, jump, vault, grapple / dash); 0 = no hold
+	DartSpeed = 260, -- visual dart flight (studs/s)
+	DartSpread = 0.14, -- lower dart drop per stud of distance (a real cartridge's second probe flies about 8 deg low)
+	WireBreak = 80, -- the wires snap if shooter and target end up further apart than this (visual)
 }
 
 -- Remote Detonators (Light): up to 3 charges (owner 2026-12-11: was 2), THROWN while equipped (left click), stick

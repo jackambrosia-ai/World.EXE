@@ -59,6 +59,48 @@ local function disrupted(): (boolean, boolean)
 	return on, on and c:GetAttribute("CC_DisruptWeapon") == true
 end
 
+-- Nullifier hold (owner 2026-12-12): while the character's CC_HeldUntil (server time) is ahead, a LinearVelocity pins
+-- the horizontal velocity at zero (gravity still acts); Locomotion / MoveFoundationClient refuse jump, vault, grapple
+-- and dash through the same attribute. Removed the moment it runs out, on death and on a new character.
+local holdLV: LinearVelocity? = nil
+local function held(): boolean
+	local c = player.Character
+	local u = c and c:GetAttribute("CC_HeldUntil")
+	return typeof(u) == "number" and now() < u
+end
+C.Held = held
+local function holdStep()
+	local c = player.Character
+	local hrp = c and c:FindFirstChild("HumanoidRootPart") :: BasePart?
+	local hum = c and c:FindFirstChildOfClass("Humanoid")
+	local on = hrp ~= nil and hum ~= nil and hum.Health > 0 and held()
+	if on then
+		if not (holdLV and holdLV.Parent and holdLV.Parent.Parent == hrp) then
+			if holdLV then
+				holdLV:Destroy()
+			end
+			local att = hrp:FindFirstChild("CC_HoldAttachment") or Instance.new("Attachment")
+			att.Name = "CC_HoldAttachment"
+			att.Parent = hrp
+			local lv = Instance.new("LinearVelocity")
+			lv.Name = "CC_HoldLock"
+			lv.Attachment0 = att
+			lv.RelativeTo = Enum.ActuatorRelativeTo.World
+			lv.VelocityConstraintMode = Enum.VelocityConstraintMode.Vector
+			lv.ForceLimitMode = Enum.ForceLimitMode.PerAxis
+			local m = hrp.AssemblyMass
+			lv.MaxAxesForce = Vector3.new(m * 20000, 0, m * 20000)
+			lv.VectorVelocity = Vector3.zero
+			lv.Parent = att
+			holdLV = lv
+		end
+		hum.Jump = false
+	elseif holdLV then
+		holdLV:Destroy()
+		holdLV = nil
+	end
+end
+
 ---------------------------------------------------------------------------------------------------------- recoil
 -- (Combat Lab AlphaFeel 2026-11-30: kick = transient view jolt that springs back; climb = fixed per-bullet pattern that
 -- stays in the aim and recovers part-way after a pause)
@@ -782,6 +824,9 @@ local function onEvent(kind: string, e)
 		if e.kind == "disrupted" then
 			C.Banner("DISRUPTED", Color3.fromRGB(190, 120, 255), e.untilT - now())
 			emit("disrupted", { seconds = e.untilT - now() })
+		elseif e.kind == "held" then
+			C.Banner("NULLIFIED - HELD", Color3.fromRGB(255, 70, 80), e.untilT - now())
+			emit("held", { seconds = e.untilT - now() })
 		end
 	elseif kind == "cc_end" then
 		if e.what == "rampage" then
@@ -836,6 +881,31 @@ function C.Fx(e)
 			local dv = to - from
 			local stop = math.max(0, dv.Magnitude - 3)
 			to = from + (if dv.Magnitude > 0 then dv.Unit else Vector3.zero) * stop
+		end
+		if ClassKit.StunGun.Nullifier >= 0.5 then
+			-- Nullifier (owner 2026-12-12): two darts on wires instead of the beam. The wire start follows the shooter's
+			-- muzzle every frame (own: the first-person prop tip; others: their right hand).
+			local shooter = e.model
+			local function anchor(): Vector3?
+				if own then
+					local m = VM and VM.Muzzle and VM.Muzzle()
+					if m then
+						return m
+					end
+					local cam = workspace.CurrentCamera
+					return (cam.CFrame * CFrame.new(0.45, -0.55, -1.2)).Position
+				end
+				if typeof(shooter) == "Instance" and shooter.Parent then
+					local h = shooter:FindFirstChild("RightHand") or shooter:FindFirstChild("Right Arm") or shooter:FindFirstChild("HumanoidRootPart")
+					if h and h:IsA("BasePart") then
+						return h.Position
+					end
+				end
+				return nil
+			end
+			emit("stun_darts", { model = shooter, from = e.from, to = e.to, anchor = anchor, hit = e.hit == true, target = e.target,
+				glitch = e.glitch or 0, applied = e.applied == true, hitMe = hitMe, own = own })
+			return
 		end
 		emit("stun_beam", { model = e.model, from = from, to = to, width = width, hit = e.hit == true, burst = e.hit == true and not hitMe, own = own })
 	elseif k == "pulse" then
@@ -1028,7 +1098,8 @@ local function updateHud(dt)
 	local seen = {}
 	for _, m in list do
 		local u = m:GetAttribute("CC_DisruptUntil")
-		if typeof(u) == "number" and now() < u then
+		local hu = m:GetAttribute("CC_HeldUntil") -- Nullifier: its own red glow (stun_darts fx) replaces the purple one
+		if typeof(u) == "number" and now() < u and not (typeof(hu) == "number" and now() < hu) then
 			seen[m] = true
 			if not statusHl[m] then
 				local hl = Instance.new("Highlight")
@@ -1305,6 +1376,7 @@ function C.Start(deps)
 		adsW += math.clamp(want - adsW, -dt / math.max(0.04, secs * 0.65), dt / math.max(0.05, secs))
 	end)
 	RunService.Heartbeat:Connect(function(dt)
+		holdStep()
 		equipStep()
 		if trigger and not equipped then
 			tryFire()

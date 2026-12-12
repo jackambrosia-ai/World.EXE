@@ -56,8 +56,10 @@ function CoreDummies.Init()
 end
 
 function CoreDummies.Update(dt: number)
+	local nowT = workspace:GetServerTimeNow()
 	for _, d in list do
-		if d.a and d.b and d.model.Parent then
+		local held = nowT < ((d.model:GetAttribute("CC_HeldUntil") :: number?) or 0) -- Nullifier hold: patrol paused
+		if d.a and d.b and d.model.Parent and not held then
 			local live = d.model:GetAttribute("CR_MoveSpeed")
 			if typeof(live) == "number" and live >= 0 and live < 200 then
 				d.speed = live -- live-tunable (latency test: running-speed target)

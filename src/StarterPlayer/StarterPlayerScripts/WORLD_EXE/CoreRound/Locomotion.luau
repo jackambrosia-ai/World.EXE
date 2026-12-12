@@ -373,6 +373,12 @@ function Locomotion.Start(deps: { vault: (string) -> boolean, slideActive: () ->
 	end)
 
 	UserInputService.JumpRequest:Connect(function()
+		-- Nullifier hold (owner 2026-12-12): no jump / vault / wall-jump while CC_HeldUntil (server time) is ahead
+		local ch = player.Character
+		local hu = ch and ch:GetAttribute("CC_HeldUntil")
+		if typeof(hu) == "number" and workspace:GetServerTimeNow() < hu then
+			return
+		end
 		local t = os.clock()
 		local fresh = t - lastJumpReq > 0.1 -- JumpRequest repeats every frame while jump is held
 		lastJumpReq = t

@@ -181,6 +181,118 @@ function D.Start(deps)
 	set("disrupted", function()
 		Fx.Sound("zap")
 	end)
+	set("held", function()
+		Fx.Sound("zap")
+	end)
+	-- Nullifier (owner 2026-12-12, from the THE FINALS clip): two darts fly from the muzzle on thin wires; on a hit they
+	-- stick in the target, the wires stay connected while the target is held, and the target glows red (the shooter
+	-- sees the glow through walls) until the glitch ends in a burst of red particles. Native parts (placeholder until
+	-- the taser dart mesh is uploaded). Visual only.
+	local RunService = game:GetService("RunService")
+	local RED = Color3.fromRGB(255, 50, 70)
+	local WIRE = Color3.fromRGB(40, 40, 46)
+	set("stun_darts", function(p)
+		local S = ClassKit.StunGun
+		local folder = Instance.new("Folder")
+		folder.Name = "CC_NullifierFx"
+		folder.Parent = workspace
+		local function part(size: Vector3, color: Color3, mat: Enum.Material?): BasePart
+			local q = Instance.new("Part")
+			q.Size, q.Color, q.Material = size, color, mat or Enum.Material.SmoothPlastic
+			q.Anchored, q.CanCollide, q.CanQuery, q.CanTouch, q.CastShadow = true, false, false, false, false
+			q.Parent = folder
+			return q
+		end
+		local start = p.anchor() or p.from
+		local holder = part(Vector3.one * 0.05, WIRE)
+		holder.Transparency = 1
+		local a0 = Instance.new("Attachment")
+		a0.Parent = holder
+		local dist = (p.to - start).Magnitude
+		local tgt = if typeof(p.target) == "Instance" then p.target else nil
+		local troot = tgt and (tgt:FindFirstChild("HumanoidRootPart") :: BasePart?)
+		local drop = math.min(dist * S.DartSpread, 1.6)
+		local ends = { p.to, p.to - Vector3.new(0, drop, 0) }
+		local darts, beams, rel = {}, {}, {}
+		for i, e in ends do
+			local dart = part(Vector3.new(0.05, 0.05, 0.3), Color3.fromRGB(235, 200, 40), Enum.Material.Neon)
+			local a1 = Instance.new("Attachment")
+			a1.Position = Vector3.new(0, 0, 0.15)
+			a1.Parent = dart
+			local b = Instance.new("Beam")
+			b.Attachment0, b.Attachment1 = a0, a1
+			b.Width0, b.Width1 = 0.025, 0.025
+			b.Color = ColorSequence.new(WIRE)
+			b.Transparency = NumberSequence.new(0.1)
+			b.LightInfluence = 1
+			b.FaceCamera = true
+			b.Segments = 8
+			b.Parent = dart
+			darts[i], beams[i] = dart, b
+			if troot then
+				rel[i] = troot.CFrame:PointToObjectSpace(e)
+			end
+		end
+		Fx.Sound("zap", start)
+		-- red glitch glow on the target (not on my own body: the HELD banner covers that)
+		local hl: Highlight? = nil
+		if p.applied and tgt and not p.hitMe and (p.glitch or 0) > 0 then
+			hl = Instance.new("Highlight")
+			hl.FillColor, hl.OutlineColor = RED, RED
+			hl.FillTransparency, hl.OutlineTransparency = 0.45, 0
+			hl.DepthMode = if p.own then Enum.HighlightDepthMode.AlwaysOnTop else Enum.HighlightDepthMode.Occluded
+			hl.Adornee = tgt
+			hl.Parent = folder
+		end
+		local t0 = os.clock()
+		local flight = math.max(0.03, dist / math.max(1, S.DartSpeed))
+		local stuck = p.hit and p.applied and troot ~= nil
+		local life = if stuck then math.max(flight + 0.2, p.glitch or 0) else flight + 0.8
+		local burstDone = false
+		local conn
+		conn = RunService.RenderStepped:Connect(function()
+			local t = os.clock() - t0
+			local s = p.anchor()
+			if s then
+				holder.CFrame = CFrame.new(s)
+				start = s
+			end
+			local k = math.clamp(t / flight, 0, 1)
+			for i, dart in darts do
+				local e = ends[i]
+				if k >= 1 and stuck and troot and troot.Parent then
+					e = troot.CFrame:PointToWorldSpace(rel[i])
+				end
+				local pos = start:Lerp(e, k)
+				local dir = e - start
+				dart.CFrame = if dir.Magnitude > 0.01 then CFrame.lookAt(pos, pos + dir) else CFrame.new(pos)
+				beams[i].CurveSize0 = if k >= 1 then -0.4 else 0
+			end
+			if hl then
+				-- glitch flicker
+				hl.FillTransparency = 0.35 + 0.25 * math.abs(math.sin(t * 17))
+			end
+			local snapped = stuck and troot and (not troot.Parent or (troot.Position - start).Magnitude > S.WireBreak)
+			if t >= life or snapped then
+				if hl and not burstDone and tgt and tgt.Parent and troot then
+					burstDone = true
+					Fx.Burst(troot.Position, RED, 2.5)
+				end
+				local fade = math.clamp((t - life) / 0.3, 0, 1)
+				for _, b in beams do
+					b.Transparency = NumberSequence.new(0.1 + 0.9 * fade)
+				end
+				if hl then
+					hl:Destroy()
+					hl = nil
+				end
+				if fade >= 1 or snapped then
+					conn:Disconnect()
+					folder:Destroy()
+				end
+			end
+		end)
+	end)
 	set("tracking_pulse", function(p)
 		Fx.Play(Enum.PartType.Ball, CFrame.new(p.pos), Color3.fromRGB(80, 220, 160), Vector3.one * 2, Vector3.one * p.radius * 2, 0.6, 0.6, 1, Enum.Material.ForceField)
 		Fx.Sound("pulse", p.pos)

@@ -101,6 +101,7 @@ function CC.Register(model: Model, player: Player?)
 		disruptUntil = 0,
 		immuneUntil = 0,
 		reDisruptUntil = 0,
+		heldUntil = 0,
 		knockUntil = 0,
 		chain = {} :: { { t: number, d: number } },
 		launches = {}, -- open speed windows { untilT, h, v } (v1.1: each window keeps its own cap and expiry)
@@ -219,6 +220,22 @@ function CC.Disrupt(a, seconds: number, immuneSeconds: number, blockWeapon: bool
 	return true
 end
 
+-- Nullifier hold (owner 2026-12-12): the target is held in place. Players: the owning client pins horizontal movement
+-- and refuses jump / vault / grapple / dash until CC_HeldUntil (character attribute, server time); dummies stop their
+-- patrol. Only after a successful (non-immune) Disrupt.
+function CC.Hold(a, seconds: number, src, cause: string): boolean
+	if not CC.Alive(a) or seconds <= 0 then
+		return false
+	end
+	a.heldUntil = now() + seconds
+	a.model:SetAttribute("CC_HeldUntil", a.heldUntil)
+	if a.player then
+		ctx.fireTo(a.player, "cc_status", { kind = "held", untilT = a.heldUntil, cause = cause })
+	end
+	ctx.log({ kind = "held", target = a.name, by = src and src.name, cause = cause, secs = seconds })
+	return true
+end
+
 -- knockback: the owning client applies it through Movement (players); dummies are displaced by the server
 function CC.Knock(a, vel: Vector3, src, cause: string): boolean
 	if not CC.Alive(a) then
@@ -308,6 +325,8 @@ end
 local function eliminate(a, src, cause: string)
 	a.alive = false
 	a.hp = 0
+	a.heldUntil = 0
+	a.model:SetAttribute("CC_HeldUntil", nil)
 	publishHp(a)
 	CCKit.Cleanup(a, "eliminated")
 	ctx.fireAll("cc_kill", { victim = a.model, by = src and src.model, cause = cause })
@@ -319,6 +338,8 @@ local function eliminate(a, src, cause: string)
 				a.alive = true
 				a.hp = a.max
 				a.disruptUntil, a.immuneUntil, a.reDisruptUntil = 0, 0, 0
+				a.heldUntil = 0
+				a.model:SetAttribute("CC_HeldUntil", nil)
 				publishStatus(a)
 				publishHp(a)
 			end

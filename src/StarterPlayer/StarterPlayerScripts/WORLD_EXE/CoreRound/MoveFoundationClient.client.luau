@@ -294,6 +294,13 @@ end
 
 local function useAbility(): string
 	local ab = Locomotion.Ability()
+	-- Nullifier hold (owner 2026-12-12): grapple / dash refused while held
+	local ch = player.Character
+	local hu = ch and ch:GetAttribute("CC_HeldUntil")
+	if typeof(hu) == "number" and workspace:GetServerTimeNow() < hu then
+		Fx.Sound("deny")
+		return "held"
+	end
 	if ab == "grapple" then
 		return Grapple.Activate(nil)
 	elseif ab == "superdash" or ab == "dash" then

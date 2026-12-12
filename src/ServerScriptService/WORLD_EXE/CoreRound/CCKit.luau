@@ -811,12 +811,17 @@ local function stunGun(a, g, payload)
 	local endPos = origin + dir * (if best then bestD elseif wd then wd else far.Magnitude)
 	local applied = false
 	if best then
-		applied = CC.Disrupt(best, S.DisruptSeconds, S.DamageImmuneSeconds, true, a, "stun_gun")
+		local null = S.Nullifier >= 0.5
+		applied = CC.Disrupt(best, if null then S.NullifySeconds else S.DisruptSeconds, S.DamageImmuneSeconds, true, a, "stun_gun")
+		if applied and null and S.HoldSeconds > 0 then
+			CC.Hold(best, S.HoldSeconds, a, "stun_gun")
+		end
 		if a.player then
 			ctx.fireTo(a.player, "cc_hit", { target = best.model, dmg = 0, stun = true, applied = applied })
 		end
 	end
-	ctx.fireAll("cc_fx", { kind = "stun_beam", model = a.model, from = chestOf(a), to = endPos, hit = best ~= nil, target = best and best.model })
+	ctx.fireAll("cc_fx", { kind = "stun_beam", model = a.model, from = chestOf(a), to = endPos, hit = best ~= nil, target = best and best.model,
+		applied = applied, glitch = if applied then (if S.Nullifier >= 0.5 then S.NullifySeconds else S.DisruptSeconds) else 0 })
 	ctx.log({ kind = "stun_gun", player = a.name, target = best and best.name, applied = applied })
 	K.Publish(a)
 end

@@ -48,6 +48,8 @@ CombatFx.Hooks = {
 	-- gadgets
 	stun_beam = "{ model: Model?, from: Vector3, to: Vector3, width: number, hit: boolean, burst: boolean (draw the hit burst), own }",
 	disrupted = "{ seconds: number }   -- the local player was disrupted",
+	stun_darts = "{ model, from, to, anchor: () -> Vector3?, hit, target: Model?, glitch: number (s, 0 = resisted), applied, hitMe, own }  -- Nullifier",
+	held = "{ seconds: number }   -- the local player is held in place (Nullifier)",
 	tracking_pulse = "{ pos: Vector3, radius: number }",
 	scanned = "{ }   -- the local player was revealed to an enemy team",
 	mine_trigger = "{ pos: Vector3 }",
