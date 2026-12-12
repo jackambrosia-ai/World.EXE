@@ -66,6 +66,7 @@ local bufferUntil = 0
 local lastJumpReq = 0
 local prevH: Vector3? = nil
 local lastOwner: string? = nil
+local relKeep = false -- grapple release momentum (owner 2026-12-12): set at release, cleared on landing / new owner
 local sprinting = false
 local tryVault: (source: string) -> boolean = function(_s)
 	return false
@@ -383,6 +384,7 @@ function Locomotion.Start(deps: { vault: (string) -> boolean, slideActive: () ->
 			tainted = true
 			taintT = os.clock()
 		elseif wasOwner == "grapple" and owner == nil then
+			relKeep = CoreConfig.Tune("Grapple", "ReleaseKeep") >= 0.5
 			-- grapple fix (owner bug report 2026-12-11, "gravity hits harder after using a grapple"): once the cable
 			-- lets go, the fall is an ordinary one, with the same jump gravity as before the grapple (the cable's own
 			-- partial gravity only applies while attached). Before this the exit fell at full Workspace gravity
@@ -408,15 +410,57 @@ function Locomotion.Start(deps: { vault: (string) -> boolean, slideActive: () ->
 		S.model = if Locomotion.V3() then 3 else 1
 		local lowWant = if Low.Active() or (not Locomotion.V3() and (slideActive() or crouchHeld)) then 1 else 0
 		S.low += (lowWant - S.low) * math.min(1, dt * 12)
-		if CoreConfig.Tune("Found", "AirControl") < 0.5 or owner ~= nil or wasOwner ~= nil or not air or prevH == nil then
+		-- (the release frame itself can still be in the cable's Physics state; near a surface FloorMaterial can read solid
+		-- while still falling, so the carried momentum is only dropped on a real landing / another owner / death)
+		if relKeep and (owner ~= nil or hum.Health <= 0 or (not inAir and st ~= Enum.HumanoidStateType.Physics)) then
+			relKeep = false
+		end
+		local airK = air or (relKeep and inAir)
+		if CoreConfig.Tune("Found", "AirControl") < 0.5 or owner ~= nil or wasOwner ~= nil or not airK or prevH == nil then
 			prevH = h
 			return
 		end
 		local p = prevH :: Vector3
 		local dv = h - p
 		local maxDv = Locomotion.Prof("AirAccel") * dt
-		if dv.Magnitude > maxDv + 1e-3 then
-			local nh = p + dv.Unit * maxDv
+		local keepNh: Vector3? = nil
+		if relKeep then
+			-- grapple release momentum: from last step's velocity, no input keeps it (no braking); input steers toward the
+			-- held direction at AirAccel without lowering the speed below the carried one; air drag above the run speed
+			local sp = p.Magnitude
+			local md = Vector3.new(hum.MoveDirection.X, 0, hum.MoveDirection.Z)
+			local nh = p
+			if md.Magnitude >= 0.1 then
+				local u = md.Unit
+				if sp > 1 and u:Dot(p / sp) >= 0 then
+					-- forward / sideways input TURNS the carried velocity toward the held direction (same sideways
+					-- acceleration as AirAccel, speed kept); a carried speed below the walk speed still accelerates
+					local cur = p / sp
+					local ang = math.acos(math.clamp(cur:Dot(u), -1, 1))
+					local turn = math.min(ang, maxDv / sp)
+					local dir = cur
+					if ang > 1e-4 then
+						local side = (u - cur * cur:Dot(u)).Unit
+						dir = cur * math.cos(turn) + side * math.sin(turn)
+					end
+					nh = dir * math.max(sp, math.min(hum.WalkSpeed, sp + maxDv))
+				else
+					-- backward input (or starting from rest): ordinary air control toward the held direction (brakes)
+					local want = u * math.max(sp, hum.WalkSpeed)
+					local d = want - p
+					nh = if d.Magnitude > maxDv then p + d.Unit * maxDv else want
+				end
+			end
+			local run = CoreConfig.Tune("Move", "RunSpeed")
+			local ns = nh.Magnitude
+			if ns > run then
+				ns = math.max(run, ns - CoreConfig.Tune("Move", "AirCarryDecay") * dt)
+				nh = nh.Unit * ns
+			end
+			keepNh = nh
+		end
+		if keepNh or dv.Magnitude > maxDv + 1e-3 then
+			local nh = keepNh or (p + dv.Unit * maxDv)
 			-- never push back into a wall the step just ran into
 			if nh.Magnitude > 0.5 then
 				params.FilterDescendantsInstances = { player.Character :: Instance }

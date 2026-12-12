@@ -231,10 +231,11 @@ local function detach(why: string, carry: boolean)
 	if hrp and carry then
 		local v = hrp.AssemblyLinearVelocity
 		local orig = v
-		if v.Magnitude > tune("MaxSpeed") then
+		local keep = tune("ReleaseKeep") >= 0.5 -- owner 2026-12-12: the pull's velocity is carried intact
+		if not keep and v.Magnitude > tune("MaxSpeed") then
 			v = v.Unit * tune("MaxSpeed")
 		end
-		local up = math.min(v.Y, tune("ReleaseUpCap"))
+		local up = if keep then v.Y else math.min(v.Y, tune("ReleaseUpCap"))
 		if why == "jump" then
 			up = math.max(up, tune("JumpOffUp"))
 		elseif why ~= "rejected" and why ~= "ceiling" and why ~= "landed" and why ~= "through" and not a.ground then

@@ -404,7 +404,12 @@ CoreConfig.Tuning = {
 		HoldDistance = 2.8, -- reel-in stops at this distance from the anchor
 		StuckSeconds = 0.5, -- attached and not moving (blocked by geometry) this long -> automatic detach
 		-- release
-		ReleaseUpCap = 70, -- release vertical speed cap
+		ReleaseUpCap = 70, -- release vertical speed cap (not applied while ReleaseKeep = 1)
+		-- owner 2026-12-12: "the momentum of the pull of the grapple should be carried upon release". 1 = the velocity at
+		-- the moment of release is kept intact (no MaxSpeed / ReleaseUpCap clamp at release) and, until the next landing,
+		-- only base gravity, air drag (Move.AirCarryDecay above the run speed) and class air control (AirAccel, steering
+		-- only: no input does not brake) act on it. 0 = the previous behaviour (clamped; no input brakes at AirAccel).
+		ReleaseKeep = 1,
 		AssistDistance = 9, -- detaching this close to a top surface / ledge lip ...
 		AssistUp = 14, -- ... raises upward speed to at least this (small landing assist, not a launch)
 		JumpOffUp = 18, -- jump while attached: detach + this upward speed (a deliberate hop)
