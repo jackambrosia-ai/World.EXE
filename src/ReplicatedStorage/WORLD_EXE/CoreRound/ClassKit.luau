@@ -296,8 +296,8 @@ K.RemoteDet = {
 -- horizontal speed kept, was 0.6 / cap 40). Old behaviour: Stock 1, MaxPlaced 1, KeepHorizontal 0.6, MaxHorizontal 40,
 -- ArmSeconds 0.4, DropAhead 0.
 K.JumpPad = {
-	Stock = 2, Regen = 18, MaxPlaced = 2, UseDelay = 0.5,
-	Cooldown = 18, PlaceRange = 12, ArmSeconds = 0.1, Lifetime = 30, Hp = 150, -- ArmSeconds 0.1: launches as it lands (clip)
+	Stock = 1, Regen = 18, MaxPlaced = 2, UseDelay = 0.5,
+	Cooldown = 18, PlaceRange = 12, ArmSeconds = 0.25, Lifetime = 30, Hp = 150, -- ArmSeconds 0.1: launches as it lands (clip)
 	DropAhead = 1, -- aimed at nothing in range (running, looking ahead): the pad lands on the ground PlaceRange ahead (0 = at the feet)
 	-- LaunchUp 39 (owner 2026-12-12: "should feel the same" as the clip). Measured in the clip (two bounces, 0.1 s frame
 	-- steps): the pad is dropped at the feet and launches about 0.1 s later, 1.25 s in the air, apex about 4.5-5 m (over a
@@ -308,7 +308,11 @@ K.JumpPad = {
 	-- Medium jump gravity), until the landing; with LaunchUp 54 that is the bounce in the clip: about 17 studs (4.8 m) up
 	-- and about 1.25 s in the air. Base-gravity version (same height, 1.68 s): FlightGravity 0, LaunchUp 39.
 	FlightGravity = 86,
-	LaunchUp = 54, KeepHorizontal = 1.0, MaxHorizontal = 60, Radius = 3.4, ReuseDelay = 0.9,
+	-- CORRECTION (owner 2026-12-12 "not accurate to THE FINALS", "only one charge"): the bounce measured before was not
+	-- the pad. The real pad bounce in the clip (36.0-37.5 s): placed, launch about 0.3 s later, about 0.9 s of rise to
+	-- roughly 10 m (lands on the high platform). FlightGravity 86 + LaunchUp 80 = about 37 studs (10.7 m), 0.93 s rise.
+	-- HUD in the clip shows 1 charge. Previous value: LaunchUp 54 (4.9 m).
+	LaunchUp = 80, KeepHorizontal = 1.0, MaxHorizontal = 60, Radius = 3.4, ReuseDelay = 0.9,
 	LaunchWindow = 2.5, -- s: the server speed monitor accepts the launch speeds this long
 	Equip = 1, -- owner 2026-12-12: E / F takes it out, left click throws it (0 = old instant use on the key)
 }
