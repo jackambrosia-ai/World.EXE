@@ -18,6 +18,7 @@ local RunService = game:GetService("RunService")
 
 local CoreRound = ReplicatedStorage:WaitForChild("WORLD_EXE"):WaitForChild("CoreRound")
 local Data = require(CoreRound:WaitForChild("WeaponModelData"))
+local CoreConfig = require(CoreRound:WaitForChild("CoreConfig"))
 local Equipment = require(CoreRound:WaitForChild("Equipment"))
 local MoveEvents = require(script.Parent:WaitForChild("MoveEvents"))
 local Cfg = require(script.Parent:WaitForChild("FPAnimConfig"))
@@ -68,6 +69,8 @@ local rate = 18
 local shotSide, shotN = 1, 0
 local swayT, swayW = 0, 0
 local wSprint, wSlide, wCrouch, wTrig, airY, lean = 0, 0, 0, 1, 0, 0
+local adsBank = 0 -- ADS movement tilt, degrees (smoothed)
+local TILT_MUL = { smg = "MulSmg", ar = "MulAr", lmg = "MulLmg", rpg = "MulRpg" }
 local bobT, idleT = 0, 0
 local lagX, lagY = 0, 0
 local lastLook: Vector3? = nil
@@ -316,6 +319,7 @@ function V.Reset(equip: boolean?)
 	if equip then
 		Anim.Reset()
 		wSprint, wSlide, wCrouch, airY, lean, lagX, lagY, swayW = 0, 0, 0, 0, 0, 0, 0, 0
+		adsBank = 0
 		lastLook = nil
 		needEquip = true
 	end
@@ -537,6 +541,36 @@ function V.Start(deps)
 		end
 		local side = if md.Magnitude > 0.1 then camCF.RightVector:Dot(md) else 0
 		lean = approach(lean, side * (if st.grounded then 1 else 0.4), 7, dt)
+		-- ADS movement tilt target (owner 2026-12-12): strafe from the input direction; slide from the real horizontal
+		-- travel direction relative to the camera (held while keys are released). Forward slides bank one fixed way; the
+		-- lateral part only takes over once the slide is clearly sideways, so a forward slide never flips. Positive =
+		-- top of the gun to the left.
+		local tiltT, tiltMax, tiltRate = 0, 15, 9
+		if CoreConfig.Tune("AdsTilt", "Enabled") >= 0.5 then
+			local T = function(k) return CoreConfig.Tune("AdsTilt", k) end
+			tiltMax, tiltRate = T("MaxDeg"), math.max(0.5, T("Response"))
+			local strafeB = -side * T("StrafeDeg") * (if st.grounded then 1 else T("AirScale"))
+			local slideB = 0
+			local rp = hum.RootPart
+			local hv = if rp then rp.AssemblyLinearVelocity * Vector3.new(1, 0, 1) else Vector3.zero
+			local fl = camCF.LookVector * Vector3.new(1, 0, 1)
+			if hv.Magnitude > 3 and fl.Magnitude > 0.05 then
+				local u, f = hv.Unit, fl.Unit
+				local r = Vector3.new(-f.Z, 0, f.X) -- camera right, flat
+				local lat = u:Dot(r)
+				local wl = math.clamp((math.abs(lat) - 0.25) / 0.35, 0, 1)
+				wl = wl * wl * (3 - 2 * wl)
+				local fwdB = T("SlideForwardDeg") * (if T("ForwardLeft") >= 0.5 then 1 else -1)
+				slideB = fwdB * (1 - wl) - math.sign(lat) * T("SlideSideDeg") * math.abs(lat) * wl
+			end
+			tiltT = strafeB * (1 - wSlide) + slideB * wSlide
+			tiltT = math.clamp(tiltT, -tiltMax, tiltMax)
+		end
+		adsBank = approach(adsBank, tiltT, tiltRate, dt)
+		local function tiltMul(id: string): number
+			local mk = TILT_MUL[id]
+			return if mk then CoreConfig.Tune("AdsTilt", mk) else 1
+		end
 
 		-- look sway: the weapon trails the view, heavier weapons more, and banks into the turn
 		local look = camCF.LookVector
@@ -638,6 +672,12 @@ function V.Start(deps)
 			* CFrame.new(pivotLocal)
 			* CFrame.Angles(math.rad(s.p), 0, math.rad(s.r))
 			* CFrame.new(-pivotLocal)
+		-- ADS movement tilt: rolled about the camera's view axis (the aimed sight / optic lies on it, so the sight picture
+		-- stays on the aim point; partial ADS fades it in). Weapon + arms only; the camera does not roll.
+		local bankK = adsBank * tiltMul(def.id) * e * motion
+		if bankK ~= 0 then
+			gripLocal = CFrame.Angles(0, 0, math.rad(bankK)) * gripLocal
+		end
 		local grip = camCF * gripLocal
 
 		setShown(true)
@@ -685,6 +725,8 @@ function V.Start(deps)
 		if V.Tune.arms ~= 0 then
 			local glInv = gripLocal:Inverse()
 			local rpgAim = if propId == "rpg" then ease(d.adsW()) else 0
+			-- ADS movement tilt for the aimed RPG (its tube is placed from the camera, not the gun grip)
+			local rpgRoll = CFrame.Angles(0, 0, math.rad(adsBank * tiltMul("rpg") * rpgAim * motion))
 			local function socket(name: string): CFrame
 				-- Stage C: a real model may override a hand socket's anchor offset (WeaponModelDataC hands)
 				local spec = cfg[name]
@@ -704,7 +746,7 @@ function V.Start(deps)
 				end
 				local cs = Cfg.CamSockets[name] or Cfg.CamSockets.low
 				if name == "tube" and rpgAim > 0 then
-					cs = cs + Rig.RpgAimShift * rpgAim -- aimed RPG: the support hand stays under the raised tube
+					cs = rpgRoll * (cs + Rig.RpgAimShift * rpgAim) -- aimed RPG: the support hand stays under the raised tube
 				end
 				local q = glInv * cs
 				local p = q.Position
@@ -740,7 +782,7 @@ function V.Start(deps)
 			local _, handR = Rig.Hand("R", cfg.gripR, poseR, grip, L)
 			Rig.Arm("R", camCF * cfg.shoulderR, handR.Position, camCF:VectorToWorldSpace(Cfg.PoleR))
 			Rig.Arm("L", camCF * cfg.shoulderL, handL.Position, camCF:VectorToWorldSpace(Cfg.PoleL))
-			propTip = Rig.Prop(propId, handL, propLoaded, camCF, if propId == "rpg" then ease(d.adsW()) else 0)
+			propTip = Rig.Prop(propId, handL, propLoaded, if rpgAim > 0 then camCF * rpgRoll else camCF, if propId == "rpg" then ease(d.adsW()) else 0)
 			local st2 = Anim.State()
 			FPHand.SetExternal(if st2.clip == "a_grapple" then handL * CFrame.new(0, -0.08, -0.22) else nil)
 			Rig.SetShown(true)
@@ -812,7 +854,7 @@ function V.State()
 		sprint = wSprint, slide = wSlide, crouch = wCrouch, arms = Rig.Count() > 0, rigParts = Rig.Count(),
 		loco = loco, aim = if d and d.adsW() > 0.5 then "ads" else "hip", action = an.action, clip = an.clip, clipT = an.t,
 		reload = an.reload, reloadT = an.reloadT, fading = an.fading, lastEnd = an.lastEnd, stow = Anim.Stow(),
-		preset = V.PresetName, lens = V.Lens, prop = propTip ~= nil,
+		preset = V.PresetName, lens = V.Lens, prop = propTip ~= nil, bank = adsBank,
 	}
 end
 

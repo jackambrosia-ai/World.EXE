@@ -32,6 +32,23 @@ function CoreConfig.ClassCombat(): boolean
 end
 
 CoreConfig.Tuning = {
+	-- ADS movement tilt (owner 2026-12-12, RIVALS-inspired): while aiming, the weapon and arms bank into strafes and
+	-- slides, rolled about the camera's view axis so the sight stays on the aim point. Presentation only (no camera roll,
+	-- shot, recoil or movement change). Live: CoreTune_AdsTilt_<key> / Tuning Lab Shared tab. Enabled 0 = old look.
+	AdsTilt = {
+		Enabled = 1,
+		StrafeDeg = 7.5, -- full sideways input while aiming (owner range 6-9)
+		SlideForwardDeg = 10, -- straight forward / back slide (owner range 8-12)
+		SlideSideDeg = 13, -- sideways slide, toward the travel side (owner range 10-15)
+		ForwardLeft = 1, -- forward-slide bank direction: 1 = top of the gun to the left, 0 = to the right
+		MaxDeg = 15, -- cap on the total
+		Response = 9, -- how fast the tilt follows (1/s; lower = more inertia)
+		AirScale = 0.4, -- strafe tilt in the air
+		MulSmg = 1, -- per-weapon multipliers (PMX, HK416, M249, RPG)
+		MulAr = 1,
+		MulLmg = 0.85,
+		MulRpg = 0.7,
+	},
 	Move = {
 		RunSpeed = 36, -- baseline Humanoid.WalkSpeed (studs/s). Step 1D: PROVISIONAL 36 (owner: running felt slow;
 		-- 34 / 36 / 38 compared via CoreTune_Move_RunSpeed; was 30). Not an approved default.

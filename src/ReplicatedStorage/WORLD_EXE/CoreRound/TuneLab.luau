@@ -58,6 +58,7 @@ TuneLab.Tabs = {
 		{ title = "Speed carry + camera", kind = "core", group = "Move" },
 	} },
 	{ name = "Shared", sections = {
+		{ title = "ADS movement tilt", kind = "core", group = "AdsTilt" },
 		{ title = "Health regen", kind = "kit", path = { "Regen" } },
 		{ title = "Explosions", kind = "kit", path = { "Explosion" } },
 		{ title = "Breakables", kind = "kit", path = { "Breakable" } },
