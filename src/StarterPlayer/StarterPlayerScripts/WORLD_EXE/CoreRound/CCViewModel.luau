@@ -41,6 +41,16 @@ function VM.Present(kind: string, id: string): boolean
 	end
 	return false
 end
+-- Combat Dev (equipped gadgets): pass-through to the finished view (presentation only)
+function VM.Spend()
+	Real.Spend()
+end
+function VM.Seek(t: number)
+	Real.Seek(t)
+end
+function VM.Held(): (string?, number?)
+	return Real.Held()
+end
 -- first-person cosmetics: { gloves = id?, sleeve = id?, arm = id? } or nil for the class default (presentation only)
 function VM.Cosmetics(loadout)
 	Real.SetCosmetics(loadout)

@@ -247,9 +247,11 @@ K.StunGun = {
 	ReDisruptImmune = 5.0,
 }
 
--- Remote Detonators (Light): up to 2 placed charges, stick to surfaces, arm, detonate together on command.
+-- Remote Detonators (Light): up to 3 charges (owner 2026-12-11: was 2), THROWN while equipped (left click), stick
+-- where they land, arm, detonate together on right click. Throw numbers are first-pass (owner play-test).
 K.RemoteDet = {
-	Stock = 2, Regen = 22, MaxPlaced = 2, PlaceRange = 12, ArmSeconds = 0.6,
+	Stock = 3, Regen = 22, MaxPlaced = 3, PlaceRange = 12, ArmSeconds = 0.6,
+	ThrowSpeed = 65, ThrowUp = 8, Gravity = 100, MaxFlight = 3,
 	Radius = 13, Damage = 115, MinDamageFrac = 0.15, SelfScale = 0.5, Hp = 30, Lifetime = 90,
 	HoldToDetonate = 0.35,
 }

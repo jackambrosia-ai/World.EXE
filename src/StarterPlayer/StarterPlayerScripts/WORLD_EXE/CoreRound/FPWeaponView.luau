@@ -18,6 +18,7 @@ local RunService = game:GetService("RunService")
 
 local CoreRound = ReplicatedStorage:WaitForChild("WORLD_EXE"):WaitForChild("CoreRound")
 local Data = require(CoreRound:WaitForChild("WeaponModelData"))
+local Equipment = require(CoreRound:WaitForChild("Equipment"))
 local MoveEvents = require(script.Parent:WaitForChild("MoveEvents"))
 local Cfg = require(script.Parent:WaitForChild("FPAnimConfig"))
 local Anim = require(script.Parent:WaitForChild("FPAnimator"))
@@ -34,7 +35,9 @@ V.Pose = Cfg.Weapons -- old name (test hooks)
 
 V.PresetName = Cfg.DefaultPreset
 V.Lens = Cfg.Presets[Cfg.DefaultPreset].lens -- width / height factor of the first-person copy (1 = true size)
-V.DotSize = 0.009 -- studs (about 0.4 deg at the ADS eye distance)
+V.DotSize = 0.009 -- studs (about 0.4 deg at the ADS eye distance); the first-person dot uses V.DotDeg instead
+V.DotDeg = 0.8 -- first-person dot angular size (deg): constant on screen whatever the per-gun eye distance
+V.DotRim = 2.0 -- dark outline diameter / dot diameter (readability on bright backgrounds)
 V.DebugEye = nil :: CFrame?
 V.DebugReload = nil :: number?
 V.Motion = 1 -- extra multiplier on procedural motion (bob, sway, landing); Reduced Effects uses 0.35 on top
@@ -42,12 +45,18 @@ local lensBuilt = 0
 local function lens(v: Vector3): Vector3
 	return Vector3.new(v.X * V.Lens, v.Y * V.Lens, v.Z)
 end
+local NO_TUNE = {}
+V.AdsTune = {} -- test hook: per-model ADS overrides { eye, dotEye } keyed by data.id
 local KICK_SCALE = 0.42 -- the proxy's part scale: keeps the recoil.model numbers at the play-tested screen size
 
 local SOUND = { mag_out = { "empty", 0.7 }, mag_in = { "reload", 0.85 }, charge = { "reload", 1.35 }, equip = { "catch", 1.2 }, throw = { "throw", 1 }, place = { "place", 1 }, beep = { "beep", 1 } }
 
 local model, body, current
+-- Weapon Stage C: resolved equipment (Equipment.Resolve) and the fitted sight, rebuilt when the preference changes
+local res, sightKey, reticle = nil, nil, nil
+local sightAimW: Vector3?, reticleW: Vector3?, eyeRelief: number? = nil, nil, nil
 local joints = {} -- name -> { j = joint, c0 = base C0 }
+local rearIron = {} -- Stage C rear iron sight parts (ghosted while aiming, per-model AdsTune rearFade)
 local shown = false
 local rigFor, camFor = nil, nil
 local wasFirstPerson = false
@@ -78,9 +87,13 @@ local function build(id: string): boolean
 	end
 	current = id
 	joints = {}
-	local data = Data.ByWeapon[id]
+	rearIron = {}
 	local folder = ReplicatedStorage:FindFirstChild("WeaponModels")
-	local src = data and folder and folder:FindFirstChild(data.id:sub(1, 1):upper() .. data.id:sub(2))
+	local prefs = Equipment.Prefs(player, id)
+	res = Equipment.Resolve(id, prefs, folder)
+	sightKey = Equipment.Key(prefs)
+	sightAimW, reticleW, eyeRelief, reticle = nil, nil, nil, nil
+	local src = res and folder:FindFirstChild(res.modelName)
 	if not src then
 		return false
 	end
@@ -101,16 +114,37 @@ local function build(id: string): boolean
 			p.CanTouch = false
 			p.CastShadow = false
 		elseif p:IsA("JointInstance") then
-			-- every part keeps the weapon frame (no rotation), so the joint offsets are pure translations
-			p.C0 = CFrame.new(lens(p.C0.Position))
-			p.C1 = CFrame.new(lens(p.C1.Position))
-			joints[p.Name] = { j = p, c0 = p.C0 }
+			-- v2 models keep the weapon frame (no rotation); Stage C models are turned 180 deg about Y, so the joint keeps
+			-- its rotation (identity for v2) and only the offset is lensed
+			p.C0 = p.C0.Rotation + lens(p.C0.Position)
+			p.C1 = p.C1.Rotation + lens(p.C1.Position)
+			if p:IsA("Motor6D") or not (p.Part1 and p.Part1:GetAttribute("JointGroup")) then
+				joints[p.Name] = { j = p, c0 = p.C0, followers = {} }
+			end
 		elseif p:IsA("Attachment") then
 			p.Position = lens(p.Position)
 		end
 	end
-	body.PivotOffset = CFrame.new(lens(body.PivotOffset.Position))
+	-- Stage C: parts welded to a moving part's leader move and hide with it. Rear-sight parts ghost while aiming:
+	-- "_IronRear_" parts, plus any part a model's ADS settings name in fadeParts (2026-12-11: the M249 rear sight is part
+	-- of its top-cover mesh, so that whole mesh is the part that fades)
+	local fadeNames = {}
+	local tn0 = res.data and res.sight.kind ~= "optic" and (V.AdsTune[res.data.id] or res.data.ads)
+	for _, n in (tn0 and tn0.fadeParts) or {} do
+		fadeNames[n] = true
+	end
+	for _, p in model:GetDescendants() do
+		local g = p:IsA("BasePart") and p:GetAttribute("JointGroup")
+		if g and joints[g] and joints[g].j.Part1 ~= p then
+			table.insert(joints[g].followers, p)
+		end
+		if p:IsA("BasePart") and (string.find(p.Name, "_IronRear_", 1, true) or fadeNames[p.Name]) then
+			table.insert(rearIron, p)
+		end
+	end
+	body.PivotOffset = body.PivotOffset.Rotation + lens(body.PivotOffset.Position)
 	body.Anchored = true
+	V.FitSight(prefs)
 	return true
 end
 
@@ -128,6 +162,122 @@ local function setShown(on: boolean)
 	end
 end
 
+-- Weapon Stage C sight fitting (presentation only; the server never sees these parts).
+-- Optic: iron parts hidden, sight parts (native placeholder) placed so SightBase = the model's SightMount; the ADS aim
+-- point becomes SightMount + SightAim and the eye distance the sight's EyeRelief. Weapon frame -> body-local is
+-- PivotOffset * lens(p): the pivot frame IS the weapon frame (pivot = GripR). Stage C fix 2026-12-11: the Stage C
+-- bodies are turned 180 deg, so PivotOffset carries a rotation; the old Position-only mapping mirrored the optic back
+-- toward the eye (lens 0.21 studs away instead of EyeRelief). No-op for the unrotated v2 models.
+local function wToBody(p: Vector3): CFrame
+	return body.PivotOffset * CFrame.new(lens(p))
+end
+function V.FitSight(prefs)
+	if not (res and model) then
+		return
+	end
+	local sight = res.sight
+	if sight.kind ~= "optic" then
+		return
+	end
+	local hide = {}
+	for _, n in res.iron or {} do
+		hide[n] = true
+	end
+	for _, p in model:GetDescendants() do
+		if p:IsA("BasePart") and (hide[p.Name] or p:GetAttribute("HideWithOptic")) then
+			p.Transparency = 1
+		end
+	end
+	-- per-model optic riser (weapon studs, AdsTune / data.ads riser): lifts the optic so the gun's own iron sight,
+	-- which is part of a body mesh and cannot be hidden on its own, sits under the window instead of inside it
+	local tn = V.AdsTune[res.data.id] or res.data.ads or NO_TUNE
+	local riser = tn.riser or 0
+	local mount = res.mount + Vector3.new(0, riser, 0)
+	if riser > 0 then
+		local body0 = sight.parts[1]
+		local rp = Instance.new("Part")
+		rp.Name = "SightRiser"
+		rp.Size = lens(Vector3.new(body0[2].X * 0.5, riser, body0[2].Z * 0.6))
+		rp.Color, rp.Material = body0[4], Enum.Material.SmoothPlastic
+		rp.CanCollide, rp.CanQuery, rp.CanTouch, rp.CastShadow, rp.Anchored = false, false, false, false, false
+		local at = res.mount + Vector3.new(0, riser * 0.5, body0[3].Z)
+		rp.CFrame = body.CFrame * wToBody(at)
+		local w = Instance.new("Weld")
+		w.Part0, w.Part1, w.C0 = body, rp, wToBody(at)
+		w.Parent = rp
+		rp.Parent = model
+	end
+	for _, spec in sight.parts do
+		local p = Instance.new("Part")
+		p.Name = spec[1]
+		p.Size = lens(spec[2])
+		p.Color, p.Material, p.Transparency = spec[4], Enum.Material[spec[5]], spec[6]
+		p.CanCollide, p.CanQuery, p.CanTouch, p.CastShadow, p.Anchored = false, false, false, false, false
+		p.CFrame = body.CFrame * wToBody(mount + spec[3])
+		local w = Instance.new("Weld")
+		w.Part0, w.Part1, w.C0 = body, p, wToBody(mount + spec[3])
+		w.Parent = p
+		p.Parent = model
+	end
+	sightAimW, reticleW, eyeRelief = mount + sight.SightAim, mount + sight.ReticleAnchor, sight.EyeRelief
+	local dot = Instance.new("Part")
+	dot.Name = "Reticle"
+	dot.Shape = Enum.PartType.Ball
+	dot.Size = Vector3.one * V.DotSize
+	dot.Material = Enum.Material.Neon
+	dot.Color = Equipment.Reticle.colours[prefs.colour] or Equipment.Reticle.colours.red
+	-- 2026-12-11 review (readability on bright and dark): the core is near-opaque neon (glows on dark), and a thin dark
+	-- rim sits just behind it so it still reads against bright sky / walls. The core keeps its V.DotDeg size meaning.
+	dot.Transparency = 1 - math.clamp(0.8 * (Equipment.Reticle.brightness[prefs.bright] or 1), 0, 1)
+	dot.CanCollide, dot.CanQuery, dot.CanTouch, dot.CastShadow, dot.Anchored = false, false, false, false, true
+	dot.Parent = model
+	local rim = Instance.new("Part")
+	rim.Name = "ReticleRim"
+	rim.Shape = Enum.PartType.Ball
+	rim.Size = Vector3.one * V.DotSize
+	rim.Material = Enum.Material.SmoothPlastic
+	rim.Color = Color3.fromRGB(12, 12, 14)
+	rim.CanCollide, rim.CanQuery, rim.CanTouch, rim.CastShadow, rim.Anchored = false, false, false, false, true
+	rim.Transparency = 1
+	rim.Parent = model
+	reticle = { part = dot, rim = rim, alpha = dot.Transparency, rimAlpha = 0.15, window = sight.window }
+end
+-- The dot behaves like a red dot focused at infinity: it is drawn where the CAMERA CENTRE RAY crosses the lens plane,
+-- and only while that point is inside the lens window. So when it is visible it is on the shot line (0 deg) through
+-- movement, visual recoil and ADS blending; the window edge (not the dot) moves with the weapon. V.ReticleStat records
+-- the last check for the test hook.
+V.ReticleStat = nil
+function V.PlaceReticle(camCF: CFrame)
+	if not (reticle and reticleW and body) then
+		return
+	end
+	local anchor = body.CFrame * wToBody(reticleW)
+	local n = anchor.LookVector -- weapon -Z
+	local o, dir = camCF.Position, camCF.LookVector
+	local den = dir:Dot(n)
+	local shown = false
+	local off = math.huge
+	if math.abs(den) > 1e-4 then
+		local t = (anchor.Position - o):Dot(n) / den
+		if t > 0 then
+			local hit = o + dir * t
+			off = (hit - anchor.Position).Magnitude
+			if off <= reticle.window * V.Lens then
+				local core = t * math.rad(V.DotDeg)
+				local rimD = core * V.DotRim
+				reticle.part.Size = Vector3.one * core
+				reticle.part.CFrame = CFrame.new(hit - dir * (0.002 + core * 0.5))
+				reticle.rim.Size = Vector3.one * rimD
+				reticle.rim.CFrame = CFrame.new(hit + dir * (rimD * 0.5)) -- whole rim behind the core: never covers it
+				shown = true
+			end
+		end
+	end
+	reticle.part.Transparency = if shown then reticle.alpha else 1
+	reticle.rim.Transparency = if shown then reticle.rimAlpha else 1
+	V.ReticleStat = { shown = shown, offCentre = off, lensWindow = reticle.window * V.Lens }
+end
+
 function V.Hide()
 	setShown(false)
 end
@@ -143,7 +293,11 @@ function V.Shot(def)
 	shotSide = -shotSide
 	local e = math.exp(1)
 	local ads = d.adsW() > 0.5
-	local k = (if ads then (m.adsScale or 0.8) else 1) * V.Tune.kick
+	-- Stage C sight review: per-model ADS scale for this VIEW-MODEL jolt only (camera recoil, spread and the shot are
+	-- untouched), so the front sight / optic does not climb over the target during sustained fire
+	local md = res and res.data
+	local tn = md and (V.AdsTune[md.id] or md.ads)
+	local k = (if ads then (m.adsScale or 0.8) * (tn and tn.adsKick or 1) else 1) * V.Tune.kick
 	s.vz += m.back * k * rate * e
 	s.vp += m.up * k * rate * e
 	s.vr += shotSide * (m.roll or 0) * k * V.Tune.roll * rate * e
@@ -199,6 +353,18 @@ function V.Present(kind: string, id: string): boolean
 	return Anim.Play(kind, name, nil, id)
 end
 
+-- Combat Dev (equipped gadgets): the held clip was used / jump it to a hold; Held() = current clip name and time
+function V.Spend()
+	Anim.Spend()
+end
+function V.Seek(t: number)
+	Anim.Seek(t)
+end
+function V.Held(): (string?, number?)
+	local st = Anim.State()
+	return st.clip, st.t
+end
+
 local function ease(a: number): number
 	return a * a * (3 - 2 * a)
 end
@@ -227,6 +393,13 @@ function V.Start(deps)
 	d = deps
 	Anim.Conditions.rampage = function()
 		return d.moveState and d.moveState() == "rampage"
+	end
+	-- Combat Dev (equipped gadgets): CCClient reports what is held; det_ready = a remote charge is in hand to throw
+	Anim.Conditions.equipped = function()
+		return d.equipped ~= nil and d.equipped() ~= nil
+	end
+	Anim.Conditions.det_ready = function()
+		return d.detReady ~= nil and d.detReady() == true
 	end
 	Anim.Conditions.grapple = function()
 		return FPHand.Holding ~= nil and FPHand.Holding()
@@ -287,7 +460,8 @@ function V.Start(deps)
 			Rig.Destroy()
 			V.Reset(true)
 		end
-		if current ~= def.id or not model or lensBuilt ~= V.Lens then
+		local pf = Equipment.Prefs(player, def.id)
+		if current ~= def.id or not model or lensBuilt ~= V.Lens or sightKey ~= Equipment.Key(pf) then
 			local sameWeapon = current == def.id and model ~= nil
 			setShown(false)
 			if not build(def.id) then
@@ -301,7 +475,7 @@ function V.Start(deps)
 			rigFor = c
 			V.Reset(true)
 		end
-		local data = Data.ByWeapon[def.id]
+		local data = (res and res.data) or Data.ByWeapon[def.id]
 		local cfg = Cfg.Weapons[def.id]
 		local preset = Cfg.Presets[V.PresetName]
 		Rig.Build((V.Cosmetics and V.Cosmetics.body) or data.class, V.Lens, V.Cosmetics)
@@ -388,6 +562,7 @@ function V.Start(deps)
 		table.clear(jr)
 		table.clear(jhide)
 		local propId = nil
+		local propLoaded = true -- Stage C: false from the clip's prop.fire time (warhead gone)
 		local shake = 0
 		Anim.Layers(function(clip, t, w, rec)
 			if clip.w then
@@ -413,6 +588,11 @@ function V.Start(deps)
 			end
 			if clip.prop and w > 0.5 and t >= clip.prop.from and t < clip.prop.to then
 				propId = if clip.prop.id == "$gadget" then rec.id else clip.prop.id
+				if clip.prop.fire == "spent" then
+					propLoaded = not rec.spent -- Combat Dev: an equipped RPG shows its warhead until it is fired
+				else
+					propLoaded = not (clip.prop.fire and t >= clip.prop.fire)
+				end
 			end
 			if clip.shake then
 				shake = math.max(shake, clip.shake * w)
@@ -420,8 +600,14 @@ function V.Start(deps)
 		end)
 
 		-- base pose: ADS puts AimSight on the view axis at the eye distance
-		local aim = lens(data.attachments.AimSight)
-		local adsGrip = Vector3.new(0, 0, -(cfg.adsEye or data.eyeBehindAimSight)) - aim
+		-- per-model ADS presentation (Stage C sight review 2026-12-11): data.ads from wc_31_hands.json, live override
+		-- V.AdsTune[id] (test hook). eye = irons (behind AimSight), dotEye = optic (behind SightAim), drop = irons only:
+		-- the view line is raised this far above AimSight (weapon studs) so the TOP of a solid front-sight block sits on
+		-- the aim point and the target above it stays clear. Visual only: the shot is the camera ray.
+		local tune = V.AdsTune[data.id] or data.ads or NO_TUNE
+		local aim = lens((sightAimW or data.attachments.AimSight) + Vector3.new(0, if sightAimW then 0 else (tune.drop or 0), 0))
+		local eyeD = if sightAimW then (tune.dotEye or eyeRelief) else (tune.eye or cfg.adsEye or data.eyeBehindAimSight)
+		local adsGrip = Vector3.new(0, 0, -eyeD) - aim
 		local hipW = 1 - e
 		local sp, sl, cr2 = cfg.sprint, cfg.slide, cfg.crouch
 		local hip = cfg.hip + preset.hip[def.id]
@@ -456,6 +642,7 @@ function V.Start(deps)
 
 		setShown(true)
 		model:PivotTo(grip)
+		V.PlaceReticle(camCF)
 
 		-- moving weapon parts (joint C0 offsets in the weapon frame, about the handoff pivots)
 		local trigPull = os.clock() - lastShotT < 0.09
@@ -483,13 +670,28 @@ function V.Start(deps)
 			if part then
 				part.LocalTransparencyModifier = if jhide[name] then 1 else 0
 			end
+			for _, f in jn.followers or {} do
+				f.LocalTransparencyModifier = if jhide[name] then 1 else 0
+			end
+		end
+		-- Stage C sight review: the solid rear peep block hid the target, so it ghosts as the gun comes up (the front
+		-- post tip stays the aiming point, on the same axis). rearFade 0..1 per model.
+		local rf = (V.AdsTune[data.id] or data.ads or NO_TUNE).rearFade or 0
+		for _, p in rearIron do
+			p.LocalTransparencyModifier = rf * e
 		end
 
 		-- hands
 		if V.Tune.arms ~= 0 then
 			local glInv = gripLocal:Inverse()
+			local rpgAim = if propId == "rpg" then ease(d.adsW()) else 0
 			local function socket(name: string): CFrame
+				-- Stage C: a real model may override a hand socket's anchor offset (WeaponModelDataC hands)
 				local spec = cfg[name]
+				local ov = data.hands and data.hands[name]
+				if ov and typeof(spec) == "table" then
+					spec = { at = ov.at, cf = spec.cf.Rotation + (spec.cf.Position + ov.pos), follow = spec.follow }
+				end
 				if typeof(spec) == "CFrame" then
 					return spec
 				elseif spec then
@@ -501,6 +703,9 @@ function V.Start(deps)
 					return cf
 				end
 				local cs = Cfg.CamSockets[name] or Cfg.CamSockets.low
+				if name == "tube" and rpgAim > 0 then
+					cs = cs + Rig.RpgAimShift * rpgAim -- aimed RPG: the support hand stays under the raised tube
+				end
 				local q = glInv * cs
 				local p = q.Position
 				return q.Rotation + Vector3.new(p.X / L, p.Y / L, p.Z)
@@ -535,7 +740,7 @@ function V.Start(deps)
 			local _, handR = Rig.Hand("R", cfg.gripR, poseR, grip, L)
 			Rig.Arm("R", camCF * cfg.shoulderR, handR.Position, camCF:VectorToWorldSpace(Cfg.PoleR))
 			Rig.Arm("L", camCF * cfg.shoulderL, handL.Position, camCF:VectorToWorldSpace(Cfg.PoleL))
-			propTip = Rig.Prop(propId, handL)
+			propTip = Rig.Prop(propId, handL, propLoaded, camCF, if propId == "rpg" then ease(d.adsW()) else 0)
 			local st2 = Anim.State()
 			FPHand.SetExternal(if st2.clip == "a_grapple" then handL * CFrame.new(0, -0.08, -0.22) else nil)
 			Rig.SetShown(true)

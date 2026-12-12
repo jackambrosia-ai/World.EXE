@@ -322,8 +322,9 @@ CoreConfig.Tuning = {
 	-- no calibrated footage was available on 2026-12-04, so Height / Airtime are ESTIMATES (see
 	-- docs/prototypes/MOVEMENT_V3.md); they are the two numbers to replace when a measurement arrives.
 	-- Workspace.Gravity is NOT changed: during an ordinary jump / fall the owning client applies a per-character upward
-	-- force so the character feels an effective gravity of 8 * Height / Airtime^2. Ability arcs (grapple exit, wall
-	-- jump, jump pad, knockback, vault exit, dash) keep full gravity until the next landing.
+	-- force so the character feels an effective gravity of 8 * Height / Airtime^2. OWNER RULE 2026-12-11:
+	-- this base gravity applies at ALL times. An ability keeps its own physics only while it owns the velocity; once it
+	-- lets go (grapple, jump pad, knockback, wall-run / wall-jump, vault, dash) the fall uses this jump gravity again.
 	Jump3 = {
 		Height = 4.1, -- apex above the standing position, studs (1.18 m). Medium
 		HeightLight = 4.1, -- no evidence of a class difference was found, so all three are equal
@@ -378,7 +379,8 @@ CoreConfig.Tuning = {
 	-- hook; it extends, attaches and reels you in automatically; WASD + camera steer / swing; tap Q again to detach
 	-- (momentum kept) or to cancel an extending shot. States: Idle -> Extending -> Attached -> Retracting.
 	Grapple = {
-		Range = 200, -- studs (~57 m), owner-selected
+		-- owner 2026-12-12 "Yes, 25 m" (THE FINALS wiki: 25 m max range) x 3.4896 studs/m; was 200 (~57 m). Dev switch Grapple_Range
+		Range = 87.2,
 		-- Cooldown matches a real THE FINALS match (official 12.00 notes, 2026-10-20: variable, depends on how long the
 		-- grapple was active, min 4 s, max 7.5 s, one charge; the exact curve is not published). Here: starts at DETACH,
 		-- 4 s + 3.5 s x (attached time / MaxSeconds). (The owner clip's 1-2 s re-throws were a practice / event arena.)
@@ -403,7 +405,37 @@ CoreConfig.Tuning = {
 		HoldDistance = 2.8, -- reel-in stops at this distance from the anchor
 		StuckSeconds = 0.5, -- attached and not moving (blocked by geometry) this long -> automatic detach
 		-- release
-		ReleaseUpCap = 70, -- release vertical speed cap
+		ReleaseUpCap = 70, -- release vertical speed cap (not applied while ReleaseKeep = 1)
+		-- owner 2026-12-12: "the momentum of the pull of the grapple should be carried upon release". 1 = the velocity at
+		-- the moment of release is kept intact (no MaxSpeed / ReleaseUpCap clamp at release) and, until the next landing,
+		-- only base gravity, air drag (Move.AirCarryDecay above the run speed) and class air control (AirAccel, steering
+		-- only: no input does not brake) act on it. 0 = the previous behaviour (clamped; no input brakes at AirAccel).
+		ReleaseKeep = 1,
+		-- owner 2026-12-12 (community guide: W flies you "directly to the point", S gives "a slight boost above" it, trading
+		-- forward momentum for upward): on a plain anchor (no ledge goal, not ground / underside / moving prop) the pull
+		-- aims the FEET at the anchor (1) instead of the waist (0); holding back (S) raises the aim point by up to BackLift
+		-- studs above that, so the same pull speed turns from forward into upward
+		-- owner 2026-12-12 follow-up ("pulls you a little too much upward"; owner clip 1cf0df0a 19.5 s: with no keys the eyes
+		-- end only slightly above the hook): the aim point is raised by this FRACTION of the root height (1 = feet, 0 = waist)
+		FeetToAnchor = 0.25,
+		BackLift = 8,
+		-- owner 2026-12-12 ("in the finals ... it carries on my momentum and I keep flying. Here it stops you at the point";
+		-- owner clip: full speed until the wall, no slowdown): 1 = on a plain anchor the reel keeps full speed until HoldDistance
+		-- and then goes slack (no braking), so a release near the point keeps the speed; 0 = previous easing to a stop
+		ArriveCarry = 1,
+		ReleaseFloorClass = 1, -- carried release speed (air drag, landing slide) falls to the class sprint speed (0 = old Move.RunSpeed 36)
+		ArriveUpCap = 14, -- ArriveCarry at a ledge: upward speed at the let-go is capped to this (a hop over the lip)
+		-- owner clip 19.5 s (no keys, wall): about 1.3 s hanging at the wall, then you drop. Detach this long after arriving
+		-- within HoldDistance + 0.5 of a plain anchor (0 = off: hang until MaxSeconds)
+		HangSeconds = 1.3,
+		-- owner 2026-12-12 (THE FINALS: grappling the ground ahead carries you slightly upward): on a GROUND anchor the pull
+		-- aims the feet (not the waist) at the anchor point, and if you are on the floor when it attaches you pop up at
+		-- this upward speed (studs/s; 0 = off). First value, not measured from the reference.
+		GroundPop = 16,
+		-- owner 2026-12-12 ("Yes, keep speed"): landing from a grapple release with no key held keeps the carried speed
+		-- and slides it down at this rate (studs/s per s) to the run speed, instead of stopping at once; 0 = previous
+		ReleaseGroundDecay = 8,
+		GroundLift = 2.5, -- ... and the feet aim this far ABOVE the ground anchor, so you stay just off the floor over it
 		AssistDistance = 9, -- detaching this close to a top surface / ledge lip ...
 		AssistUp = 14, -- ... raises upward speed to at least this (small landing assist, not a launch)
 		JumpOffUp = 18, -- jump while attached: detach + this upward speed (a deliberate hop)
@@ -413,6 +445,8 @@ CoreConfig.Tuning = {
 		AllowLooseParts = 1, -- owner 2026-12-02: unanchored props (e.g. a cube on a rope) can be grappled; the anchor follows
 		-- the part (never another character)
 		RimSearch = 14, -- how far past an underside anchor the overhang rim is searched for
+		LipSearch = 10, -- Combat Dev bug fix 2026-12-11: a wall anchor with a ledge lip up to this far above it pulls you
+		-- over the lip (was a fixed 5.5: anchors 5.5-10 under a roof edge hung on the wall until the time-out)
 		-- v2.2 arrival (measured ~9 studs past an over-the-rim goal with no input): braking + settle near the goal
 		GoalBrake = 220, -- final goal stage: reel speed <= sqrt(2 x this x distance left) (studs/s^2)
 		GoalSettleDistance = 10, -- within this of the goal, with NO steering input ...
