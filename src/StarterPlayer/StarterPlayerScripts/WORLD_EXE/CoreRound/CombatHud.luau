@@ -97,7 +97,7 @@ local function buildTile(parent, x: number, size: number, key: string)
 	local keyBg = frame({ Size = UDim2.fromOffset(20, 18), Position = UDim2.fromOffset(4, 4), BackgroundColor3 = COL.text, ZIndex = 3 }, f)
 	label({ Size = UDim2.fromScale(1, 1), TextSize = 12, TextColor3 = COL.bg, Text = key, Font = Enum.Font.GothamBlack, ZIndex = 4 }, keyBg)
 	local pips = {}
-	for i = 1, 2 do
+	for i = 1, 3 do -- 3: the Light detonators have three charges (owner 2026-12-12)
 		pips[i] = frame({ Size = UDim2.fromOffset(9, 9), Position = UDim2.new(1, -4 - i * 12, 0, 6), BackgroundColor3 = COL.ready, ZIndex = 3, Visible = false }, f)
 	end
 	local flash = frame({ Size = UDim2.fromScale(1, 1), BackgroundColor3 = Color3.new(1, 1, 1), BackgroundTransparency = 1, ZIndex = 5 }, f)
@@ -338,7 +338,7 @@ local function setTile(i: number, s)
 	t.num.Text = if (state == "cooldown" or state == "empty") and s.seconds then (if s.seconds >= 10 then string.format("%d", math.ceil(s.seconds)) else string.format("%.1f", s.seconds)) else ""
 	t.sub.Text = s.text or ""
 	t.sub.TextColor3 = col
-	for p = 1, 2 do
+	for p = 1, #t.pips do
 		local pip = t.pips[p]
 		pip.Visible = s.maxStock ~= nil and s.maxStock >= 2 and p <= s.maxStock -- one-charge items show no pips (owner 2026-12-12: pad showed 2)
 		if s.maxStock then
