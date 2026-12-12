@@ -414,8 +414,18 @@ CoreConfig.Tuning = {
 		-- forward momentum for upward): on a plain anchor (no ledge goal, not ground / underside / moving prop) the pull
 		-- aims the FEET at the anchor (1) instead of the waist (0); holding back (S) raises the aim point by up to BackLift
 		-- studs above that, so the same pull speed turns from forward into upward
-		FeetToAnchor = 1,
+		-- owner 2026-12-12 follow-up ("pulls you a little too much upward"; owner clip 1cf0df0a 19.5 s: with no keys the eyes
+		-- end only slightly above the hook): the aim point is raised by this FRACTION of the root height (1 = feet, 0 = waist)
+		FeetToAnchor = 0.25,
 		BackLift = 8,
+		-- owner 2026-12-12 ("in the finals ... it carries on my momentum and I keep flying. Here it stops you at the point";
+		-- owner clip: full speed until the wall, no slowdown): 1 = on a plain anchor the reel keeps full speed until HoldDistance
+		-- and then goes slack (no braking), so a release near the point keeps the speed; 0 = previous easing to a stop
+		ArriveCarry = 1,
+		ArriveUpCap = 14, -- ArriveCarry at a ledge: upward speed at the let-go is capped to this (a hop over the lip)
+		-- owner clip 19.5 s (no keys, wall): about 1.3 s hanging at the wall, then you drop. Detach this long after arriving
+		-- within HoldDistance + 0.5 of a plain anchor (0 = off: hang until MaxSeconds)
+		HangSeconds = 1.3,
 		-- owner 2026-12-12 (THE FINALS: grappling the ground ahead carries you slightly upward): on a GROUND anchor the pull
 		-- aims the feet (not the waist) at the anchor point, and if you are on the floor when it attaches you pop up at
 		-- this upward speed (studs/s; 0 = off). First value, not measured from the reference.

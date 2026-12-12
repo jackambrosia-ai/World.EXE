@@ -269,7 +269,10 @@ local DEV_KEYS: { [string]: { any } } = {
 	Slide3_JumpCarryDecay = { 0, 12, true },
 	Grapple_ExitCarry = { 0, 2 }, -- v2.4 A / B / C exit-momentum comparison
 	Grapple_ReleaseKeep = { 0, 1 }, -- 2026-12-12 release momentum kept (1) vs previous (0)
-	Grapple_FeetToAnchor = { 0, 1 }, -- 2026-12-12 pull aims the feet (1) / the waist (0) at a plain anchor
+	Grapple_FeetToAnchor = { 0, 1 }, -- 2026-12-12 aim point raised by this fraction of the root height (1 feet, 0 waist)
+	Grapple_ArriveCarry = { 0, 1 }, -- 2026-12-12 no braking before a plain anchor (1) vs previous easing to a stop (0)
+	Grapple_ArriveUpCap = { 0, 60 }, -- 2026-12-12 ledge arrival: upward speed cap at the let-go
+	Grapple_HangSeconds = { 0, 4 }, -- 2026-12-12 hang at a plain anchor this long, then drop (0 = until MaxSeconds)
 	Grapple_BackLift = { 0, 20 }, -- 2026-12-12 S raises the aim point up to this many studs
 	Grapple_GroundLift = { 0, 10 }, -- 2026-12-12 ground grapple: feet aim this far above the point
 	Grapple_ReleaseGroundDecay = { 0, 100 }, -- 2026-12-12 keyless landing after a grapple: speed decay (0 = stop at once)

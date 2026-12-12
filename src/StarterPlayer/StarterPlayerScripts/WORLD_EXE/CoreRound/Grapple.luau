@@ -60,6 +60,7 @@ type Att = {
 	lastLos: number,
 	stuckPos: Vector3,
 	stuckT: number,
+	hangT: number?, -- 2026-12-12 when the body first arrived at a plain anchor (HangSeconds)
 	goal: Vector3?, -- arrival goal above a top surface / ledge lip (the reel pulls you onto it, not into the anchor)
 	rootH: number,
 	loose: boolean, -- an unanchored prop: the anchor follows the part
@@ -238,7 +239,11 @@ local function detach(why: string, carry: boolean)
 			v = v.Unit * tune("MaxSpeed")
 		end
 		local up = if keep then v.Y else math.min(v.Y, tune("ReleaseUpCap"))
-		if why == "jump" then
+		if why == "arrive" then
+			-- measured: the steep last stretch up a face left vy 30 (16 studs over the roof, 53 studs past the edge); keep the
+			-- forward speed, cap the upward part to a modest hop over the lip
+			up = math.min(up, tune("ArriveUpCap"))
+		elseif why == "jump" then
 			up = math.max(up, tune("JumpOffUp"))
 		elseif why ~= "rejected" and why ~= "ceiling" and why ~= "landed" and why ~= "through" and not a.ground then
 			-- small landing assist: only right at a top surface or a ledge lip, never a launch
@@ -552,7 +557,7 @@ local function stepAttached(dt: number)
 		goal += Vector3.new(0, a.rootH + tune("GroundLift"), 0)
 	end
 	if goal == a.point and not a.goal and not a.ground and not a.loose and not a.under then
-		goal += Vector3.new(0, if tune("FeetToAnchor") >= 0.5 then a.rootH else 0, 0)
+		goal += Vector3.new(0, a.rootH * math.clamp(tune("FeetToAnchor"), 0, 1), 0)
 		local fd = CoreGeom.Flat(a.point - pos)
 		if fd then
 			liftBack = math.clamp(-hum.MoveDirection:Dot(fd), 0, 1)
@@ -587,6 +592,13 @@ local function stepAttached(dt: number)
 			return detach("through", true)
 		end
 	end
+	-- 2026-12-12 ArriveCarry at a ledge / roof edge (owner clip 4.7 s: you fly over the railing and carry well onto the roof;
+	-- before, the reel braked onto the standing spot and handed over to a slow mantle): once the feet clear the lip, let go
+	-- with the speed kept
+	local goalCarry = a.goal ~= nil and goal == a.goal and tune("ArriveCarry") >= 0.5
+	if goalCarry and dist < tune("NearDistance") + 4 and pos.Y > (a.goal :: Vector3).Y - 0.5 then
+		return detach("arrive", true)
+	end
 	-- landed on the surface the grapple brought you to: detach automatically
 	if not a.ground and dist < tune("NearDistance") and hrp.AssemblyLinearVelocity.Y <= 2 then
 		local floor = workspace:Raycast(pos, Vector3.new(0, -(a.rootH + 0.6), 0), params)
@@ -596,7 +608,7 @@ local function stepAttached(dt: number)
 	end
 	-- ledge grab: near an arrival goal, hand over to the mantle (reference: hands catch the ledge); if no mantle is
 	-- possible from here the reel carries on and "landed" ends it
-	if a.goal and dist < tune("NearDistance") + 4 and t - a.lastMantle > 0.1 then
+	if a.goal and dist < tune("NearDistance") + 4 and t - a.lastMantle > 0.1 and (not goalCarry or hrp.AssemblyLinearVelocity.Magnitude < 20) then
 		a.lastMantle = t
 		local md = CoreGeom.Flat(goal - pos)
 		if md and deps.mantle(md) then
@@ -639,20 +651,38 @@ local function stepAttached(dt: number)
 	-- hovering outside the face with the feet just under the edge)
 	-- a loose prop (reference: swing BELOW a hanging cube): stop the reel 6 studs short so you hang and swing under it
 	local near, hold = tune("NearDistance") + (if a.loose then 4 else 0), if a.goal then 0.5 elseif a.loose then 6 else tune("HoldDistance")
-	if dist < near and not a.ground then
+	-- 2026-12-12 ArriveCarry: a plain anchor keeps the full reel speed right up to HoldDistance, then the cable goes slack
+	-- (no braking), so you hit the wall / carry on at speed and a release near the point keeps it
+	local plain = not a.goal and not a.loose and not a.under and not a.ground
+	-- only on the way in: once you have arrived (hangT) the normal gentle hold returns (measured: a slack cable at the
+	-- wall re-pulled at full speed and bounced you up and down)
+	local carryOn = plain and tune("ArriveCarry") >= 0.5
+	local carry = carryOn and a.hangT == nil
+	if dist < near and not a.ground and not carry and not goalCarry then
 		target *= math.clamp((dist - hold) / math.max(0.1, near - hold), 0, 1)
+	end
+	if plain and tune("HangSeconds") > 0 then
+		if dist < hold + 0.5 then
+			a.hangT = a.hangT or t
+			if t - (a.hangT :: number) > tune("HangSeconds") then
+				return detach("hang", true)
+			end
+		end
 	end
 	-- v2.2 (measured: ~9 studs past an over-the-rim goal): in the final goal stage the reel speed follows a braking
 	-- profile, so the body can actually stop at the goal (v^2 = 2 a d) instead of easing only inside NearDistance
 	local stage2 = a.goal ~= nil and goal == a.goal
-	if stage2 then
+	if stage2 and not goalCarry then
 		target = math.min(target, math.sqrt(2 * tune("GoalBrake") * math.max(0, dist - hold)))
 	end
 	local radial = v:Dot(u)
 	local accel = tune("PullAccel") * dt
-	if radial < target then
+	if carry and dist <= hold then
+		-- slack cable: no reel force either way (momentum carries; the wall stops you). Until you arrive the reel never brakes
+		-- you, so a release on the way in keeps the full speed
+	elseif radial < target then
 		v += u * math.min(target - radial, accel)
-	elseif radial > target then
+	elseif radial > target and not carry then
 		v -= u * math.min(radial - target, accel)
 	end
 	-- 3. steering across the cable: camera-relative movement keys (forward follows the camera pitch)
