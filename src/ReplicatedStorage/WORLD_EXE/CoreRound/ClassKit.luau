@@ -254,6 +254,7 @@ K.RemoteDet = {
 	ThrowSpeed = 65, ThrowUp = 8, Gravity = 100, MaxFlight = 3,
 	Radius = 13, Damage = 115, MinDamageFrac = 0.15, SelfScale = 0.5, Hp = 30, Lifetime = 90,
 	HoldToDetonate = 0.35,
+	DetonateAll = 1, -- owner 2026-12-12: detonate sets off every charge at once, arming / in flight included (0 = armed only)
 }
 
 -- Jump Pad (Medium): one pad, anyone may use it (teammates and enemies, as in the reference); up launch + part of the

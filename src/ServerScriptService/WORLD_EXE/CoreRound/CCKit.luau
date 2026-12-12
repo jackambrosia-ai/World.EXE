@@ -640,8 +640,11 @@ local function remoteDet(a, g, payload)
 	if payload.hold == true then
 		local t = now()
 		local n = 0
+		-- owner 2026-12-12 "all three detonators should go off at once": DetonateAll = 1 sets off EVERY charge out,
+		-- including one still arming or in the air (where it is); 0 = the old rule (armed + stuck only, the rest stayed)
+		local all = C.DetonateAll >= 0.5
 		for _, o in placed do
-			if t >= o.armAt and not o.flying then
+			if all or (t >= o.armAt and not o.flying) then
 				local pos = o.part.Position
 				removeObj(o, "detonated")
 				CC.Explode(pos, C.Radius, C.Damage, a, "remote_det", { minFrac = C.MinDamageFrac, selfScale = C.SelfScale, structCat = "explosive", structDamage = C.Damage * 2.6 })
