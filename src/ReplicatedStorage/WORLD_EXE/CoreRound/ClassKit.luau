@@ -211,6 +211,28 @@ K.Shockwave = {
 	KnockImmune = 0.8, -- s: a target cannot be knocked again (by Shockwave or Rampage) this soon
 	PropImpulse = 60, -- studs/s velocity change for unanchored props (v1 test: 140 threw 3-stud crates ~100 studs)
 	SelfPush = 0, -- no self-launch (prevents Shockwave-jumping acceleration stacking)
+
+	-- v2 (owner 2026-12-12: "2 charges, a projectile like in THE FINALS, apply the FINALS hit effects + balance").
+	-- Reference (THE FINALS patch notes 10.0 / 10.3 / 11.7 / 12.3 / 12.7 + community wiki): Medium specialization, 2
+	-- charges, 15 s each; an orb thrown straight at the crosshair, no gravity, detonates on the first surface or enemy it
+	-- touches; NO damage, knockback only, away from the blast point; also launches the user (rocket-jump); teammates
+	-- ignored; tap = knockback only, hold >= 0.5 s = empowered orb that also Glitches (2 s: no specialization / gadgets);
+	-- minor structure damage. Speed, blast radius and push strength are NOT published: first-pass values, tune in the
+	-- Tuning Lab. Projectile = 0 returns the v1 cone wave above (one 15 s cooldown, no charges).
+	Projectile = 1,
+	Charges = 2, -- each recharges over Cooldown (15 s), one after the other
+	MinGap = 0.4, -- s between two throws
+	Speed = 140, -- studs/s (~40 m/s), straight line, no gravity
+	MaxRange = 420, -- studs: safety end of flight (reference: unlimited until it hits something)
+	OrbRadius = 1.0, -- studs: collision radius of the orb
+	BlastRadius = 14, -- studs (~4 m)
+	BlastPushOut = 60, -- studs/s away from the blast at the centre ...
+	BlastPushUp = 30, -- ... plus this much up ...
+	BlastEdgeFrac = 0.55, -- ... scaled down to this fraction at the edge
+	BlastDamage = 0, -- reference: no damage
+	SelfScale = 0.6, -- the user is launched by their own blast this much (0 = no rocket-jump; 1.0 measured ~39 studs up from a blast at the feet, 0.6 ~15)
+	EmpowerSeconds = 0.5, -- hold Q at least this long = empowered orb
+	EmpowerGlitch = 2.0, -- s of Glitch from an empowered orb (reference 12.7: 2 s); a tap applies none
 }
 
 -- Rampage (Heavy): ground = steerable charge that breaks designated structures and staggers enemies; air = slam.
@@ -263,12 +285,14 @@ K.JumpPad = {
 	Cooldown = 18, PlaceRange = 12, ArmSeconds = 0.4, Lifetime = 30, Hp = 150,
 	LaunchUp = 92, KeepHorizontal = 0.6, MaxHorizontal = 40, Radius = 3.4, ReuseDelay = 0.9,
 	LaunchWindow = 2.5, -- s: the server speed monitor accepts the launch speeds this long
+	Equip = 1, -- owner 2026-12-12: E / F takes it out, left click throws it (0 = old instant use on the key)
 }
 
 -- Tracking Grenade (Medium): thrown, sticks, pulses; enemies in range are revealed ONLY to the thrower's team.
 K.Tracking = {
 	Cooldown = 22, ThrowSpeed = 75, Gravity = 120, MaxFlight = 3, Radius = 24,
 	Pulses = 4, PulseEvery = 1.6, FirstPulse = 0.5, RevealSeconds = 2.0, Hp = 20,
+	Equip = 1, -- owner 2026-12-12: E / F takes it out, left click throws it (0 = old instant use on the key)
 }
 
 -- Explosive Mine (Heavy): placed, visible arming, proximity trigger with a short audible delay (counterplay), no

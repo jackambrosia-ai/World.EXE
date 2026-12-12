@@ -73,6 +73,14 @@ function K.Publish(a)
 	if not p then
 		return
 	end
+	if a.k.swCharges ~= nil or (CC.Kit(a) and CC.Kit(a).spec == "shockwave" and ClassKit.Shockwave.Projectile >= 0.5) then
+		K.SwRefill(a)
+		p:SetAttribute("CC_SpecCharges", a.k.swCharges)
+		p:SetAttribute("CC_SpecNextAt", a.k.swNextAt)
+	else
+		p:SetAttribute("CC_SpecCharges", nil)
+		p:SetAttribute("CC_SpecNextAt", nil)
+	end
 	p:SetAttribute("CC_SpecReadyAt", a.k.specReady)
 	p:SetAttribute("CC_SpecState", if a.k.rp then a.k.rp.mode elseif a.k.sw then "windup" else "")
 	for slot = 1, 2 do
@@ -316,7 +324,195 @@ local function clear(from: Vector3, to: Vector3): boolean
 end
 
 ---------------------------------------------------------------------------------------------------------- Shockwave
+-- v2 orb (ClassKit.Shockwave.Projectile = 1, owner 2026-12-12): 2 charges; Q down = "begin" (the hold starts), Q up =
+-- "fire"; held >= EmpowerSeconds = empowered (Glitch). The orb flies straight from the chest toward the crosshair at
+-- Speed (no gravity), detonating on the first world surface or ENEMY it touches (teammates are passed through). Blast:
+-- knockback only away from the blast point (the user too = rocket-jump), Glitch if empowered, loose props pushed,
+-- minor structure damage. Server-simulated; clients draw the orb from the same start, direction and speed.
+local function swRefill(a)
+	local S = ClassKit.Shockwave
+	local max = math.floor(S.Charges + 0.5)
+	if a.k.swCharges == nil then
+		a.k.swCharges = max
+		a.k.swNextAt = 0
+	end
+	local t = now()
+	while a.k.swCharges < max and a.k.swNextAt > 0 and t >= a.k.swNextAt do
+		a.k.swCharges += 1
+		a.k.swNextAt = if a.k.swCharges < max then a.k.swNextAt + S.Cooldown else 0
+	end
+	if a.k.swCharges >= max then
+		a.k.swCharges = max
+		a.k.swNextAt = 0
+	end
+	a.k.specReady = if a.k.swCharges > 0 then 0 else a.k.swNextAt
+end
+
+K.SwRefill = swRefill
+
+local function swBlast(a, pos: Vector3, empowered: boolean, orbId: number)
+	local S = ClassKit.Shockwave
+	local R = S.BlastRadius
+	local hits, self = 0, false
+	for _, o in CC.Actors do
+		if CC.Alive(o) and (o == a or CC.Enemies(a, o)) then
+			local orr = CC.Root(o)
+			if orr then
+				local rel = orr.Position - pos
+				local d = rel.Magnitude
+				if d <= R and clear(pos, orr.Position) then
+					local k = 1 - (1 - S.BlastEdgeFrac) * math.clamp(d / R, 0, 1)
+					local away = if d > 0.5 then rel.Unit else Vector3.yAxis
+					local flat = Vector3.new(away.X, 0, away.Z)
+					local vel = flat * S.BlastPushOut * k + Vector3.new(0, S.BlastPushUp * k + math.max(0, away.Y) * S.BlastPushOut * 0.6 * k, 0)
+					if o == a then
+						if S.SelfScale > 0 then
+							a.knockUntil = 0 -- your own blast always launches you
+							CC.Knock(a, vel * S.SelfScale, a, "shockwave_self")
+							self = true
+						end
+					else
+						hits += 1
+						if S.BlastDamage > 0 then
+							CC.Damage(o, S.BlastDamage * k, a, "shockwave", { at = pos })
+						end
+						CC.Knock(o, vel, a, "shockwave")
+						if empowered and S.EmpowerGlitch > 0 then
+							CC.Disrupt(o, S.EmpowerGlitch, 0, false, a, "shockwave_glitch")
+						end
+					end
+				end
+			end
+		end
+	end
+	local props = 0
+	local op = OverlapParams.new()
+	op.FilterType = Enum.RaycastFilterType.Exclude
+	op.FilterDescendantsInstances = CC.IgnoreList()
+	for _, part in workspace:GetPartBoundsInRadius(pos, R, op) do
+		if not part.Anchored and part:IsA("BasePart") and part.AssemblyRootPart == part then
+			local rel = part.Position - pos
+			local away = if rel.Magnitude > 0.5 then rel.Unit else Vector3.yAxis
+			part.AssemblyLinearVelocity += away * S.PropImpulse + Vector3.new(0, S.PropImpulse * 0.4, 0)
+			props += 1
+		end
+	end
+	local structs = CCDestruct.Area(pos, R * 0.6, ClassKit.Breakable.ShockwaveDamage, "shockwave", a.name)
+	ctx.fireAll("cc_fx", { kind = "sw_blast", id = orbId, model = a.model, pos = pos, radius = R, empowered = empowered })
+	ctx.log({ kind = "shockwave_blast", player = a.name, hits = hits, self = self, props = props, structs = structs, empowered = empowered })
+end
+
+local swOrbN = 0
+local function swOrb(a, payload)
+	local S = ClassKit.Shockwave
+	swRefill(a)
+	local t = now()
+	if payload.phase == "begin" then
+		if a.k.swCharges <= 0 then
+			return CC.Refuse(a.player, "cc_spec", payload.n, "cooldown")
+		end
+		a.k.swHoldT = t
+		a.k.sw = {}
+		K.Publish(a)
+		return
+	end
+	local heldT = a.k.swHoldT
+	a.k.swHoldT = nil
+	a.k.sw = nil
+	if a.k.swCharges <= 0 then
+		K.Publish(a)
+		return CC.Refuse(a.player, "cc_spec", payload.n, "cooldown")
+	end
+	if t - (a.k.swLastT or -10) < S.MinGap then
+		K.Publish(a)
+		return CC.Refuse(a.player, "cc_spec", payload.n, "too_soon")
+	end
+	local origin, dir = aimLine(a, payload)
+	local chest = chestOf(a)
+	if not origin or not dir or not chest then
+		K.Publish(a)
+		return CC.Refuse(a.player, "cc_spec", payload.n, "bad")
+	end
+	-- held time measured by the server between "begin" and "fire" (a fire with no begin = a tap)
+	local held = if heldT and t - heldT < 6 then t - heldT else 0
+	local empowered = held >= S.EmpowerSeconds - 0.05
+	-- the orb starts just in front of the chest and flies toward what the crosshair points at
+	local aimHit = worldRay(origin, dir * 1000)
+	local target = if aimHit then aimHit.Position else origin + dir * 1000
+	local start = chest + dir * 1.5
+	local fly = target - start
+	fly = if fly.Magnitude > 1 then fly.Unit else dir
+	a.k.swCharges -= 1
+	if a.k.swNextAt == 0 then
+		a.k.swNextAt = t + S.Cooldown
+	end
+	a.k.swLastT = t
+	swRefill(a)
+	K.Publish(a)
+	local refillAt = a.k.swNextAt
+	if refillAt > 0 then
+		task.delay(refillAt - t + 0.05, function()
+			if a.k and a.k.swNextAt == refillAt then
+				swRefill(a)
+				K.Publish(a)
+			end
+		end)
+	end
+	swOrbN += 1
+	local id = swOrbN
+	ctx.fireAll("cc_fx", { kind = "sw_orb", id = id, model = a.model, origin = start, dir = fly, speed = S.Speed, range = S.MaxRange, empowered = empowered })
+	ctx.log({ kind = "shockwave_throw", player = a.name, n = payload.n, held = held, empowered = empowered, charges = a.k.swCharges })
+	-- flight (server Heartbeat): world sphere-cast + enemy body test each step
+	task.spawn(function()
+		local params = RaycastParams.new()
+		params.FilterType = Enum.RaycastFilterType.Exclude
+		params.FilterDescendantsInstances = CC.IgnoreList()
+		local pos, travelled = start, 0
+		local r = S.OrbRadius
+		local RunService = game:GetService("RunService")
+		while travelled < S.MaxRange do
+			local dt = RunService.Heartbeat:Wait()
+			local step = math.min(S.Speed * dt, S.MaxRange - travelled)
+			local seg = fly * step
+			local hitD = math.huge
+			local wh = workspace:Spherecast(pos, r, seg, params)
+			if wh then
+				hitD = wh.Distance
+			end
+			for _, o in CC.Actors do
+				if o ~= a and CC.Alive(o) and CC.Enemies(a, o) then
+					local orr = CC.Root(o)
+					if orr then
+						-- closest approach of this step to the enemy body axis (feet to head, radius 1.4)
+						local rel = orr.Position - pos
+						local along = math.clamp(rel:Dot(fly), 0, step)
+						local p = pos + fly * along
+						local axisY = math.clamp(p.Y, orr.Position.Y - 3, orr.Position.Y + 2)
+						local q = Vector3.new(orr.Position.X, axisY, orr.Position.Z)
+						if (p - q).Magnitude <= r + 1.4 and along < hitD then
+							hitD = along
+						end
+					end
+				end
+			end
+			if hitD < math.huge then
+				pos += fly * hitD
+				break
+			end
+			pos += seg
+			travelled += step
+		end
+		swBlast(a, pos, empowered, id)
+	end)
+end
+
 local function shockwave(a, payload)
+	if ClassKit.Shockwave.Projectile >= 0.5 then
+		return swOrb(a, payload)
+	end
+	if payload.phase == "begin" then
+		return -- v1 cone: fires on the press only
+	end
 	local S = ClassKit.Shockwave
 	local t = now()
 	if t < a.k.specReady then

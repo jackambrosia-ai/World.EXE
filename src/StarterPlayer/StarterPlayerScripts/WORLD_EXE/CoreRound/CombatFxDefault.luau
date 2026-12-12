@@ -87,6 +87,62 @@ function D.Start(deps)
 		Fx.Ring(p.pos - Vector3.new(0, 2.8, 0), Vector3.new(0, 1, 0), Color3.fromRGB(120, 200, 255), 9, p.windup)
 		Fx.Play(Enum.PartType.Ball, CFrame.new(p.pos), Color3.fromRGB(120, 200, 255), Vector3.one * 7, Vector3.one * 3, p.windup, 0.6, 0.9)
 	end)
+	-- Shockwave v2 orb: drawn from the server's start / direction / speed until its blast (or the range) ends it
+	local orbs = {}
+	set("shockwave_hold", function()
+		Fx.Sound("charge_max", nil, 0.6)
+	end)
+	set("shockwave_orb", function(p)
+		local col = if p.empowered then Color3.fromRGB(190, 140, 255) else Color3.fromRGB(120, 200, 255)
+		local ball = Instance.new("Part")
+		ball.Name = "ShockwaveOrb"
+		ball.Shape = Enum.PartType.Ball
+		ball.Size = Vector3.one * (if p.empowered then 2.2 else 1.8)
+		ball.Material = Enum.Material.Neon
+		ball.Color = col
+		ball.Anchored, ball.CanCollide, ball.CanQuery, ball.CanTouch, ball.CastShadow = true, false, false, false, false
+		ball.CFrame = CFrame.new(p.origin)
+		ball.Parent = Fx.Folder()
+		local light = Instance.new("PointLight")
+		light.Color, light.Range, light.Brightness = col, 10, 2
+		light.Parent = ball
+		local t0 = os.clock()
+		local orb = { ball = ball }
+		orbs[p.id] = orb
+		Fx.Sound("shockwave", p.origin, 1.4)
+		orb.conn = game:GetService("RunService").RenderStepped:Connect(function()
+			local dist = (os.clock() - t0) * p.speed
+			if dist >= p.range or not ball.Parent then
+				orb.conn:Disconnect()
+				ball:Destroy()
+				orbs[p.id] = nil
+				return
+			end
+			ball.CFrame = CFrame.new(p.origin + p.dir * dist)
+		end)
+		task.delay(p.range / p.speed + 1, function()
+			if orbs[p.id] == orb then
+				orb.conn:Disconnect()
+				ball:Destroy()
+				orbs[p.id] = nil
+			end
+		end)
+	end)
+	set("shockwave_blast", function(p)
+		local orb = orbs[p.id]
+		if orb then
+			orb.conn:Disconnect()
+			orb.ball:Destroy()
+			orbs[p.id] = nil
+		end
+		local col = if p.empowered then Color3.fromRGB(190, 140, 255) else Color3.fromRGB(140, 210, 255)
+		Fx.Play(Enum.PartType.Ball, CFrame.new(p.pos), col, Vector3.one * 2, Vector3.one * p.radius * 2, 0.35, 0.45, 1, Enum.Material.ForceField)
+		Fx.Ring(p.pos, Vector3.new(0, 1, 0), col, p.radius * 2, 0.4)
+		Fx.Sound("shockwave", p.pos)
+		if p.near and not low() then
+			shake(0.5)
+		end
+	end)
 	set("shockwave", function(p)
 		Fx.Sound("shockwave", p.origin)
 		local steps = if low() then 3 else 6

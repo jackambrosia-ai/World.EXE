@@ -342,6 +342,26 @@ local function groundHeight(): number?
 	return r and (root.Position.Y - r.Position.Y - hum.HipHeight - root.Size.Y / 2)
 end
 
+local swHold: number? = nil -- Shockwave v2: os.clock() when Q went down (nil = not holding)
+
+-- Q released: throw the held Shockwave orb (v2)
+function C.AbilityUp()
+	local t0 = swHold
+	swHold = nil
+	local kit = C.Kit()
+	if not t0 or not kit or kit.spec ~= "shockwave" then
+		return
+	end
+	if disrupted() then
+		emit("ability_deny", { id = kit.spec, why = "disrupted" })
+		return
+	end
+	specSeq += 1
+	local origin, dir = aim()
+	d.send("cc_spec", { n = specSeq, phase = "fire", origin = origin, dir = dir })
+	VM.Present("ability", "shockwave")
+end
+
 function C.Ability(): string
 	local kit = C.Kit()
 	if not kit then
@@ -360,7 +380,18 @@ function C.Ability(): string
 	local look = workspace.CurrentCamera.CFrame.LookVector
 	local flat = Vector3.new(look.X, 0, look.Z)
 	flat = if flat.Magnitude > 0.1 then flat.Unit else Vector3.new(0, 0, -1)
-	if kit.spec == "shockwave" then
+	if kit.spec == "shockwave" and ClassKit.Shockwave.Projectile >= 0.5 then
+		-- v2 orb: Q down starts the hold, Q up throws (held >= EmpowerSeconds = empowered)
+		if (player:GetAttribute("CC_SpecCharges") or 0) <= 0 then
+			emit("ability_deny", { id = kit.spec, why = "cooldown" })
+			return "cooldown"
+		end
+		specSeq += 1
+		swHold = os.clock()
+		d.send("cc_spec", { n = specSeq, phase = "begin" })
+		emit("shockwave_hold", { own = true })
+		return "shockwave_hold"
+	elseif kit.spec == "shockwave" then
 		if now() < (player:GetAttribute("CC_SpecReadyAt") or 0) then
 			emit("ability_deny", { id = kit.spec, why = "cooldown" })
 			return "cooldown"
@@ -418,8 +449,19 @@ local gDown = {}
 -- key again or 1 puts it away. The stun gun and RPG go back to the gun after one use; the charges stay out while there
 -- is a charge to throw or one placed to detonate. Presentation + input only: the server rules are unchanged except
 -- that a remote charge is now thrown (CCKit).
-local EQUIP = { stun_gun = true, remote_det = true, rpg = true }
-local HELD_CLIP = { stun_gun = "e_stun", remote_det = "e_det", rpg = "e_rpg" }
+-- owner 2026-12-12: the Jump Pad and Tracking Grenade are equipped too (left click throws, then back to the gun)
+local EQUIP = { stun_gun = true, remote_det = true, rpg = true, jump_pad = true, tracking_grenade = true }
+local HELD_CLIP = { stun_gun = "e_stun", remote_det = "e_det", rpg = "e_rpg", jump_pad = "e_pad", tracking_grenade = "e_track" }
+local NO_AIM = { jump_pad = true, tracking_grenade = true } -- right click does nothing while these are held
+-- switch (ClassKit JumpPad.Equip / Tracking.Equip): 0 = the old instant use on the key press
+local function isEquip(id: string?): boolean
+	if id == "jump_pad" then
+		return ClassKit.JumpPad.Equip >= 0.5
+	elseif id == "tracking_grenade" then
+		return ClassKit.Tracking.Equip >= 0.5
+	end
+	return id ~= nil and EQUIP[id] == true
+end
 local detThrowT = -10
 local heldSeen = false -- the held clip has been seen playing (a later different clip = something replaced it)
 local function gattr(slot: number, k: string): number
@@ -474,7 +516,9 @@ local function useEquipped(alt: boolean, down: boolean)
 	end
 	local slot = equipped :: number
 	if id ~= "remote_det" and alt then
-		setAds(down) -- stun gun / RPG: right click aims
+		if not NO_AIM[id] then
+			setAds(down) -- stun gun / RPG: right click aims
+		end
 		return
 	end
 	if not down then
@@ -510,7 +554,7 @@ local function useEquipped(alt: boolean, down: boolean)
 		d.send("cc_gadget", { slot = slot, n = specSeq, origin = origin, dir = dir, hold = false })
 		return
 	end
-	-- stun gun / RPG: one shot, then back to the gun
+	-- stun gun / RPG / jump pad / tracking grenade: one use, then back to the gun
 	if now() < gattr(slot, "Ready") then
 		emit("ability_deny", { id = id, why = "not_ready" })
 		return
@@ -530,7 +574,7 @@ local function equipStep()
 	local kit = C.Kit()
 	local id = equippedId()
 	local _, hum = char()
-	if not kit or not id or not EQUIP[id] or not hum or hum.Health <= 0 then
+	if not kit or not id or not isEquip(id) or not hum or hum.Health <= 0 then
 		equipped = nil
 		return
 	end
@@ -560,7 +604,7 @@ function C.Gadget(slot: number, down: boolean)
 		return false
 	end
 	local id = kit.gadgets[slot]
-	if EQUIP[id] then
+	if isEquip(id) then
 		-- Combat Dev (owner 2026-12-11): stun gun, remote charges and RPG are EQUIPPED (press = hold it / put it away)
 		if down then
 			C.Equip(if equipped == slot then nil else slot)
@@ -764,6 +808,10 @@ function C.Fx(e)
 		if root then
 			emit("shockwave_windup", { model = e.model, pos = root.Position, windup = e.windup, own = own })
 		end
+	elseif k == "sw_orb" then
+		emit("shockwave_orb", { id = e.id, model = e.model, origin = e.origin, dir = e.dir, speed = e.speed, range = e.range, empowered = e.empowered, own = own })
+	elseif k == "sw_blast" then
+		emit("shockwave_blast", { id = e.id, model = e.model, pos = e.pos, radius = e.radius, empowered = e.empowered, own = own, near = nearMe(e.pos, e.radius * 2) })
 	elseif k == "shockwave" then
 		emit("shockwave", { model = e.model, origin = e.origin, dir = e.dir, range = e.range, half = e.half, travel = e.travel, own = own })
 	elseif k == "rampage_start" then
@@ -873,6 +921,16 @@ local function updateHud(dt)
 		slot.seconds = if r > 0 and r < 100 then r else nil
 		slot.frac = if r > 0 and r < 100 then 1 - r / 7.5 else 1
 		slot.text = if r >= 100 then "ATTACHED" elseif r > 0 then "" else "READY"
+	elseif kit.spec == "shockwave" and player:GetAttribute("CC_SpecCharges") ~= nil then
+		-- v2: charges (pips) + the time to the next charge
+		local ch = player:GetAttribute("CC_SpecCharges") or 0
+		local left = (player:GetAttribute("CC_SpecNextAt") or 0) - now()
+		local cooling = left > 0 and left < 100
+		slot.maxStock, slot.stock = math.floor(ClassKit.Shockwave.Charges + 0.5), ch
+		slot.state = if swHold then "active" elseif ch > 0 then "ready" else "cooldown"
+		slot.seconds = if cooling then left else nil
+		slot.frac = if cooling then 1 - left / ClassKit.Shockwave.Cooldown else 1
+		slot.text = if swHold then (if os.clock() - swHold >= ClassKit.Shockwave.EmpowerSeconds then "EMPOWERED" else "HOLD") elseif ch > 0 then "READY" else ""
 	else
 		local ra = player:GetAttribute("CC_SpecReadyAt") or 0
 		local cd = if kit.spec == "shockwave" then ClassKit.Shockwave.Cooldown else ClassKit.Rampage.Cooldown
@@ -1307,6 +1365,9 @@ function C.Test(op: string, a, b)
 		return ads -- effective state (false while reloading / equipping even when held)
 	elseif op == "Ability" then
 		return C.Ability()
+	elseif op == "AbilityUp" then
+		C.AbilityUp()
+		return true
 	elseif op == "Use" then -- Combat Dev: a = "fire" | "alt", b = down (default true)
 		useEquipped(a == "alt", b ~= false)
 		return equippedId() or "none"

@@ -419,6 +419,35 @@ C.Clips = {
 		ev = { { t = 0.36, s = "throw" } },
 	},
 
+	e_pad = { -- Jump Pad held at the chest (owner 2026-12-12: equippable): left click throws it down, then back to the gun
+		dur = 0.7, stow = true,
+		holds = { { at = 0.3, cond = "equipped", forever = true } },
+		w = { { t = 0, p = Z, r = Z }, { t = 0.14, p = V(0.3, -0.95, 0.3), r = V(-50, 20, 30), e = "out" }, { t = 0.7, p = V(0.3, -0.95, 0.3), r = V(-50, 20, 30) }, { t = 1, p = Z, r = Z } },
+		L = {
+			{ t = 0, s = "supportL", pose = "support" },
+			{ t = 0.14, s = "low", pose = "hold" },
+			{ t = 0.3, s = "chest", pose = "hold" },
+			{ t = 0.42, s = "place", pose = "open", e = "in" },
+			{ t = 0.55, s = "place", pose = "relaxed" },
+			{ t = 1, s = "supportL", pose = "support" },
+		},
+		prop = { id = "jump_pad", from = 0.05, to = 0.41 },
+	},
+	e_track = { -- Tracking Grenade held (owner 2026-12-12: equippable): left click throws it, then back to the gun
+		dur = 0.7, stow = true,
+		holds = { { at = 0.3, cond = "equipped", forever = true } },
+		w = { { t = 0, p = Z, r = Z }, { t = 0.14, p = V(0.3, -0.95, 0.3), r = V(-50, 20, 30), e = "out" }, { t = 0.7, p = V(0.3, -0.95, 0.3), r = V(-50, 20, 30) }, { t = 1, p = Z, r = Z } },
+		L = {
+			{ t = 0, s = "supportL", pose = "support" },
+			{ t = 0.14, s = "low", pose = "hold" },
+			{ t = 0.3, s = "chest", pose = "hold" },
+			{ t = 0.42, s = "place", pose = "open", e = "in" },
+			{ t = 0.55, s = "place", pose = "relaxed" },
+			{ t = 1, s = "supportL", pose = "support" },
+		},
+		prop = { id = "tracking_grenade", from = 0.05, to = 0.41 },
+	},
+
 	-- abilities
 	a_push = { -- Shockwave: palm strike timed to the 0.25 s wind-up
 		dur = 0.8, stow = true,
@@ -462,7 +491,7 @@ C.Present = {
 		tracking_grenade = "g_throw", explosive_mine = "g_place", rpg = "g_rpg",
 	},
 	ability = { shockwave = "a_push", charge = "a_charge", slam = "a_slam", grapple = "a_grapple" },
-	held = { stun_gun = "e_stun", rpg = "e_rpg", remote_det = "e_det" }, -- Combat Dev: equipped gadgets
+	held = { stun_gun = "e_stun", rpg = "e_rpg", remote_det = "e_det", jump_pad = "e_pad", tracking_grenade = "e_track" }, -- Combat Dev: equipped gadgets
 }
 
 ---------------------------------------------------------------------------------------------------------------- interruption

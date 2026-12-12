@@ -318,6 +318,11 @@ MoveInput.Start({
 	ability = function()
 		useAbility()
 	end,
+	abilityUp = function()
+		if CCClient then
+			CCClient.AbilityUp()
+		end
+	end,
 	gadget = function(slot, down)
 		if CCClient and CCClient.Kit() then
 			CCClient.Gadget(slot, down ~= false)
