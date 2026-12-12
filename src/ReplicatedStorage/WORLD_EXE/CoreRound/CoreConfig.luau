@@ -416,6 +416,11 @@ CoreConfig.Tuning = {
 		-- studs above that, so the same pull speed turns from forward into upward
 		FeetToAnchor = 1,
 		BackLift = 8,
+		-- owner 2026-12-12 (THE FINALS: grappling the ground ahead carries you slightly upward): on a GROUND anchor the pull
+		-- aims the feet (not the waist) at the anchor point, and if you are on the floor when it attaches you pop up at
+		-- this upward speed (studs/s; 0 = off). First value, not measured from the reference.
+		GroundPop = 16,
+		GroundLift = 2.5, -- ... and the feet aim this far ABOVE the ground anchor, so you stay just off the floor over it
 		AssistDistance = 9, -- detaching this close to a top surface / ledge lip ...
 		AssistUp = 14, -- ... raises upward speed to at least this (small landing assist, not a launch)
 		JumpOffUp = 18, -- jump while attached: detach + this upward speed (a deliberate hop)

@@ -73,6 +73,8 @@ type Att = {
 	edgeAlong: number,
 	srvSeen: boolean, -- v2.2: the server has confirmed this attachment (MF_HookState "attached")
 	ground: boolean, -- v2.3: a floor anchor at / below your feet: pulled THROUGH it (speed kept), not onto it
+	popped: boolean?, -- 2026-12-12 ground pull: the attach pop has been applied
+	skim: boolean?, -- 2026-12-12 ground pull that started on the floor
 }
 type Ret = { pos: Vector3, t0: number, fwd: Vector3 }
 
@@ -545,6 +547,10 @@ local function stepAttached(dt: number)
 	end
 	-- owner 2026-12-12: feet to the anchor, and S trades forward for upward (raises the aim point); plain anchors only
 	local liftBack = 0
+	if a.skim and goal == a.point then
+		-- owner 2026-12-12: a ground pull carries you slightly up and over the point (feet to the anchor, not the waist)
+		goal += Vector3.new(0, a.rootH + tune("GroundLift"), 0)
+	end
 	if goal == a.point and not a.goal and not a.ground and not a.loose and not a.under then
 		goal += Vector3.new(0, if tune("FeetToAnchor") >= 0.5 then a.rootH else 0, 0)
 		local fd = CoreGeom.Flat(a.point - pos)
@@ -602,6 +608,15 @@ local function stepAttached(dt: number)
 	end
 	local u = r / dist
 	local v = hrp.AssemblyLinearVelocity
+	if a.ground and not a.popped then
+		a.popped = true
+		local fl = workspace:Raycast(pos, Vector3.new(0, -(a.rootH + 1.0), 0), params)
+		-- only a ground point level with the floor you stand on (a street below a roof is a dive, not a skim)
+		if fl and fl.Normal.Y > 0.7 and math.abs(a.point.Y - fl.Position.Y) < 2 and tune("GroundPop") > 0 then
+			v = Vector3.new(v.X, math.max(v.Y, tune("GroundPop")), v.Z)
+			a.skim = true -- started on the floor: ride just above it (a dive from a roof keeps its normal fall)
+		end
+	end
 	-- 1. partial gravity while on the cable (the engine applies full gravity; give part of it back) - except with a ceiling
 	-- right overhead (measured: the lift pressed the head into an overhang and friction pinned the player under it):
 	-- then no lift and a slight downward bias so the body slides along / out from under the ceiling
@@ -613,6 +628,9 @@ local function stepAttached(dt: number)
 		-- footage: the dive to the street) you fall with full gravity, blended by the cable's downward slope
 		local down = math.clamp(-u.Y / math.max(0.05, tune("DownPullSlope")), 0, 1)
 		local gs = tune("GravityScale") + (1 - tune("GravityScale")) * down
+		if a.skim then
+			gs = 0 -- 2026-12-12 ground pull: ride the line just above the floor (no sag back onto it)
+		end
 		v += Vector3.new(0, workspace.Gravity * (1 - gs) * dt, 0)
 	end
 	-- 2. reel-in along the cable, easing to zero near the anchor
@@ -659,6 +677,9 @@ local function stepAttached(dt: number)
 	-- v2.2: with no steering input close to the goal, the sideways carry (from the rim waypoint) settles quickly instead of
 	-- flying past the goal; steering keeps the normal light damping (momentum and swings stay player-controlled)
 	local damp = tune("SwingDamp")
+	if a.skim then
+		damp = math.max(damp, tune("GoalSettleDamp")) -- 2026-12-12: the pop settles onto the line instead of floating off
+	end
 	if stage2 and md.Magnitude <= 0.1 and dist < tune("GoalSettleDistance") then
 		damp = tune("GoalSettleDamp")
 	end
