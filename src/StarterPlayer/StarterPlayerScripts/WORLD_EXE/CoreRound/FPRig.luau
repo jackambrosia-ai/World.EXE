@@ -379,7 +379,10 @@ Rig.PropDefs = PROP
 -- exists (weapon frame: -Z muzzle), turned so the muzzle runs along the primitive prop's +X and centred on the same
 -- mount. The launch tip is unchanged, so nothing about the launch moves.
 -- Parts with the Ammo attribute (the RPG warhead) are hidden while the prop is unloaded.
-local REAL_PROP = { rpg = "RPG7" }
+local REAL_PROP = { rpg = "RPG7", stun_gun = "StunGun" }
+-- hand-held real props (owner 2026-12-12: the Sketchfab taser is the Stun Gun): the model pivot (body centre, -Z muzzle)
+-- sits at this offset from the primitive prop frame, so the grip lands in the same hand pose.
+local REAL_HAND = { stun_gun = CFrame.new(0, 0.03, -0.05) }
 local RPG_SHOULDER = Vector3.new(0.5, -0.42, -1.5) -- camera space (studs): right, down, ahead
 -- aimed (ADS held during the RPG clip, 2026-12-11 sight reviews): the sight comes up to the eye, RPG_EYE ahead, parallel
 -- to the camera ray. RPG_SIGHT = the view point relative to the AimSight attachment (model frame, measured from the mesh):
@@ -398,6 +401,16 @@ local function buildRealProp(id: string, def)
 	end
 	local m = src:Clone()
 	m.Name = "FP_Prop_" .. id
+	if REAL_HAND[id] then
+		for _, d in m:GetDescendants() do
+			if d:IsA("BasePart") then
+				d.CanCollide, d.CanQuery, d.CanTouch, d.CastShadow, d.Massless, d.Anchored = false, false, false, false, true, true
+			end
+		end
+		local rec = { model = m, shown = false, def = def, hand = REAL_HAND[id] }
+		props[id] = rec
+		return rec
+	end
 	local pv = m:GetPivot()
 	local bb = m:GetBoundingBox()
 	local c = pv:PointToObjectSpace(bb.Position)
@@ -476,12 +489,12 @@ function Rig.Prop(id: string?, handCF: CFrame?, loaded: boolean?, camCF: CFrame?
 			if mount and p.cameraAim and aimW and aimW > 0 then
 				mount = mount:Lerp(p.cameraAim, aimW)
 			end
-			p.model:PivotTo(if mount and camCF then camCF * mount else cf)
+			p.model:PivotTo(if mount and camCF then camCF * mount elseif p.hand then cf * p.hand else cf)
 			if not p.shown then
 				p.model.Parent = folder
 				p.shown = true
 			end
-			local mz = p.cameraMount and camCF and p.model.PrimaryPart:FindFirstChild("Muzzle")
+			local mz = ((p.cameraMount and camCF) or p.hand) and p.model.PrimaryPart:FindFirstChild("Muzzle")
 			if mz then
 				tip = mz.WorldPosition -- real prop: effects start at its own muzzle (visual only; the server launch is unchanged)
 			elseif p.def.tip then

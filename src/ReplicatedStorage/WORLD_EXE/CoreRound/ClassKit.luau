@@ -274,7 +274,7 @@ K.StunGun = {
 	Nullifier = 1,
 	NullifySeconds = 4.0, -- glitch length (measured in the clip: about 4 s)
 	HoldSeconds = 4.0, -- held in place (horizontal movement, jump, vault, grapple / dash); 0 = no hold
-	DartSpeed = 260, -- visual dart flight (studs/s)
+	DartSpeed = 260, DartScale = 2.5, -- visual dart flight (studs/s)
 	DartSpread = 0.14, -- lower dart drop per stud of distance (a real cartridge's second probe flies about 8 deg low)
 	WireBreak = 80, -- the wires snap if shooter and target end up further apart than this (visual)
 }

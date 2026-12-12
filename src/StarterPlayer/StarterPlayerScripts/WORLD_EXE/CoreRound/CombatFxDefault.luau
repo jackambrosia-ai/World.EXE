@@ -213,11 +213,27 @@ function D.Start(deps)
 		local troot = tgt and (tgt:FindFirstChild("HumanoidRootPart") :: BasePart?)
 		local drop = math.min(dist * S.DartSpread, 1.6)
 		local ends = { p.to, p.to - Vector3.new(0, drop, 0) }
-		local darts, beams, rel = {}, {}, {}
+		local darts, beams, rel, turned = {}, {}, {}, {}
+		local DART_TURN = CFrame.Angles(0, math.pi, 0)
 		for i, e in ends do
-			local dart = part(Vector3.new(0.05, 0.05, 0.3), Color3.fromRGB(235, 200, 40), Enum.Material.Neon)
+			-- the real taser dart (WeaponModels.StunGunDart, CC BY "Taser" by Paris) scaled up by DartScale so it reads at
+			-- range; the part itself is turned 180 deg (needle along its +Z), so it is posed with DART_TURN
+			local dart
 			local a1 = Instance.new("Attachment")
-			a1.Position = Vector3.new(0, 0, 0.15)
+			local wm = game:GetService("ReplicatedStorage"):FindFirstChild("WeaponModels")
+			local real = wm and wm:FindFirstChild("StunGunDart")
+			if real and real.PrimaryPart then
+				local m = real:Clone()
+				m:ScaleTo(math.max(0.1, S.DartScale))
+				dart = m.PrimaryPart
+				dart.Anchored, dart.CanCollide, dart.CanQuery, dart.CanTouch, dart.CastShadow = true, false, false, false, false
+				a1.Position = Vector3.new(0, 0, -dart.Size.Z / 2)
+				m.Parent = folder
+				turned[i] = true
+			else
+				dart = part(Vector3.new(0.05, 0.05, 0.3), Color3.fromRGB(235, 200, 40), Enum.Material.Neon)
+				a1.Position = Vector3.new(0, 0, 0.15)
+			end
 			a1.Parent = dart
 			local b = Instance.new("Beam")
 			b.Attachment0, b.Attachment1 = a0, a1
@@ -265,7 +281,8 @@ function D.Start(deps)
 				end
 				local pos = start:Lerp(e, k)
 				local dir = e - start
-				dart.CFrame = if dir.Magnitude > 0.01 then CFrame.lookAt(pos, pos + dir) else CFrame.new(pos)
+				local cf = if dir.Magnitude > 0.01 then CFrame.lookAt(pos, pos + dir) else CFrame.new(pos)
+				dart.CFrame = if turned[i] then cf * DART_TURN else cf
 				beams[i].CurveSize0 = if k >= 1 then -0.4 else 0
 			end
 			if hl then
