@@ -521,6 +521,8 @@ function C.Equip(slot: number?)
 		local ok
 		if id == "remote_det" then
 			ok = gattr(slot, "Stock") > 0 or gattr(slot, "Placed") > 0
+		elseif id == "jump_pad" or id == "tracking_grenade" then
+			ok = gattr(slot, "Stock") > 0 -- charges (owner 2026-12-12)
 		else
 			ok = now() >= gattr(slot, "Ready")
 		end
@@ -597,16 +599,27 @@ local function useEquipped(alt: boolean, down: boolean)
 		return
 	end
 	-- stun gun / RPG / jump pad / tracking grenade: one use, then back to the gun
-	if now() < gattr(slot, "Ready") then
+	local charged = id == "jump_pad" or id == "tracking_grenade"
+	if now() < gattr(slot, "Ready") or (charged and gattr(slot, "Stock") <= 0) then
 		emit("ability_deny", { id = id, why = "not_ready" })
 		return
 	end
+	local left = gattr(slot, "Stock") - 1
 	d.send("cc_gadget", { slot = slot, n = specSeq, origin = origin, dir = dir, hold = false })
 	if VM then
 		VM.Spend()
 	end
 	equipped = nil
 	setAds(false)
+	-- owner 2026-12-12 (clip): with a charge left, the next one comes straight back into the hand
+	if charged and left > 0 then
+		task.delay(0.45, function()
+			local kit = C.Kit()
+			if not equipped and kit and kit.gadgets[slot] == id and gattr(slot, "Stock") > 0 and not disrupted() then
+				C.Equip(slot)
+			end
+		end)
+	end
 end
 -- every frame: drop an equip that no longer applies; the remote charge hand refills when a charge is in stock
 local function equipStep()
@@ -681,7 +694,7 @@ function C.Gadget(slot: number, down: boolean)
 	local usable
 	if id == "remote_det" then
 		usable = if hold then placed > 0 else stock > 0
-	elseif id == "explosive_mine" then
+	elseif id == "explosive_mine" or id == "jump_pad" or id == "tracking_grenade" then
 		usable = stock > 0
 	else
 		usable = now() >= ready
@@ -1026,20 +1039,24 @@ local function updateHud(dt)
 		local placed = player:GetAttribute("CC_G" .. g .. "Placed") or 0
 		local ready = player:GetAttribute("CC_G" .. g .. "Ready") or 0
 		local regen = player:GetAttribute("CC_G" .. g .. "Regen") or 0
-		if id == "remote_det" or id == "explosive_mine" then
-			local cfg = if id == "remote_det" then ClassKit.RemoteDet else ClassKit.Mine
+		if id == "remote_det" or id == "explosive_mine" or id == "jump_pad" or id == "tracking_grenade" then
+			local cfg = if id == "remote_det" then ClassKit.RemoteDet elseif id == "explosive_mine" then ClassKit.Mine elseif id == "jump_pad" then ClassKit.JumpPad else ClassKit.Tracking
 			local left = regen - now()
-			b.maxStock, b.stock = cfg.Stock, stock
+			local max = math.floor(cfg.Stock + 0.5)
+			b.maxStock, b.stock = max, stock
 			b.state = if stock > 0 then "ready" else "empty"
-			b.seconds = if stock <= 0 and left > 0 then left else nil
-			b.frac = if stock <= 0 and left > 0 then 1 - left / cfg.Regen else 1
+			-- owner 2026-12-12: the recharge shows whenever a charge is missing (not only at zero), until all are back
+			b.seconds = if stock < max and left > 0 then left else nil
+			b.frac = if stock < max and left > 0 then 1 - left / cfg.Regen else 1
 			if id == "remote_det" then
 				b.text = if placed > 0 then string.format("%d SET · HOLD", placed) elseif stock > 0 then "READY" else ""
 				if placed > 0 and stock <= 0 then
 					b.state = "active" -- nothing left to throw, but the placed charges can still be detonated
 				end
-			else
+			elseif id == "explosive_mine" then
 				b.text = if placed > 0 then string.format("%d ARMED", placed) elseif stock > 0 then "READY" else ""
+			else
+				b.text = if stock > 0 then "READY" elseif placed > 0 then "PLACED" else ""
 			end
 		else
 			local cfg = GADGET_CFG[id]

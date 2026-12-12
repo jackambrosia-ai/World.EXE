@@ -291,15 +291,24 @@ K.RemoteDet = {
 
 -- Jump Pad (Medium): one pad, anyone may use it (teammates and enemies, as in the reference); up launch + part of the
 -- user's horizontal momentum (capped). Per-character reuse delay prevents bouncing chains.
+-- owner 2026-12-12 (THE FINALS clip, private intake 28bd6e47...): 2 charges that recharge one after the other until
+-- both are back; the pad is tossed ahead while running, and the bounce carries the runner's movement on (full
+-- horizontal speed kept, was 0.6 / cap 40). Old behaviour: Stock 1, MaxPlaced 1, KeepHorizontal 0.6, MaxHorizontal 40,
+-- ArmSeconds 0.4, DropAhead 0.
 K.JumpPad = {
-	Cooldown = 18, PlaceRange = 12, ArmSeconds = 0.4, Lifetime = 30, Hp = 150,
-	LaunchUp = 92, KeepHorizontal = 0.6, MaxHorizontal = 40, Radius = 3.4, ReuseDelay = 0.9,
+	Stock = 2, Regen = 18, MaxPlaced = 2, UseDelay = 0.5,
+	Cooldown = 18, PlaceRange = 12, ArmSeconds = 0.25, Lifetime = 30, Hp = 150,
+	DropAhead = 1, -- aimed at nothing in range (running, looking ahead): the pad lands on the ground PlaceRange ahead (0 = at the feet)
+	LaunchUp = 92, KeepHorizontal = 1.0, MaxHorizontal = 60, Radius = 3.4, ReuseDelay = 0.9,
 	LaunchWindow = 2.5, -- s: the server speed monitor accepts the launch speeds this long
 	Equip = 1, -- owner 2026-12-12: E / F takes it out, left click throws it (0 = old instant use on the key)
 }
 
 -- Tracking Grenade (Medium): thrown, sticks, pulses; enemies in range are revealed ONLY to the thrower's team.
+-- owner 2026-12-12 (sonar grenade in the same clip): 2 charges, thrown one after the other, recharging until both are
+-- back. Old behaviour: Stock 1.
 K.Tracking = {
+	Stock = 2, Regen = 22, UseDelay = 0.5,
 	Cooldown = 22, ThrowSpeed = 75, Gravity = 120, MaxFlight = 3, Radius = 24,
 	Pulses = 4, PulseEvery = 1.6, FirstPulse = 0.5, RevealSeconds = 2.0, Hp = 20,
 	Equip = 1, -- owner 2026-12-12: E / F takes it out, left click throws it (0 = old instant use on the key)

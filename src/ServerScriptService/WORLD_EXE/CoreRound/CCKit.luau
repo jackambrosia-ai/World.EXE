@@ -271,7 +271,7 @@ local function aimLine(a, payload): (Vector3?, Vector3?)
 end
 
 -- placement on a surface along the aim, within `range` of the chest
-local function placeOn(a, payload, range: number, needUp: number?): (RaycastResult?, string?)
+local function placeOn(a, payload, range: number, needUp: number?, noFeet: boolean?): (RaycastResult?, string?)
 	local origin, dir = aimLine(a, payload)
 	local chest = chestOf(a)
 	if not origin or not dir or not chest then
@@ -279,6 +279,9 @@ local function placeOn(a, payload, range: number, needUp: number?): (RaycastResu
 	end
 	local extra = (origin - chest).Magnitude
 	local hit = worldRay(origin, dir * (range + extra + 2))
+	if not hit and noFeet then
+		return nil, "no_surface"
+	end
 	if not hit then
 		-- aimed at nothing: drop at the feet
 		local root = CC.Root(a)
@@ -887,17 +890,48 @@ end
 local function jumpPad(a, g, payload)
 	local J = ClassKit.JumpPad
 	local t = now()
+	if g.stock <= 0 then
+		return CC.Refuse(a.player, "cc_gadget", payload.n, "no_stock")
+	end
 	if t < g.readyAt then
 		return CC.Refuse(a.player, "cc_gadget", payload.n, "cooldown")
 	end
-	local hit, why = placeOn(a, payload, J.PlaceRange, 0.7)
+	local ahead = J.DropAhead >= 0.5
+	local hit, why = placeOn(a, payload, J.PlaceRange, 0.7, ahead)
+	if not hit and ahead and (why == "range" or why == "surface" or why == "no_surface") then
+		-- owner 2026-12-12: tossed ahead while running. Nothing usable on the aim line within range: the pad lands on the
+		-- ground PlaceRange ahead of the chest (flat aim direction), if there is open floor there.
+		local _, dir = aimLine(a, payload)
+		local chest = chestOf(a)
+		local flat = dir and Vector3.new(dir.X, 0, dir.Z)
+		if chest and flat and flat.Magnitude > 0.05 then
+			local spot = chest + flat.Unit * (J.PlaceRange - 1)
+			local wall = worldRay(chest, spot - chest)
+			if wall then
+				spot = wall.Position - flat.Unit * (J.Radius * 0.6)
+			end
+			local down = worldRay(spot + Vector3.new(0, 1, 0), Vector3.new(0, -14, 0))
+			if down and down.Normal.Y >= 0.7 and not CCDestruct.Broken(down.Instance) then
+				hit, why = down, nil
+			end
+		end
+		if not hit then
+			hit, why = placeOn(a, payload, J.PlaceRange, 0.7) -- no open floor ahead: the old rule (aim point, else the feet)
+		end
+	end
 	if not hit then
 		return CC.Refuse(a.player, "cc_gadget", payload.n, why)
 	end
-	for _, o in placedOf(a, "jump_pad") do
-		removeObj(o, "replaced")
+	-- at most MaxPlaced pads out: the oldest goes
+	local out = placedOf(a, "jump_pad")
+	table.sort(out, function(x, y)
+		return x.id < y.id
+	end)
+	for i = 1, #out - math.max(1, math.floor(J.MaxPlaced + 0.5)) + 1 do
+		removeObj(out[i], "replaced")
 	end
-	g.readyAt = t + J.Cooldown
+	spend(g, J)
+	g.readyAt = t + J.UseDelay
 	local cf = CFrame.new(hit.Position + Vector3.new(0, 0.3, 0)) * CFrame.Angles(0, 0, math.rad(90))
 	local part = newPart("JumpPad", Vector3.new(0.6, J.Radius * 2, J.Radius * 2), cf, Color3.fromRGB(60, 64, 72), Enum.PartType.Cylinder)
 	part.CanCollide = true
@@ -913,6 +947,9 @@ end
 local function throwGrenade(a, g, payload)
 	local T = ClassKit.Tracking
 	local t = now()
+	if g.stock <= 0 then
+		return CC.Refuse(a.player, "cc_gadget", payload.n, "no_stock")
+	end
 	if t < g.readyAt then
 		return CC.Refuse(a.player, "cc_gadget", payload.n, "cooldown")
 	end
@@ -921,7 +958,8 @@ local function throwGrenade(a, g, payload)
 	if not dir or not chest then
 		return CC.Refuse(a.player, "cc_gadget", payload.n, "bad")
 	end
-	g.readyAt = t + T.Cooldown
+	spend(g, T)
+	g.readyAt = t + T.UseDelay
 	local part = newPart("TrackingGrenade", Vector3.new(0.9, 0.9, 0.9), CFrame.new(chest + dir * 1.5), Color3.fromRGB(80, 220, 160), Enum.PartType.Ball)
 	part.Material = Enum.Material.Neon
 	addObj({ kind = "tracking_grenade", owner = a.model, ownerPlayer = a.player, part = part, armAt = 0, hp = T.Hp, vel = dir * T.ThrowSpeed + Vector3.new(0, 12, 0), flying = true, pulses = 0, expire = t + T.MaxFlight + T.FirstPulse + T.PulseEvery * T.Pulses + 1 })
@@ -1171,10 +1209,17 @@ function K.Update(dt: number)
 			for _, g in a.k.g do
 				local cfg = K.Cfg(g.id)
 				local max = cfg and cfg.Stock
-				if max and g.stock < max and g.regenAt > 0 and t >= g.regenAt then
-					g.stock += 1
-					g.regenAt = if g.stock < max then t + cfg.Regen else 0
-					changed = true
+				-- every charge comes back, one Regen after the other, until the stock is full (owner 2026-12-12: applies to
+				-- every multi-charge gadget on every class). A missing timer below full stock is restarted.
+				if max and g.stock < max then
+					if g.regenAt <= 0 then
+						g.regenAt = t + cfg.Regen
+						changed = true
+					elseif t >= g.regenAt then
+						g.stock += 1
+						g.regenAt = if g.stock < max then t + cfg.Regen else 0
+						changed = true
+					end
 				end
 			end
 			if a.k.rp then
