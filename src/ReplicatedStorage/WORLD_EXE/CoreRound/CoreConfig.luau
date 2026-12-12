@@ -379,7 +379,8 @@ CoreConfig.Tuning = {
 	-- hook; it extends, attaches and reels you in automatically; WASD + camera steer / swing; tap Q again to detach
 	-- (momentum kept) or to cancel an extending shot. States: Idle -> Extending -> Attached -> Retracting.
 	Grapple = {
-		Range = 200, -- studs (~57 m), owner-selected
+		-- owner 2026-12-12 "Yes, 25 m" (THE FINALS wiki: 25 m max range) x 3.4896 studs/m; was 200 (~57 m). Dev switch Grapple_Range
+		Range = 87.2,
 		-- Cooldown matches a real THE FINALS match (official 12.00 notes, 2026-10-20: variable, depends on how long the
 		-- grapple was active, min 4 s, max 7.5 s, one charge; the exact curve is not published). Here: starts at DETACH,
 		-- 4 s + 3.5 s x (attached time / MaxSeconds). (The owner clip's 1-2 s re-throws were a practice / event arena.)
