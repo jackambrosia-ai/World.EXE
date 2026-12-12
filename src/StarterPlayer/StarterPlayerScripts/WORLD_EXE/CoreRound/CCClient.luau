@@ -733,6 +733,9 @@ local function padCheck()
 					h = h.Unit * J.MaxHorizontal
 				end
 				Movement.Impulse(h + Vector3.new(0, J.LaunchUp, 0), 0.8, "jump_pad")
+				if d.padFlight then
+					d.padFlight(if J.FlightGravity > 0 then J.FlightGravity else nil) -- clip airtime (owner 2026-12-12)
+				end
 				d.send("cc_pad_use", { id = p:GetAttribute("CC_Id") })
 				emit("jump_pad_launch", { pos = p.Position, model = c, own = true })
 				return

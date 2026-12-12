@@ -304,7 +304,11 @@ K.JumpPad = {
 	-- small tree, below the two-storey roof line). 39 gives about 16.8 studs = 4.8 m under the base jump gravity (owner rule
 	-- 2026-12-11: base gravity always), which makes the airtime about 1.7 s; matching 1.25 s too would need about 1.9x
 	-- gravity during the pad flight (not done: owner call). Was 92 (94 studs).
-	LaunchUp = 39, KeepHorizontal = 1.0, MaxHorizontal = 60, Radius = 3.4, ReuseDelay = 0.9,
+	-- owner 2026-12-12 "Yes, match airtime": the pad flight has its own gravity, FlightGravity 86 studs/s^2 (about 1.9x the
+	-- Medium jump gravity), until the landing; with LaunchUp 54 that is the bounce in the clip: about 17 studs (4.8 m) up
+	-- and about 1.25 s in the air. Base-gravity version (same height, 1.68 s): FlightGravity 0, LaunchUp 39.
+	FlightGravity = 86,
+	LaunchUp = 54, KeepHorizontal = 1.0, MaxHorizontal = 60, Radius = 3.4, ReuseDelay = 0.9,
 	LaunchWindow = 2.5, -- s: the server speed monitor accepts the launch speeds this long
 	Equip = 1, -- owner 2026-12-12: E / F takes it out, left click throws it (0 = old instant use on the key)
 }

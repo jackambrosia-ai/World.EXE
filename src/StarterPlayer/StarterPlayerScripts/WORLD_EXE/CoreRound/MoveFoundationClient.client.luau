@@ -210,7 +210,7 @@ Grapple.Start({
 FPHand.Start()
 CameraMode.Start(Aim)
 if CCClient then
-	CCClient.Start({ send = send, aimRay = Aim.Ray, movement = Movement, fx = Fx, toast = function(s) DevPanel.Toast(s) end, firstPerson = CameraMode.FirstPerson })
+	CCClient.Start({ send = send, aimRay = Aim.Ray, movement = Movement, padFlight = Locomotion.FlightGravity, fx = Fx, toast = function(s) DevPanel.Toast(s) end, firstPerson = CameraMode.FirstPerson })
 end
 -- v1.3 gunplay lab panel (G): Studio test tool only
 local CCGunLab = if CCClient and RunService:IsStudio() then require(here:WaitForChild("CCGunLab")) else nil

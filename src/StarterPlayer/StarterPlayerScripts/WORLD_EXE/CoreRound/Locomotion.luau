@@ -206,6 +206,19 @@ end
 Locomotion.GravityAssist = function(): boolean
 	return false
 end
+-- Jump pad flight gravity (owner 2026-12-12, "Yes, match airtime": the ONE agreed exception to the base-gravity rule).
+-- From the pad launch until the next landing, or until an ability takes the velocity, the fall uses this gravity
+-- (studs/s^2, never more than Workspace gravity) instead of the jump gravity; after that everything is back on the
+-- jump gravity. nil = no pad flight.
+local flightG: number? = nil
+local flightT = -10
+function Locomotion.FlightGravity(g: number?)
+	flightG = if g and g > 0 then g else nil
+	flightT = os.clock()
+end
+function Locomotion.InPadFlight(): boolean
+	return flightG ~= nil
+end
 
 function Locomotion.SetSprint(down: boolean)
 	sprintHeld = down
@@ -317,7 +330,7 @@ function Locomotion.Start(deps: { vault: (string) -> boolean, slideActive: () ->
 				gAtt, gForce = a, f
 			end
 			local f = gForce :: VectorForce
-			f.Force = Vector3.new(0, hrp.AssemblyMass * (workspace.Gravity - Locomotion.JumpGravity()), 0)
+			f.Force = Vector3.new(0, hrp.AssemblyMass * (workspace.Gravity - math.min(workspace.Gravity, flightG or Locomotion.JumpGravity())), 0)
 			f.Enabled = true
 		elseif gForce then
 			gForce.Enabled = false
@@ -367,6 +380,7 @@ function Locomotion.Start(deps: { vault: (string) -> boolean, slideActive: () ->
 		cur, prevH, bufferUntil, sprintToggled, crouchHeld = 0, nil, 0, false, false
 		jumpedSinceGround = false
 		tainted, wasAir, gForce, gAtt = false, false, nil, nil
+		flightG = nil
 		relKeep, relGround = false, false
 		relLVDrop()
 		Low.Want("crouch", false)
@@ -445,6 +459,11 @@ function Locomotion.Start(deps: { vault: (string) -> boolean, slideActive: () ->
 			tainted = false
 		elseif not inAir and owner == nil and os.clock() - taintT > 0.15 then
 			tainted = false
+		end
+		-- pad flight ends on the landing (0.2 s grace: the launch frame can still read as grounded) or when an ability
+		-- takes the velocity (grapple, dash, ...): from then on the jump gravity applies again
+		if flightG and ((owner ~= nil and owner ~= "slide") or (not inAir and os.clock() - flightT > 0.2) or hum.Health <= 0) then
+			flightG = nil
 		end
 		setGravityAssist(hrp, inAir and hum.Health > 0 and ordinary(owner))
 		-- take-off / landing events + the shared state snapshot
