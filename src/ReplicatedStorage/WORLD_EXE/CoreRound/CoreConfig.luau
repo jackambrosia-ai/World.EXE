@@ -420,6 +420,9 @@ CoreConfig.Tuning = {
 		-- aims the feet (not the waist) at the anchor point, and if you are on the floor when it attaches you pop up at
 		-- this upward speed (studs/s; 0 = off). First value, not measured from the reference.
 		GroundPop = 16,
+		-- owner 2026-12-12 ("Yes, keep speed"): landing from a grapple release with no key held keeps the carried speed
+		-- and slides it down at this rate (studs/s per s) to the run speed, instead of stopping at once; 0 = previous
+		ReleaseGroundDecay = 8,
 		GroundLift = 2.5, -- ... and the feet aim this far ABOVE the ground anchor, so you stay just off the floor over it
 		AssistDistance = 9, -- detaching this close to a top surface / ledge lip ...
 		AssistUp = 14, -- ... raises upward speed to at least this (small landing assist, not a launch)

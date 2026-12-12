@@ -67,6 +67,7 @@ local lastJumpReq = 0
 local prevH: Vector3? = nil
 local lastOwner: string? = nil
 local relKeep = false -- grapple release momentum (owner 2026-12-12): set at release, cleared on landing / new owner
+local relGround = false -- owner 2026-12-12: after a grapple release, a keyless landing keeps the speed (slides down)
 local sprinting = false
 local tryVault: (source: string) -> boolean = function(_s)
 	return false
@@ -322,6 +323,7 @@ function Locomotion.Start(deps: { vault: (string) -> boolean, slideActive: () ->
 		cur, prevH, bufferUntil, sprintToggled, crouchHeld = 0, nil, 0, false, false
 		jumpedSinceGround = false
 		tainted, wasAir, gForce, gAtt = false, false, nil, nil
+		relKeep, relGround = false, false
 		Low.Want("crouch", false)
 	end)
 
@@ -413,7 +415,43 @@ function Locomotion.Start(deps: { vault: (string) -> boolean, slideActive: () ->
 		-- (the release frame itself can still be in the cable's Physics state; near a surface FloorMaterial can read solid
 		-- while still falling, so the carried momentum is only dropped on a real landing / another owner / death)
 		if relKeep and (owner ~= nil or hum.Health <= 0 or (not inAir and st ~= Enum.HumanoidStateType.Physics)) then
+			relGround = owner == nil and hum.Health > 0 and not inAir and CoreConfig.Tune("Grapple", "ReleaseGroundDecay") > 0
 			relKeep = false
+		end
+		if relGround then
+			-- keyless landing after a grapple: hold the landing speed and let it fall to the run speed at
+			-- ReleaseGroundDecay; forward / sideways keys steer it (speed kept, ground Accel turn rate); the back key, a new
+			-- jump / fall, another ability, death or a wall ahead hands back to normal movement
+			local md = hum.MoveDirection
+			local run = CoreConfig.Tune("Move", "RunSpeed")
+			local p = prevH
+			local back = p ~= nil and md.Magnitude >= 0.1 and p.Magnitude > 1e-3 and Vector3.new(md.X, 0, md.Z).Unit:Dot(p.Unit) < -0.3 -- clearly backward (pure sideways is a steer)
+			if owner ~= nil or hum.Health <= 0 or inAir or back or p == nil or p.Magnitude <= run then
+				relGround = false
+			else
+				local ns = math.max(run, p.Magnitude - CoreConfig.Tune("Grapple", "ReleaseGroundDecay") * dt)
+				local dir = p.Unit
+				local fl = Vector3.new(md.X, 0, md.Z)
+				if fl.Magnitude >= 0.1 then
+					local u = fl.Unit
+					local ang = math.acos(math.clamp(dir:Dot(u), -1, 1))
+					if ang > 1e-4 then
+						local turn = math.min(ang, Locomotion.Prof("Accel") * dt / p.Magnitude)
+						local side = (u - dir * dir:Dot(u)).Unit
+						dir = dir * math.cos(turn) + side * math.sin(turn)
+					end
+				end
+				local nh = dir * ns
+				params.FilterDescendantsInstances = { player.Character :: Instance }
+				local hit = workspace:Raycast(hrp.Position, nh.Unit * (1.6 + ns * dt), params)
+				if hit and math.abs(hit.Normal.Y) < 0.7 then
+					relGround = false
+				else
+					hrp.AssemblyLinearVelocity = Vector3.new(nh.X, v.Y, nh.Z)
+					prevH = nh
+					return
+				end
+			end
 		end
 		local airK = air or (relKeep and inAir)
 		if CoreConfig.Tune("Found", "AirControl") < 0.5 or owner ~= nil or wasOwner ~= nil or not airK or prevH == nil then
@@ -432,7 +470,7 @@ function Locomotion.Start(deps: { vault: (string) -> boolean, slideActive: () ->
 			local nh = p
 			if md.Magnitude >= 0.1 then
 				local u = md.Unit
-				if sp > 1 and u:Dot(p / sp) >= 0 then
+				if sp > 1 and u:Dot(p / sp) >= -0.3 then -- pure sideways is a turn, not a brake
 					-- forward / sideways input TURNS the carried velocity toward the held direction (same sideways
 					-- acceleration as AirAccel, speed kept); a carried speed below the walk speed still accelerates
 					local cur = p / sp

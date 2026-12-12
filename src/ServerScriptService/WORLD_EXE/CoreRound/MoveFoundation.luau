@@ -272,6 +272,7 @@ local DEV_KEYS: { [string]: { any } } = {
 	Grapple_FeetToAnchor = { 0, 1 }, -- 2026-12-12 pull aims the feet (1) / the waist (0) at a plain anchor
 	Grapple_BackLift = { 0, 20 }, -- 2026-12-12 S raises the aim point up to this many studs
 	Grapple_GroundLift = { 0, 10 }, -- 2026-12-12 ground grapple: feet aim this far above the point
+	Grapple_ReleaseGroundDecay = { 0, 100 }, -- 2026-12-12 keyless landing after a grapple: speed decay (0 = stop at once)
 	Grapple_GroundPop = { 0, 40 }, -- 2026-12-12 ground grapple: upward pop on attach from the floor (0 = off)
 }
 
