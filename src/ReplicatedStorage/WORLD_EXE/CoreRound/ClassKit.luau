@@ -364,6 +364,65 @@ K.Breakable = {
 	DebrisPerBreak = 8, DebrisBudget = 60, DebrisSeconds = 3.5,
 }
 
+---------------------------------------------------------------------------------------------------------- Overclock
+-- KILLSTREAK & OVERCLOCK v1 (owner directive 2026-12-16). Every value here is provisional and live-tunable (Tuning Lab,
+-- tab "Overclock"). Server: CCOverclock. Client: OCClient + OverclockHud.
+K.Overclock = {
+	Kills = 6, -- consecutive credited enemy-player eliminations without dying
+	SpeedMult = 1.10, -- ground movement speed (walk / sprint target only; slides, carries and impulses are not scaled)
+	JumpApexMult = 1.15, -- ordinary jump apex (launch speed rises by sqrt; the jump gravity is unchanged)
+	DamageResist = 0.05, -- fraction of incoming damage removed
+}
+-- Light: Dual Grapple. Slot 1 = the standard grapple (Q, unchanged). Slot 2 = the Overclock tether (second key).
+-- Either slot can latch an enemy: the enemy is pulled along the cable toward the Light, and the Light's speed AWAY from
+-- the enemy along the cable is added (momentum transfer).
+K.OcGrapple = {
+	Cooldown2 = 6, MissCooldown2 = 0.6, MaxSeconds2 = 4,
+	PullAccel2 = 150, PullSpeed2 = 62, ArriveDistance2 = 6, -- slot 2 on a surface, on its own
+	AssistAccel2 = 90, -- slot 2 on a surface while slot 1 is also attached: extra pull toward the second anchor
+	EnemySeconds = 1.6, -- longest an enemy stays on the cable
+	EnemyReel = 34, -- base speed the enemy is reeled toward the Light (studs/s) with the Light standing still
+	EnemyTransfer = 0.9, -- fraction of the Light's speed along the cable that is added to the enemy
+	EnemyMaxSpeed = 90, -- bound on the enemy's speed along the cable
+	EnemyLift = 9, -- small upward part so a grounded enemy leaves the floor
+	EnemyNear = 7, -- the cable lets go when the enemy is this close
+	EnemyBreak = 115, -- ... or this far
+	EnemyImmune = 2.5, -- after a release the enemy cannot be latched again for this long
+	EnemyLosGrace = 0.3, -- cable blocked by geometry this long = release
+	EnemyCooldown = 6, -- cooldown of the slot that latched an enemy, from release
+	HitRadius = 2.2, -- hook-to-enemy hit distance (client probe; the server checks range and line of sight)
+}
+-- Medium: Gravity Lock (Overclocked Shockwave).
+K.GravityLock = {
+	Suspend = 1.5, -- seconds every enemy caught by the blast hangs in place
+	HoldMax = 1.5, -- extra seconds the ONE selected enemy can be held
+	HoldDistance = 15, -- held position: this far along the Medium's aim
+	HoldSpeed = 34, -- bound on how fast the held enemy follows the aim
+	ThrowSpeed = 64, ThrowUp = 8, -- first test 78 / 10: an upward throw carried a dummy ~130 studs
+	Stun = 0.5, -- after a thrown enemy hits something
+	Immune = 4, -- after any gravity lock ends, no new one on that enemy for this long
+	SelectAngle = 18, -- degrees from the crosshair to pick a suspended enemy
+	SelectRange = 90,
+}
+-- Heavy: Seismic Leap (hold Q to charge, release to leap, Q again in the air = crash). Rampage stays on a Q tap.
+-- Overclock look: the original Super Dash afterimages (OCAfterimage, client). Pool / Life / MinInterval are the
+-- original's values; Spacing (studs travelled per copy) makes the rate follow the speed; MinSpeed = standing still.
+K.OcAfterimage = { Pool = 16, Life = 0.65, MinInterval = 0.042, Spacing = 2.5, MinSpeed = 3, MaxActive = 24 }
+
+K.SeismicLeap = {
+	HoldToCharge = 0.22, -- Q held longer than this starts the leap charge (shorter = Rampage)
+	ChargeSeconds = 1.0, -- hold time from minimum to full charge
+	MinApex = 9, MaxApex = 30, -- studs above the launch height
+	MinDistance = 18, MaxDistance = 62, -- horizontal travel on level ground
+	Cooldown = 14,
+	AirControl = 14, -- studs/s^2 of steering in the air (never faster than the launch speed)
+	CrashMinHeight = 5, CrashSpeed = 120, CrashKeep = 0.3,
+	Radius = 14, Damage = 110, MinDamage = 30, -- centre / edge
+	PushOut = 62, PushUp = 26, EdgeFrac = 0.35, -- knockback at the centre; EdgeFrac of it at the edge
+	StructRadius = 9, StructDamage = 200, -- designated breakables only (CCDestruct)
+	Timeout = 6,
+}
+
 ---------------------------------------------------------------------------------------------------------- helpers
 function K.KitOf(class)
 	return K.Kits[class]
@@ -403,7 +462,7 @@ do
 			end
 		end
 	end
-	for _, root in { "Health", "Regen", "Weapons", "StunGun", "RemoteDet", "Shockwave", "Rampage", "JumpPad", "Tracking", "Mine", "Rpg", "Explosion", "Breakable" } do
+	for _, root in { "Health", "Regen", "Weapons", "StunGun", "RemoteDet", "Shockwave", "Rampage", "JumpPad", "Tracking", "Mine", "Rpg", "Explosion", "Breakable", "Overclock", "OcGrapple", "GravityLock", "SeismicLeap", "OcAfterimage" } do
 		walk(K[root], "CKTune__" .. root)
 	end
 	local function apply(attr)

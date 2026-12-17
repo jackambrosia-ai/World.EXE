@@ -210,7 +210,7 @@ Grapple.Start({
 FPHand.Start()
 CameraMode.Start(Aim)
 if CCClient then
-	CCClient.Start({ send = send, aimRay = Aim.Ray, movement = Movement, padFlight = Locomotion.FlightGravity, fx = Fx, toast = function(s) DevPanel.Toast(s) end, firstPerson = CameraMode.FirstPerson })
+	CCClient.Start({ send = send, aimRay = Aim.Ray, movement = Movement, padFlight = Locomotion.FlightGravity, rebase = Locomotion.Rebase, fx = Fx, toast = function(s) DevPanel.Toast(s) end, firstPerson = CameraMode.FirstPerson })
 end
 -- v1.3 gunplay lab panel (G): Studio test tool only
 local CCGunLab = if CCClient and RunService:IsStudio() then require(here:WaitForChild("CCGunLab")) else nil
@@ -302,6 +302,9 @@ local function useAbility(): string
 		return "held"
 	end
 	if ab == "grapple" then
+		if CCClient and CCClient.OC.GrapplePress(1) then
+			return "oc_release" -- Overclock: Q lets go of an enemy on the standard grapple's cable
+		end
 		return Grapple.Activate(nil)
 	elseif ab == "superdash" or ab == "dash" then
 		return Movement.Press()

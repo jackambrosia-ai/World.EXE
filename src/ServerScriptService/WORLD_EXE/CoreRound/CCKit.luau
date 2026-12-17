@@ -379,7 +379,10 @@ local function swBlast(a, pos: Vector3, empowered: boolean, orbId: number)
 						if S.BlastDamage > 0 then
 							CC.Damage(o, S.BlastDamage * k, a, "shockwave", { at = pos })
 						end
-						CC.Knock(o, vel, a, "shockwave")
+						-- Overclock (Gravity Lock): the enemy is suspended where it is instead of being knocked away
+						if not CC.OC.ShockwaveHit(a, o) then
+							CC.Knock(o, vel, a, "shockwave")
+						end
 						if empowered and S.EmpowerGlitch > 0 then
 							CC.Disrupt(o, S.EmpowerGlitch, 0, false, a, "shockwave_glitch")
 						end
@@ -401,6 +404,7 @@ local function swBlast(a, pos: Vector3, empowered: boolean, orbId: number)
 		end
 	end
 	local structs = CCDestruct.Area(pos, R * 0.6, ClassKit.Breakable.ShockwaveDamage, "shockwave", a.name)
+	CC.OC.ShockwaveField(a, pos, R)
 	ctx.fireAll("cc_fx", { kind = "sw_blast", id = orbId, model = a.model, pos = pos, radius = R, empowered = empowered })
 	ctx.log({ kind = "shockwave_blast", player = a.name, hits = hits, self = self, props = props, structs = structs, empowered = empowered })
 end
@@ -1078,6 +1082,9 @@ function K.Handle(a, op: string, payload)
 		if kit.spec == "shockwave" then
 			return shockwave(a, payload)
 		elseif kit.spec == "rampage" then
+			if CC.OC.Leaping(a) then
+				return CC.Refuse(a.player, op, payload.n, "leaping") -- Seismic Leap owns the body
+			end
 			return rampage(a, payload)
 		end
 		return CC.Refuse(a.player, op, payload.n, "not_this_spec")

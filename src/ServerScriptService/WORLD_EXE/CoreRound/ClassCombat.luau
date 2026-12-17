@@ -28,6 +28,7 @@ local MoveFoundation = require(script.Parent:WaitForChild("MoveFoundation"))
 local CCDestruct = require(script.Parent:WaitForChild("CCDestruct"))
 local CCWeapons = require(script.Parent:WaitForChild("CCWeapons"))
 local CCKit = require(script.Parent:WaitForChild("CCKit"))
+local CCOverclock = require(script.Parent:WaitForChild("CCOverclock")) -- Killstreak & Overclock v1
 
 local CC = {}
 local ENABLED = false
@@ -313,6 +314,11 @@ function CC.SpeedWindow(p: Player): (number?, number?)
 		return nil, nil
 	end
 	local h, v = CCKit.SpeedCaps(a)
+	local oh, ov = CCOverclock.SpeedCaps(a) -- Overclock run / jump buffs, slot 2 tether
+	if oh then
+		h = math.max(h or 0, oh)
+		v = math.max(v or 0, ov)
+	end
 	local lh, lv = CC.LaunchCaps(a)
 	if lh then
 		h = math.max(h or 0, lh)
@@ -329,6 +335,7 @@ local function eliminate(a, src, cause: string)
 	a.model:SetAttribute("CC_HeldUntil", nil)
 	publishHp(a)
 	CCKit.Cleanup(a, "eliminated")
+	CCOverclock.OnElim(a, src, cause) -- killstreak credit / reset (after the victim is marked dead)
 	ctx.fireAll("cc_kill", { victim = a.model, by = src and src.model, cause = cause })
 	ctx.log({ kind = "elim", target = a.name, by = src and src.name, cause = cause })
 	if not a.player then
@@ -337,6 +344,7 @@ local function eliminate(a, src, cause: string)
 			if actors[a.model] == a and a.model.Parent then
 				a.alive = true
 				a.hp = a.max
+				CCOverclock.OnRevive(a)
 				a.disruptUntil, a.immuneUntil, a.reDisruptUntil = 0, 0, 0
 				a.heldUntil = 0
 				a.model:SetAttribute("CC_HeldUntil", nil)
@@ -386,6 +394,7 @@ function CC.Damage(a, amount: number, src, cause: string, opts): number
 		end
 		table.insert(a.chain, { t = t, d = amount })
 	end
+	amount *= CCOverclock.DamageScale(a) -- Overclock damage resistance (5 %)
 	local before = a.hp
 	a.hp = math.max(0, a.hp - amount)
 	a.lastDamage = t
@@ -509,6 +518,7 @@ function CC.OnCharacter(p: Player, c: Model)
 		CCKit.Cleanup(old, "respawn")
 	end
 	CC.Register(c, p)
+	CCOverclock.OnCharacter(p)
 	ctx.log({ kind = "cc_spawn", player = p.Name, class = classOf(c, p) })
 end
 
@@ -517,17 +527,21 @@ function CC.OnDied(p: Player)
 	if a then
 		a.alive = false
 		CCKit.Cleanup(a, "died")
+		CCOverclock.CleanupActor(a, "died")
 	end
+	CCOverclock.OnDied(p) -- any death ends the streak and Overclock
 end
 
 function CC.OnLeave(p: Player)
 	for m, a in actors do
 		if a.player == p then
 			CCKit.Cleanup(a, "left")
+			CCOverclock.CleanupActor(a, "left")
 			actors[m] = nil
 		end
 	end
 	CCKit.ForgetOwner(p)
+	CCOverclock.OnLeave(p)
 end
 
 -- class / preset change (yard only): new health pool and weapon, gadgets cleaned up
@@ -537,6 +551,7 @@ local function onClassChange(p: Player)
 		return
 	end
 	CCKit.Cleanup(a, "class_change")
+	CCOverclock.OnClassChange(p) -- a kit change does not keep a streak
 	a.class = classOf(a.model, p)
 	a.max = ClassKit.Health[a.class]
 	a.hp = a.max
@@ -604,6 +619,9 @@ function CC.Handle(p: Player, op: string, payload: { [string]: any }): boolean
 			CC.Refuse(p, op, nil, "not_authorized")
 			return true
 		end
+		if CCOverclock.Dev(p, payload) then
+			return true
+		end
 		if payload.op == "reset" then
 			CC.ResetYard()
 		elseif payload.op == "heal" and a then
@@ -644,7 +662,11 @@ function CC.Handle(p: Player, op: string, payload: { [string]: any }): boolean
 		CC.Refuse(p, op, payload.n, "dead")
 		return true
 	end
-	if op == "cc_fire" or op == "cc_reload" or op == "cc_ads" then
+	if op == "cc_oc" then
+		CCOverclock.Handle(a, payload)
+	elseif op == "cc_fire" and CCOverclock.Crashing(a) then
+		CC.Refuse(p, op, payload.n, "crash") -- no weapon during the committed Seismic crash
+	elseif op == "cc_fire" or op == "cc_reload" or op == "cc_ads" then
 		CCWeapons.Handle(a, op, payload)
 	else
 		CCKit.Handle(a, op, payload)
@@ -654,6 +676,7 @@ end
 
 function CC.ResetYard()
 	local n = CCDestruct.Reset()
+	CCOverclock.ResetAll("round") -- a round transition keeps no streak
 	CCKit.ClearAll("reset")
 	for _, a in actors do
 		a.hp = a.max
@@ -701,6 +724,7 @@ function CC.Update(dt: number)
 	end
 	CCWeapons.Update(dt)
 	CCKit.Update(dt)
+	CCOverclock.Update(dt)
 	-- Class Test Yard teleport pads (CollectionService tag CC_Teleport, attribute CC_To): server moves the character
 	teleTimer += dt
 	if teleTimer >= 0.2 then
@@ -739,6 +763,8 @@ function CC.Init(c)
 	CCDestruct.Init({ fire = ctx.fireAll, log = ctx.log })
 	CCWeapons.Init(CC, ctx)
 	CCKit.Init(CC, ctx)
+	CCOverclock.Init(CC, ctx)
+	CC.OC = CCOverclock
 	-- players who joined before Init (the Core Round entry connects players first)
 	for _, p in Players:GetPlayers() do
 		CC.OnPlayerAdded(p)
@@ -779,6 +805,8 @@ function CC.Test(op: string, a1: any, a2: any, a3: any): any
 		return CCWeapons.ShotLog(a1)
 	elseif op == "Kit" then
 		return CCKit.Test(a1, a2, a3)
+	elseif op == "OC" then -- Killstreak & Overclock: OC <op> <a> <b> (packed in a table for a third value)
+		return CCOverclock.Test(a1, a2, a3 and a3.a, a3 and a3.b)
 	elseif op == "Launch" then -- v1.1 speed-window test: Launch(name, hcap, vcap, seconds) opens one; Launch(name) reads
 		for _, a in actors do
 			if a.name == a1 then

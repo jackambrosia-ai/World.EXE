@@ -25,6 +25,9 @@ local C = {}
 local d -- deps: send, aimRay, movement, fx, toast, firstPerson
 local Fx, Movement
 
+local OC = require(script.Parent:WaitForChild("OCClient")) -- Killstreak & Overclock v1
+C.OC = OC
+
 local function now(): number
 	return workspace:GetServerTimeNow()
 end
@@ -262,6 +265,9 @@ local function tryFire()
 	if not def or not c or not hum or hum.Health <= 0 then
 		return
 	end
+	if OC.Crashing() then
+		return -- no weapon during the committed Seismic crash (the server refuses it too)
+	end
 	local t = os.clock()
 	if t - lastLocalFire < 60 / def.rpm then
 		return
@@ -388,6 +394,9 @@ local swHold: number? = nil -- Shockwave v2: os.clock() when Q went down (nil = 
 
 -- Q released: throw the held Shockwave orb (v2)
 function C.AbilityUp()
+	if OC.AbilityUp() then
+		return
+	end
 	local t0 = swHold
 	swHold = nil
 	local kit = C.Kit()
@@ -404,7 +413,7 @@ function C.AbilityUp()
 	VM.Present("ability", "shockwave")
 end
 
-function C.Ability(): string
+local function abilityCore(): string
 	local kit = C.Kit()
 	if not kit then
 		return "none"
@@ -481,6 +490,20 @@ function C.Ability(): string
 		return "charge"
 	end
 	return "none"
+end
+
+-- Q down. Overclock first (Gravity Lock grab / throw, Seismic Leap hold / crash); without Overclock, or when it has
+-- nothing to do with this press, the unchanged ability.
+function C.Ability(): string
+	local kit = C.Kit()
+	local _, hum = char()
+	if kit and hum and hum.Health > 0 and not disrupted() then
+		local r = OC.AbilityDown(kit, abilityCore)
+		if r then
+			return r
+		end
+	end
+	return abilityCore()
 end
 
 -- gadgets: most act on press; Remote Detonators act on release (tap = place, hold = detonate all)
@@ -856,8 +879,12 @@ local function onEvent(kind: string, e)
 			return
 		end
 		d.toast(string.format("refused %s: %s", tostring(e.op), tostring(e.why)))
+	elseif kind == "cc_oc" then
+		OC.OnEvent(e)
 	elseif kind == "cc_fx" then
-		C.Fx(e)
+		if not OC.Fx(e) then
+			C.Fx(e)
+		end
 	end
 end
 
@@ -1030,6 +1057,7 @@ local function updateHud(dt)
 			slot.text = "Q: SLAM"
 		end
 	end
+	OC.Tile(slot, kit) -- Overclock: enhanced ability name, both grapple charges
 	if dis then
 		slot.state, slot.text = "blocked", "BLOCKED"
 	end
@@ -1173,6 +1201,9 @@ function C.Start(deps)
 		C.Shake(a)
 	end })
 	HUD.Start({ emit = emit })
+	OC.Start({ send = deps.send, aim = aim, movement = Movement, fx = Fx, shake = C.Shake, kit = C.Kit, disrupted = function()
+		return (disrupted())
+	end, held = held, groundHeight = groundHeight, rebase = deps.rebase })
 	Movement.SetCombatHooks({
 		adsFov = function(): number?
 			local def = weaponDef()
@@ -1455,6 +1486,8 @@ function C.Test(op: string, a, b)
 	elseif op == "Ads" then
 		setAds(a == true)
 		return ads -- effective state (false while reloading / equipping even when held)
+	elseif op == "OC" then -- Killstreak & Overclock: a = op, b = argument
+		return OC.Test(a, b)
 	elseif op == "Ability" then
 		return C.Ability()
 	elseif op == "AbilityUp" then

@@ -7,7 +7,7 @@
 -- removed. Returns a JSON summary with byte counts.
 local HS = game:GetService("HttpService")
 assert(string.find(game.Name, "CoreRound", 1, true), "core round test place only")
-local BASE = "http://127.0.0.1:8791/"
+local BASE = "http://localhost:8791/" -- 2026-12-16: Studio refuses the raw 127.0.0.1 address; localhost is the same local-only server
 local manifest = HS:JSONDecode(HS:GetAsync(BASE .. "manifest.json", true))
 local summary = { files = 0, bytes = 0, created = 0, updated = 0, removed = 0, mismatched = {} }
 local keep = {}

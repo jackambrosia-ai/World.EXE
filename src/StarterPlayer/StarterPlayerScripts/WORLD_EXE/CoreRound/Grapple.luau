@@ -118,6 +118,11 @@ local deps = {
 }
 
 Grapple.Log = {} :: { { [string]: any } }
+-- Killstreak & Overclock v1 (OCClient, Light Dual Grapple). Both are nil / return nil without Overclock, so the
+-- standard grapple is unchanged:
+--   probe(from, dir, len, n) -> Vector3?   the hook reached an ENEMY on this step (the tether is then the server's)
+--   accel(pos) -> Vector3?                 extra acceleration while attached (the second anchor's pull)
+Grapple.Hooks = { probe = nil, accel = nil } :: { probe: ((Vector3, Vector3, number, number) -> Vector3?)?, accel: ((Vector3) -> Vector3?)? }
 local function note(e: { [string]: any })
 	e.t = os.clock()
 	table.insert(Grapple.Log, e)
@@ -482,6 +487,16 @@ local function stepExtend(dt: number)
 	local from = s.origin + s.dir * s.dist
 	local newDist = math.min(tune("Range"), s.dist + step)
 	local r = workspace:Raycast(from, s.dir * (newDist - s.dist + 0.05), params)
+	if Grapple.Hooks.probe then
+		local epos = Grapple.Hooks.probe(from, s.dir, if r then (r.Position - from).Magnitude else newDist - s.dist + 0.05, s.n)
+		if epos then
+			-- Overclock: latched an enemy. No surface attach; the hook comes back and the server owns the tether + cooldown
+			shot = nil
+			toRetract(epos, s.dir)
+			note({ kind = "grapple_enemy", n = s.n })
+			return
+		end
+	end
 	if r then
 		s.dist = (r.Position - s.origin).Magnitude
 		if grappleable(r) then
@@ -745,6 +760,12 @@ local function stepAttached(dt: number)
 					v -= n * into
 				end
 			end
+		end
+	end
+	if Grapple.Hooks.accel then
+		local extra = Grapple.Hooks.accel(hrp.Position)
+		if extra then
+			v += extra * dt -- Overclock slot 2 anchor (bounded with everything else below)
 		end
 	end
 	-- 6. bounded
