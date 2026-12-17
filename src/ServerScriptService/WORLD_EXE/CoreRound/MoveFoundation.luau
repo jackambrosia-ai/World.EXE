@@ -210,6 +210,26 @@ function MoveFoundation.VaultWindow(p: Player): boolean
 	return t ~= nil and now() - t < tune("Net", "VaultWindowSeconds")
 end
 
+-- Overclock Dual Grapple (CCOverclock): the standard grapple's hook latched an ENEMY instead of a surface. The
+-- in-flight shot (already accepted: eligibility, cooldown, origin) is taken over; true if there was one.
+function MoveFoundation.TakeShot(p: Player): boolean
+	local s = states[p]
+	if not s or not s.shot or s.grapple then
+		return false
+	end
+	s.shot = nil
+	setHook(p, "retracting")
+	return true
+end
+-- ... and the slot's cooldown is then owned by the tether (busy while latched, the real cooldown on release)
+function MoveFoundation.SetGrappleReady(p: Player, t: number)
+	local s = states[p]
+	if s then
+		s.readyAt = t
+		p:SetAttribute("MF_GrappleReadyAt", t)
+	end
+end
+
 -- active grapple, or ended within Net.CarrySeconds (the speed monitor's grapple caps)
 function MoveFoundation.GrappleWindow(p: Player): boolean
 	local s = states[p]

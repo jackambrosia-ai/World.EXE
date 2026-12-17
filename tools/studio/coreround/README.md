@@ -25,8 +25,8 @@ This is the isolated **movement + Rebound Disc + holographic shield** prototype.
 3. In Studio, Edit mode (command bar or MCP):
    ```lua
    local HS = game:GetService("HttpService")
-   print(loadstring(HS:GetAsync("http://127.0.0.1:8791/tools/cr_10_sync_code.luau", true))())
-   print(loadstring(HS:GetAsync("http://127.0.0.1:8791/tools/cr_20_build_yard.luau", true))())
+   print(loadstring(HS:GetAsync("http://localhost:8791/tools/cr_10_sync_code.luau", true))())
+   print(loadstring(HS:GetAsync("http://localhost:8791/tools/cr_20_build_yard.luau", true))())
    ```
    Both scripts refuse to run unless the place name contains `CoreRound`.
 4. Save, then verify the saved file against `src/` (reading the file, not the live session):

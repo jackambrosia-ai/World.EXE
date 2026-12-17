@@ -57,6 +57,12 @@ TuneLab.Tabs = {
 		{ title = "Sprint / air / crouch", kind = "core", group = "Found" },
 		{ title = "Speed carry + camera", kind = "core", group = "Move" },
 	} },
+	{ name = "Overclock", sections = {
+		{ title = "Killstreak + universal buffs", kind = "kit", path = { "Overclock" } },
+		{ title = "Light: Dual Grapple", kind = "kit", path = { "OcGrapple" } },
+		{ title = "Medium: Gravity Lock", kind = "kit", path = { "GravityLock" } },
+		{ title = "Heavy: Seismic Leap", kind = "kit", path = { "SeismicLeap" } },
+	} },
 	{ name = "Shared", sections = {
 		{ title = "ADS movement tilt", kind = "core", group = "AdsTilt" },
 		{ title = "Health regen", kind = "kit", path = { "Regen" } },
@@ -68,7 +74,7 @@ TuneLab.Tabs = {
 -- weapon sub-tables that are NOT tuned here (recoil + ADS live in the Gunplay Lab, G; fx are cosmetic)
 local SKIP_SUB = { recoil = true, fx = true, ads = true, pattern = true }
 -- integer-only kit keys
-TuneLab.IntegerKeys = { Stock = true, MaxPlaced = true, Pulses = true, mag = true, DebrisPerBreak = true, DebrisBudget = true }
+TuneLab.IntegerKeys = { Kills = true, Stock = true, MaxPlaced = true, Pulses = true, mag = true, DebrisPerBreak = true, DebrisBudget = true }
 
 function TuneLab.KitAttr(path: { string }): string
 	return "CKTune__" .. table.concat(path, "__")

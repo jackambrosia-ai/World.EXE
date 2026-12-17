@@ -196,6 +196,28 @@ function DevPanel.Start(d: Deps)
 			fxB.Text = if Fx.Reduced then "Reduced FX on" else "Reduced FX off"
 		end)
 		fxB.LayoutOrder = 91
+		-- Killstreak & Overclock v1: Studio-only streak controls (the server checks dev authorization on cc_dev)
+		local r7 = row(frame, 5)
+		button(r7, "Streak +1", 78, function()
+			d.send("cc_dev", { op = "oc_add" })
+		end).LayoutOrder = 1
+		button(r7, "Overclock", 78, function()
+			d.send("cc_dev", { op = "oc_full" })
+		end).LayoutOrder = 2
+		button(r7, "Clear streak", 84, function()
+			d.send("cc_dev", { op = "oc_clear" })
+		end).LayoutOrder = 3
+		local dumB
+		local function dumOn(): boolean
+			return workspace:GetAttribute("OC_StudioDummiesCount") == true
+		end
+		dumB = button(r7, "Dummies count: off", 116, function()
+			d.send("cc_dev", { op = "oc_dummies", on = not dumOn() })
+		end)
+		dumB.LayoutOrder = 4
+		workspace:GetAttributeChangedSignal("OC_StudioDummiesCount"):Connect(function()
+			dumB.Text = if dumOn() then "Dummies count: on" else "Dummies count: off"
+		end)
 	end
 	local readout = label(frame, "", UDim2.new(1, 0, 0, 64), UDim2.new())
 	readout.LayoutOrder = 6

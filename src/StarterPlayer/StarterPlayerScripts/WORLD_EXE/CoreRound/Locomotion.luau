@@ -33,8 +33,22 @@ function Locomotion.V3(): boolean
 	return CoreConfig.Tune("Found", "MoveModel") >= 2
 end
 
+-- Killstreak & Overclock v1 (2026-12-16): while the server has Overclock on for this player (Player.OC_Active), the
+-- ground speed target is x Overclock.SpeedMult and the ordinary jump apex is x Overclock.JumpApexMult. Only the speed
+-- TARGET and the jump LAUNCH are scaled: the jump gravity, slides, carries, grapples and impulses are not.
+local OcKit = require(CoreRound:WaitForChild("ClassKit")).Overclock
+local function ocOn(): boolean
+	return player:GetAttribute("OC_Active") == true
+end
+function Locomotion.OcSpeedMult(): number
+	return if ocOn() then OcKit.SpeedMult else 1
+end
+
 -- v3 ordinary jump: apex height per class and the effective gravity that gives Jump3.Airtime on level ground
 function Locomotion.JumpApex(): number
+	return Locomotion.JumpApexBase() * (if ocOn() then OcKit.JumpApexMult else 1)
+end
+function Locomotion.JumpApexBase(): number
 	local c = player:GetAttribute("MF_Class")
 	if CoreConfig.Tune("Found", "EqualSpeed") < 0.5 then
 		if c == "Light" then
@@ -48,7 +62,7 @@ end
 
 function Locomotion.JumpGravity(): number
 	local t = math.max(0.2, CoreConfig.Tune("Jump3", "Airtime"))
-	return math.min(workspace.Gravity, 8 * Locomotion.JumpApex() / (t * t))
+	return math.min(workspace.Gravity, 8 * Locomotion.JumpApexBase() / (t * t)) -- base apex: Overclock does not change gravity
 end
 
 function Locomotion.JumpLaunch(): number
@@ -275,6 +289,9 @@ function Locomotion.BaseSpeed(): number
 		return cur
 	end
 	local target = targetSpeed(hum)
+	if hum:GetState() ~= Enum.HumanoidStateType.Climbing then
+		target *= Locomotion.OcSpeedMult()
+	end
 	local moving = hum.MoveDirection.Magnitude > 0.1
 	if not moving then
 		cur = 0 -- standing: the next start accelerates from rest
@@ -314,6 +331,10 @@ function Locomotion.Start(deps: { vault: (string) -> boolean, slideActive: () ->
 	local airT0 = 0
 	local wasAir = false
 	local lastVy = 0
+	-- Overclock jump (measured 2026-12-16): above ~20.3 studs/s of launch the Humanoid's first Jumping step loses no
+	-- gravity (ordinary jump 19.3: first step 18.5; x1.15 apex 20.7: first step 20.75), which made the apex +24 % instead
+	-- of +15 %. The first step after an Overclocked launch is therefore put back on the ordinary curve.
+	local ocLaunch: { up: number, t: number }? = nil
 	local jumpKind: string? = nil -- set by the coyote / buffer / slide paths just before the state change
 	local function setGravityAssist(hrp: BasePart, on: boolean)
 		if on then
@@ -340,7 +361,9 @@ function Locomotion.Start(deps: { vault: (string) -> boolean, slideActive: () ->
 		return gForce ~= nil and gForce.Enabled
 	end
 	local function ordinary(owner: string?): boolean
-		return Locomotion.V3() and owner == nil -- owner rule 2026-12-11: not gated by an external launch any more
+		-- owner rule 2026-12-11: not gated by an external launch any more. "leap" (Overclock Seismic Leap flight, OCClient)
+		-- flies on the same jump gravity
+		return Locomotion.V3() and (owner == nil or owner == "leap")
 	end
 	local function hookCharacter(c: Model)
 		local hum = c:WaitForChild("Humanoid", 5) :: Humanoid?
@@ -360,6 +383,7 @@ function Locomotion.Start(deps: { vault: (string) -> boolean, slideActive: () ->
 			local up = Locomotion.JumpLaunch()
 			hrp.AssemblyLinearVelocity = Vector3.new(v.X, up, v.Z)
 			setGravityAssist(hrp, true)
+			ocLaunch = if ocOn() then { up = up, t = os.clock() } else nil
 			MoveEvents.Fire("jump", { kind = jumpKind or (if owner == "slide" or slideActive() then "slide" else "ground"), speed = Vector3.new(v.X, 0, v.Z).Magnitude, up = up })
 			jumpKind = nil
 		end)
@@ -441,6 +465,14 @@ function Locomotion.Start(deps: { vault: (string) -> boolean, slideActive: () ->
 			return
 		end
 		local v = hrp.AssemblyLinearVelocity
+		if ocLaunch and os.clock() - ocLaunch.t > 0.008 then
+			local want = ocLaunch.up - Locomotion.JumpGravity() * math.clamp(dt, 0.004, 0.034)
+			if os.clock() - ocLaunch.t < 0.06 and owner == nil and v.Y > want + 0.05 then
+				v = Vector3.new(v.X, want, v.Z)
+				hrp.AssemblyLinearVelocity = v
+			end
+			ocLaunch = nil
+		end
 		local h = Vector3.new(v.X, 0, v.Z)
 		local st = hum:GetState()
 		local air = hum.FloorMaterial == Enum.Material.Air and (st == Enum.HumanoidStateType.Freefall or st == Enum.HumanoidStateType.Jumping)
