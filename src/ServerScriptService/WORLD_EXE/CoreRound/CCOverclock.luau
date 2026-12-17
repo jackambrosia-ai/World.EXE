@@ -1162,6 +1162,25 @@ end
 
 function O.Init(cc, c)
 	CC, ctx = cc, c
+	-- Afterimage copies (OCAfterimage, client-only) keep a Humanoid so their clothing draws, and a Humanoid forces its
+	-- torso parts collidable: measured 2026-12-16, a runner got stuck on its own copies. Their parts go in a
+	-- collision group that touches nothing. Groups are registered here because only the server can.
+	local PS = game:GetService("PhysicsService")
+	pcall(function()
+		if not PS:IsCollisionGroupRegistered("OC_Afterimage") then
+			PS:RegisterCollisionGroup("OC_Afterimage")
+		end
+		for _, g in PS:GetRegisteredCollisionGroups() do
+			PS:CollisionGroupSetCollidable("OC_Afterimage", g.name, false)
+		end
+	end)
+	task.delay(3, function() -- groups registered by later-starting systems
+		pcall(function()
+			for _, g in PS:GetRegisteredCollisionGroups() do
+				PS:CollisionGroupSetCollidable("OC_Afterimage", g.name, false)
+			end
+		end)
+	end)
 end
 
 -- Studio-only test API (ClassCombat.Test "OC")

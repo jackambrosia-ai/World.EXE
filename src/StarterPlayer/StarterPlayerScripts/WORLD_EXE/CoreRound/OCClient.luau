@@ -19,6 +19,7 @@ local Grapple = require(script.Parent:WaitForChild("Grapple"))
 local GrappleHook = require(script.Parent:WaitForChild("GrappleHook"))
 local MoveState = require(script.Parent:WaitForChild("MoveState"))
 local Hud = require(script.Parent:WaitForChild("OverclockHud"))
+local Afterimage = require(script.Parent:WaitForChild("OCAfterimage"))
 
 local OC = {}
 OC.Hud = Hud
@@ -593,7 +594,6 @@ end
 local tethers = {} -- [model][slot] = { part, target, point, t0 }
 local fields = {} -- gravity field shells
 local marks = {} -- [model] = Highlight (suspended)
-local auras = {} -- [model] = Highlight (Overclocked)
 
 local function dropTether(m, slot)
 	local row = tethers[m]
@@ -775,9 +775,8 @@ local function drawStep(dt: number)
 		h.OutlineColor = Hud.Color(0.6)
 		h.FillColor = Hud.Color(0.6)
 	end
-	for m, h in auras do
-		h.OutlineColor = Hud.Color(0)
-	end
+	-- Overclocked characters: the original Super Dash afterimages (owner addendum 2026-12-16), every client
+	Afterimage.Step(dt)
 	pollAcc += dt
 	if pollAcc < 0.12 then
 		return
@@ -804,29 +803,11 @@ local function drawStep(dt: number)
 		if marks[m] then
 			marks[m].FillTransparency = if typeof(m:GetAttribute("OC_HoldPt")) == "Vector3" then 0.5 else 0.72
 		end
-		-- Overclocked characters: a thin slowly shifting outline, nothing through walls, no fill
-		local p = Players:GetPlayerFromCharacter(m)
-		local oc = p ~= nil and p:GetAttribute("OC_Active") == true
-		if oc and not auras[m] then
-			local h = highlight(m, "OC_Aura")
-			h.FillTransparency = 1
-			h.OutlineTransparency = 0.3
-			auras[m] = h
-		elseif not oc and auras[m] then
-			auras[m]:Destroy()
-			auras[m] = nil
-		end
 	end
 	for m, h in marks do
 		if not seen[m] or not m.Parent then
 			h:Destroy()
 			marks[m] = nil
-		end
-	end
-	for m, h in auras do
-		if not seen[m] or not m.Parent then
-			h:Destroy()
-			auras[m] = nil
 		end
 	end
 end
@@ -923,6 +904,14 @@ function OC.Start(deps)
 	Fx = deps.fx
 	Movement = deps.movement
 	Hud.Start()
+	Afterimage.Start({
+		folder = function()
+			return Fx.Folder()
+		end,
+		reduced = function()
+			return Fx.Reduced == true
+		end,
+	})
 
 	-- the two hooks in the standard grapple (both inert without Overclock)
 	Grapple.Hooks.probe = function(from: Vector3, dir: Vector3, len: number, n: number): Vector3?
@@ -998,14 +987,12 @@ function OC.Test(op: string, a)
 				n += 1
 			end
 		end
-		local nm, na = 0, 0
+		local nm = 0
 		for _ in marks do
 			nm += 1
 		end
-		for _ in auras do
-			na += 1
-		end
-		return { t2 = t2.state, lat1 = lat[1] and lat[1].kind, lat2 = lat[2] and lat[2].kind, leap = leapState(), charging = leap.charging, line = stateLine(), cables = n, fields = #fields, marks = nm, auras = na, susLock = susLV ~= nil, owner = MoveState.Owner(), hud = Hud.State() }
+		local ghosts = Afterimage.Stats()
+		return { t2 = t2.state, lat1 = lat[1] and lat[1].kind, lat2 = lat[2] and lat[2].kind, leap = leapState(), charging = leap.charging, line = stateLine(), cables = n, fields = #fields, marks = nm, auras = 0, ghosts = ghosts.active, ghostsSpawned = ghosts.spawned, ghostChains = ghosts.chains, ghostBuilds = ghosts.built, susLock = susLV ~= nil, owner = MoveState.Owner(), hud = Hud.State() }
 	elseif op == "Pick" then
 		local m = pickSuspended()
 		return m and m.Name

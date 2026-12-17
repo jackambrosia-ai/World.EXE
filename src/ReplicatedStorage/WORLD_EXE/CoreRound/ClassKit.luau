@@ -405,6 +405,10 @@ K.GravityLock = {
 	SelectRange = 90,
 }
 -- Heavy: Seismic Leap (hold Q to charge, release to leap, Q again in the air = crash). Rampage stays on a Q tap.
+-- Overclock look: the original Super Dash afterimages (OCAfterimage, client). Pool / Life / MinInterval are the
+-- original's values; Spacing (studs travelled per copy) makes the rate follow the speed; MinSpeed = standing still.
+K.OcAfterimage = { Pool = 16, Life = 0.65, MinInterval = 0.042, Spacing = 2.5, MinSpeed = 3, MaxActive = 24 }
+
 K.SeismicLeap = {
 	HoldToCharge = 0.22, -- Q held longer than this starts the leap charge (shorter = Rampage)
 	ChargeSeconds = 1.0, -- hold time from minimum to full charge
@@ -458,7 +462,7 @@ do
 			end
 		end
 	end
-	for _, root in { "Health", "Regen", "Weapons", "StunGun", "RemoteDet", "Shockwave", "Rampage", "JumpPad", "Tracking", "Mine", "Rpg", "Explosion", "Breakable", "Overclock", "OcGrapple", "GravityLock", "SeismicLeap" } do
+	for _, root in { "Health", "Regen", "Weapons", "StunGun", "RemoteDet", "Shockwave", "Rampage", "JumpPad", "Tracking", "Mine", "Rpg", "Explosion", "Breakable", "Overclock", "OcGrapple", "GravityLock", "SeismicLeap", "OcAfterimage" } do
 		walk(K[root], "CKTune__" .. root)
 	end
 	local function apply(attr)
